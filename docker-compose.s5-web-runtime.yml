@@ -1,0 +1,3 @@
+services:
+  s5-web:
+    volumes: !reset []

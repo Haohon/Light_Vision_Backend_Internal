@@ -1,0 +1,10 @@
+# Secrets: database password and Mapbox token. See .env.example.
+.env
+# Runtime output (7+ GB), never versioned.
+logs/
+# Shortcut to /opt/s5/source/s5_main_server, which is its own repository.
+app
+# Local tool settings.
+.claude/
+.agents/
+.codex/
