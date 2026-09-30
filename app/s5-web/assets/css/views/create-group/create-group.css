@@ -1,0 +1,209 @@
+.map-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #f8f9fb;
+    border-bottom: 1px solid #dcdcdc;
+}
+.toolbar-spacer { 
+    flex:1; 
+}
+.btn { 
+    font-size:13px; 
+    padding:6px 12px; 
+    border-radius:4px; 
+    border:1px solid transparent; 
+    cursor:pointer; 
+    background:#fff; 
+    transition: background 0.15s ease, 
+    border-color 0.15s ease; 
+}
+.btn-primary { 
+    background:#2f80ed; 
+    color:#fff; 
+} 
+.btn-primary:hover { 
+    background:#1f6fe0; 
+}
+.btn-secondary { 
+    background:#e9eef6; 
+    border-color:#cfd8e3; 
+} 
+.btn-secondary:hover { 
+    background:#dde6f3; 
+}
+.btn-success { 
+    background:#27ae60; 
+    color:#fff; 
+} 
+.btn-success:hover { 
+    background:#219653; 
+}
+.btn-danger { 
+    background:#eb5757; 
+    color:#fff; 
+} 
+.btn-danger:hover { 
+    background:#d94a4a; 
+}
+.btn-outline { 
+    background:#fff; 
+    border-color:#ccc; 
+} 
+.btn-outline:hover { 
+    background:#f2f2f2; 
+}
+.btn-inline { 
+    margin-left:4px; 
+}
+.group-active { 
+    background-color: #e8f0fe !important; 
+    border: 1px solid #c7d2fe; 
+}
+.node-active { 
+    background-color: #f0f5ff !important; 
+    border-radius: 3px; 
+}
+.create-group-parliament-sidebar {
+    width: 280px;
+    padding: 12px;
+    border: 1px solid #ddd;
+    background-color: #fff;
+    box-shadow: 2px 0 5px rgba(0,0,0,0.05);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    font-size: 0.95rem;
+}
+#treeParlimen li, #groupList li {
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #333;
+    border: 1px solid #e0e0e0;
+    margin-bottom: 6px;
+    background-color: #fff;
+}
+#treeParlimen li:hover, #groupList li:hover {
+    background-color: #f0f4ff;
+    border-color: #2f80ed;
+    color: #1f6fe0;
+}
+#treeParlimen li.active, #groupList li.active {
+    background-color: #dbe6ff;
+    border-color: #2f80ed;
+    font-weight: 600;
+    color: #2f80ed;
+}
+:root {
+    --parliament-width: 280px;
+}
+.groupsidebar {
+    position: fixed;
+    top: 120px;
+    left: calc(var(--parliament-width) + 16px);
+    width: 500px;
+    max-height: calc(100vh - 100px);
+    background: #ffffff;
+    border: 1px solid #dcdcdc;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+    z-index: 1000;
+    overflow: hidden;
+    display: none;
+}
+.groupsidebar h3 {
+    margin: 0;
+    padding: 8px 10px;
+    font-size: 14px;
+    font-weight: 600;
+    background: #f5f6f8;
+    border-bottom: 1px solid #ddd;
+    cursor: move;
+    user-select: none;
+}
+#groupList {
+    padding: 8px;
+    overflow-y: auto;
+    max-height: calc(100vh - 160px);
+}
+.group-card {
+    background: #f3f4f6;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+}
+.group-card .group-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 600;
+    font-size: 16px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e5e7eb;
+}
+.group-card .btn-add-node {
+    background: #1e3a5f;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+.group-card .btn-add-node:hover {
+    background: #254b7c;
+}
+.group-card .node-list {
+    list-style: none;
+    padding-left: 16px;
+    margin-top: 6px;
+}
+.group-card .node-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+}
+.group-card .node-item .btn-delete {
+    background: #ff4d4f;
+    color: #fff;
+    border: none;
+    border-radius: 3px;
+    padding: 2px 6px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.group-card .node-item .btn-delete:hover {
+    background: #d9363e;
+}
+
+/* Create Group page must not use the generic `.sidebar` class because
+   other pages define `.sidebar` globally and hide/translate it. */
+#create-group-root {}
+#parliamentSidebar.create-group-parliament-sidebar {
+    position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    left: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+    z-index: 1 !important;
+    height: auto !important;
+    min-height: 100% !important;
+    width: 280px !important;
+    display: flex !important;
+    flex: 0 0 280px !important;
+    overflow-y: auto !important;
+    box-sizing: border-box !important;
+}
+#parliamentSidebar #treeParlimen {
+    display: block !important;
+    overflow-y: auto;
+}

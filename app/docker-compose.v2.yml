@@ -1,0 +1,210 @@
+# Enhanced Docker Compose for S5 Web V2
+# Includes: PostgreSQL, Kafka, Redis, Backend, Frontend, Monitoring
+# For LOCAL DEVELOPMENT - adjust for staging/production
+
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: s5-postgres
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-slim5}
+      POSTGRES_DB: ${POSTGRES_DB:-s5db}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - s5-network
+
+  # Apache Kafka - Event Streaming & Message Queue
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: s5-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LISTENERS: 'PLAINTEXT_INTERNAL://0.0.0.0:29092,PLAINTEXT_EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT_INTERNAL://kafka:29092,PLAINTEXT_EXTERNAL://kafka:9092,CONTROLLER://kafka:9093'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,PLAINTEXT_EXTERNAL:PLAINTEXT'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT_INTERNAL'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
+      CLUSTER_ID: 'S5CloudCluster'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: '/var/lib/kafka/data'
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:29092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    depends_on:
+      - postgres
+    networks:
+      - s5-network
+
+  # Redis - Cache & Session Store
+  redis:
+    image: redis:7-alpine
+    container_name: s5-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - s5-network
+
+  # Backend API Server (Node.js/Express)
+  backend:
+    build:
+      context: ./s5-api
+      dockerfile: Dockerfile
+    container_name: s5-backend-api
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 8081
+      
+      # Database Configuration
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-slim5}
+      DB_NAME: ${POSTGRES_DB:-s5db}
+      
+      # Kafka Configuration
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_GROUP_ID: s5-backend
+      
+      # Redis Configuration
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      
+      # Authentication
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-very-important}
+      JWT_EXPIRE: ${JWT_EXPIRE:-24h}
+      
+      # Frontend Origin (for CORS)
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4000}
+      
+      # Optional: Debug
+      DEBUG: ${DEBUG:-false}
+      
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./s5-api:/app
+      - /app/node_modules
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - s5-network
+
+  # Frontend Server (React/Vite)
+  frontend:
+    build:
+      context: ./s5-web
+      dockerfile: Dockerfile
+    container_name: s5-frontend-web
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8081}
+      VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:8081}
+    depends_on:
+      - backend
+    volumes:
+      - ./s5-web:/app
+      - /app/node_modules
+    networks:
+      - s5-network
+
+  # Kafka UI - Web Interface for Kafka Management
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: s5-kafka-ui
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: s5-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_METRICS_PORT: 9092
+    depends_on:
+      - kafka
+    networks:
+      - s5-network
+
+  # pgAdmin - PostgreSQL Web Interface
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: s5-pgadmin
+    restart: unless-stopped
+    ports:
+      - "5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@s5.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    depends_on:
+      - postgres
+    networks:
+      - s5-network
+
+  # Optional: Grafana - Monitoring & Dashboard (add later)
+  # grafana:
+  #   image: grafana/grafana:latest
+  #   container_name: s5-grafana
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     GF_SECURITY_ADMIN_PASSWORD: admin
+  #   depends_on:
+  #     - postgres
+
+volumes:
+  postgres-data:
+    driver: local
+  kafka-data:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  s5-network:
+    driver: bridge

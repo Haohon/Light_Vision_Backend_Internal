@@ -1,0 +1,1406 @@
+:root{
+  --bg:#f7f9fb; --text:#0f172a; --border:#e5e7eb; --card:#ffffff; --muted:#6b7280;
+  --ok:#10b981; --warn:#f59e0b; --off:#9ca3af;
+  --header-h:64px; --footer-h:30px;
+}
+*{box-sizing:border-box}
+html, body {
+  height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;
+  color:var(--text);
+  background:var(--bg);
+  padding-top: var(--header-h);  /* prevent header overlap */
+  padding-bottom: var(--footer-h); /* prevent footer overlap */
+}
+a{color:inherit;text-decoration:none}
+
+/* .card{background:var(--card);border:1px solid var(--border);border-radius:14px} */
+.card {
+  background: rgba(255,255,255,0.9); /* transparent card */
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  backdrop-filter: blur(6px);        /* frosted glass effect */
+}
+
+/* ===== Top navbar (tight spacing, all inline) ===== */
+header.sticky{position:sticky;top:0;z-index:1000;background:#fff;border-bottom:1px solid var(--border)}
+.nav{display:flex;align-items:center;gap:8px;padding:8px 10px}
+.logoCard{display:inline-flex;align-items:center;gap:8px;min-width:120px}
+.logoCard img{display:block;height:28px;max-width:160px;width:auto}
+@media (min-width:640px){.logoCard img{height:32px}}
+.logoFallback{font-weight:800;letter-spacing:.3px;color:#0a3d4f}
+.navCards{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.navCards::-webkit-scrollbar{display:none}
+.navcard{display:inline-flex;align-items:center;justify-content:center;min-width:112px;padding:8px 12px;background:#f7fbff;color:#0a3d4f;border:2px solid #0a3d4f;border-radius:6px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
+.navcard:hover{background:#eef6ff}
+.navcard.active{background:#e9f3ff}
+.timeCard{margin-left:auto;display:flex;align-items:center;justify-content:center;min-width:110px;min-height:38px;padding:6px 10px;border:1px solid var(--border);border-radius:10px;background:#fff;font-weight:600}
+
+
+/* ===== Layout ===== */
+/* main {
+  flex: 1;              
+  padding: 10px;
+} */
+
+/* ---------------- Header ---------------- */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between; /* Logo left, links right */
+  background: #2c3e50;
+  padding: 5px 15px;
+  color: #fff;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+}
+
+.header .logo img {
+  height: 40px;
+}
+
+.header a {
+  color: #ecf0f1;
+  text-decoration: none;
+  margin-left: 20px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  transition: color 0.3s;
+}
+
+
+.header a:hover { color: #1abc9c; }
+
+.header a.active {
+  color: #1abc9c;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nav-links { display: flex; align-items: center; gap: 10px; }
+.nav-right { display: flex; align-items: center; gap: 15px; }
+
+.header .nav-links a.active {
+  color: #10b981;
+  font-weight: bold;
+  border-bottom: 2px solid #10b981;
+}
+
+
+/* keep old timeCard style */
+.timeCard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 110px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffffba;
+  font-weight: 600;
+  cursor: pointer;
+  color: #0a3d4f; /* readable text color */
+}
+
+.calendar-popup {
+  display: none;
+  position: absolute;
+  top: 60px;   /* adjust to your layout */
+  left: 20px;
+  background: #fff;
+  border: 1px solid #ccc;
+  padding: 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  z-index: 1000;
+}
+
+/* Day/Night Toggle */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 26px;
+  vertical-align: middle;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: #333; /* Night */
+  transition: 0.3s;
+  border-radius: 34px;
+}
+
+.slider:before {
+  content: "🌙";
+  position: absolute;
+  height: 22px;
+  width: 22px;
+  left: 3px;
+  bottom: 2px;
+  transition: 0.3s;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+input:checked + .slider {
+  background-color: #ffd700; /* Day */
+}
+
+input:checked + .slider:before {
+  transform: translateX(24px);
+  content: "🌞";
+}
+
+.parlimen-sidebar {
+    position: absolute;
+    left: 12px;
+    top: 80px;
+    width: 220px;
+    max-height: 450px;
+    overflow-y: auto;
+    background: rgba(255,255,255,0.95);
+    border-radius: 8px;
+    padding: 8px;
+    font-family: system-ui, sans-serif;
+    z-index: 1200;
+}
+.parlimen-sidebar ul {
+    list-style:none;
+    padding-left:10px;
+    margin:4px 0;
+}
+.parlimen-sidebar li {
+    cursor:pointer;
+    padding:2px 4px;
+    border-radius:4px;
+}
+.parlimen-sidebar li:hover {
+    background:#e5e7eb;
+}
+
+#hamburger {
+  font-size: 18px;           /* Size of the ☰ icon */
+  cursor: pointer;
+  color: #fff;               /* Icon color */
+  padding: 0.3em 0.5em;      /* Space around icon */
+  border: 0.1em solid #fff;  /* Border thickness scales with font size */
+  border-radius: 0.25em;     /* Rounded corners scale with font size */
+  background-color: #333;    /* Dark background */
+  transition: all 0.3s ease;
+}
+
+#hamburger:hover {
+  background-color: #000;
+  border-color: #4caf50;
+}
+
+
+/* Dropdown */
+.dropdown { position: relative; display: inline-block; }
+.dropbtn { color: #fff; padding: 10px; display: flex; align-items: center; }
+.dropdown-content {
+  display: none;
+  position: absolute;
+  right: 0;
+  background: #34495e;
+  min-width: 160px;
+  border-radius: 4px;
+  z-index: 999;
+}
+.dropdown-content a { color: #fff; padding: 10px; display: block; }
+.dropdown-content a:hover { background: #1abc9c; }
+.dropdown:hover .dropdown-content { display: block; }
+
+main {
+  position: relative;
+  z-index: 1;                 /* above map */
+  flex: 1;
+  padding: 2px 5px 2px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ===== Shared Map Area for Network + Lantern ===== */
+#mapWrap,
+#mapWrapLantern {
+  position: relative;
+  padding: 10px;
+  padding-bottom: calc(var(--footer-h) + 40px);
+}
+
+#map,
+#mapLantern {
+  height: calc(100svh - var(--header-h) - var(--footer-h) - 40px);
+  min-height: 420px;
+  border: 1px solid #0a3d4f;
+  border-radius: 8px;
+  background: #f8fafc;
+  z-index: 0;
+}
+
+/* Wrap map + switcher so we can position the switcher relative to this block */
+.map-root-wrap,
+#map-root-wrap {
+  position: relative;
+}
+
+/* Floating Network / Lantern toggle, OUTSIDE map.js but near the map */
+.view-switcher {
+  position: absolute;
+  top: 48px;          /* adjust as you like */
+  right: 16px;       /* move to left:16px if you prefer left side */
+  z-index: 30;
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.70);
+  backdrop-filter: blur(6px);
+}
+
+/* Button style; reuse class name you already use */
+.view-switcher .dashboard-view-btn {
+  border: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  background: transparent;
+  color: #e5e7eb;
+}
+
+.view-switcher .dashboard-view-btn i {
+  font-size: 14px;
+}
+
+.view-switcher .dashboard-view-btn.is-active {
+  background: #22c55e;
+  color: #0f172a;
+}
+
+
+
+/* Toolbar (inside map) */
+#mapControls{position:absolute;top:16px;right:16px;display:flex;gap:6px;z-index:2400}
+.toolbarBtn{background:#e6f0f5;border:1px solid #0a3d4f;border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.toolbarBtn[disabled]{opacity:.45;cursor:not-allowed}
+.toolbarBtn:hover{background:#d8e8ef}
+
+/* Popover */
+.popover{position:absolute;right:16px;top:56px;background:#ffffffdd;border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 24px rgba(0,0,0,.12);padding:10px;display:none;z-index:3200;min-width:240px;backdrop-filter:blur(10px)}
+.popover.open{display:block;animation:pop .12s ease-out}
+@keyframes pop{from{transform:translateY(-4px);opacity:0}to{transform:translateY(0);opacity:1}}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 10px;font-size:14px;cursor:pointer}
+.btn.full{width:100%;justify-content:flex-start}
+
+/* Drawer */
+.drawer{position:fixed;right:0;top:0;height:100%;width:360px;background:rgba(255,255,255,.97);border-left:1px solid var(--border);transform:translateX(100%);transition:transform .25s;z-index:5000;display:flex;flex-direction:column;backdrop-filter:blur(12px)}
+.drawer.open{transform:translateX(0)}
+.drawer header{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--border)}
+.list{display:flex;flex-direction:column;gap:8px;padding:12px}
+.item{border:1px solid var(--border);border-radius:10px;padding:10px;background:#fff}
+
+/* find me marker */
+@keyframes flashRing {
+  0%, 100% { transform: scale(1); opacity:1; }
+  50% { transform: scale(1.4); opacity:0.4; }
+}
+.findme-marker {
+  animation: flashRing 1s ease-in-out 2;
+}
+
+/* Legend Bar as fixed bar ABOVE the footer */
+#legendBar {
+  position: fixed;
+  left: 0;
+  /* sit exactly on top of the footer */
+  bottom: var(--footer-h);           /* 🔥 was `bottom: 20` with no unit */
+  width: 100%;
+  background: rgba(255, 255, 255, 0.704);
+  padding: 3px 16px;
+  border-top: 1px solid #ccc;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  z-index: 2000;                     /* stays above map, below modals if any */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 12px;
+  box-shadow: 0 -2px 10px rgba(0,0,0,0.1); /* soft shadow upwards */
+}
+
+
+/* Dots same as before */
+#legendBar .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 4px;
+  border: 1px solid black;
+}
+
+/* Status colors (if still used elsewhere) */
+#legendBar .ok { background:#10b981; }
+#legendBar .warn { background:#f59e0b; }
+#legendBar .off { background:#9ca3af; }
+
+/* Heartbeat / Ack colors (outer ring / derived_status) */
+#legendBar .H1 { background:#3b82f6; }     /* blue */
+#legendBar .H2 { background:#e75d2e; }     /* green */
+#legendBar .E1 { background:#f59e0b; }     /* amber */
+#legendBar .E2 { background:#475569; }     /* slate – visible in dark mode */
+#legendBar .E3 { background:#9333ea; }     /* purple */
+#legendBar .E4 { background:#f97316; }     /* orange */
+#legendBar .H3 { background:#14b8a6; }     /* teal */
+#legendBar .H4 { background:#db2777; }     /* pink */
+#legendBar .Offline { background:#6b7280; } /* grey – node offline */
+
+/* Lamp states (inner dot) */
+#legendBar .lamp-on    { background:#ffb400; }   /* same as 'on' inner circle */
+#legendBar .lamp-off   { background:#000000; }   /* black = off */
+#legendBar .lamp-fault { background:#ff2b2b; }   /* red = fault */
+
+/* OTBR states */
+#legendBar .otbr-online  { background:#10b981; } /* green */
+#legendBar .otbr-offline { background:#9ca3af; } /* soft grey */
+
+/* Legend 
+.legendBar{position:absolute;left:16px;bottom:16px;background:rgba(255,255,255,.96);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;z-index:2600;display:grid;gap:6px;max-width:48ch}
+.legendBar .line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.legendBar label{display:flex;align-items:center;gap:6px}
+.legendBar .count{font-weight:600}
+.legendBar input{margin:0}
+.dot{width:10px;height:10px;border-radius:999px;display:inline-block}
+.ok{background:var(--ok)} .warn{background:var(--warn)} .off{background:var(--off)}
+*/
+/* Footer */
+/* Footer at the very bottom */
+footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  /* tie visual height to the same CSS var */
+  height: var(--footer-h);           /* 🔥 make sure this matches your real footer height */
+  background-color: #333;
+  color: #fff;
+  text-align: center;
+  padding: 5px 0;
+  font-size: 10px;
+  z-index: 1000;
+}
+footer img {
+  max-height: 20px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+/* Node pulse effect when heartbeat received */
+.pulse {
+  animation: pulseAnim 1.5s ease-out;
+  box-shadow: 0 0 0 0 rgba(0, 153, 255, 0.6);
+  border-radius: 50%;
+}
+
+@keyframes pulseAnim {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 153, 255, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 20px rgba(0, 153, 255, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 153, 255, 0);
+  }
+}
+
+
+/* highlight node */
+.highlight-marker {
+  width: 20px;
+  height: 20px;
+  background: #facc15;
+  border-radius: 50%;
+  border: 2px solid black;
+  animation: pulse 1.5s infinite;
+
+}
+
+/* user marker */
+.findme-marker {
+  width: 16px;
+  height: 16px;
+  background: #2563eb;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 8px rgba(37, 99, 235, 0.8);
+}
+
+@keyframes pulse {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+/* FTD pulse marker (Leaflet DivIcon) */
+.ftd-pulse { position:relative; width:14px; height:14px; border-radius:999px; box-shadow:0 0 0 2px #ffffffaa; }
+.ftd-pulse.online::after{
+  content:""; position:absolute; inset:-6px; border-radius:999px;
+  border:2px solid currentColor; opacity:.35; animation:ftd-ping 1.4s linear infinite;
+}
+@keyframes ftd-ping { from{transform:scale(0.7); opacity:.5} to{transform:scale(1.6); opacity:0} }
+
+/* ===== Cards for SPA views (Notifications, Network, etc.) ===== */
+.card {
+  background: rgba(255,255,255,0.9);       /* frosted glass look consistent with other cards */
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  backdrop-filter: blur(6px);
+  margin-bottom: 20px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial;
+  color: var(--text);
+}
+
+.card h2 {
+  margin: 6px 0 12px;
+  color: #2c3e50;
+}
+
+/* Table inside card */
+.card table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+}
+
+.card table th,
+.card table td {
+  border: 1px solid var(--border);
+  padding: 6px;
+  text-align: left;
+}
+
+.card table th {
+  background: #ecf0f1;
+}
+
+/* Placeholder for future charts or canvases */
+.placeholder {
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #aaa;
+  border: 2px dashed #ccc;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+
+/*====== Marker OTBR ======*/
+.otbr-marker {
+  width: 20px;
+  height: 20px;
+  background: rgba(255, 0, 0, 0.7);
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 0 rgba(255, 0, 0, 0.5);
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0% { transform: scale(0.8); box-shadow: 0 0 0 rgba(255, 0, 0, 0.7); }
+  50% { transform: scale(1.2); box-shadow: 0 0 10px rgba(255, 0, 0, 0.7); }
+  100% { transform: scale(0.8); box-shadow: 0 0 0 rgba(255, 0, 0, 0.7); }
+}
+
+/* ===== View Management Page ===== */
+.management-dashboard {
+  width: 100%;                 /* fill the page horizontally */
+  padding: 16px 20px 20px 20px; /* slightly reduce top padding */
+  box-sizing: border-box;      /* include padding in width */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.management-dashboard h1 {
+  text-align: left;             /* align to left instead of center */
+  font-size: 1.5rem;
+  color: #003366;
+  margin: 4px 0 16px 0;  /* reduce top margin from 20-30px to 10px */
+}
+
+.management-dashboard .grid {
+  display: grid;
+  gap: 20px;
+}
+
+.management-dashboard .row {
+  display: grid;
+  gap: 20px;
+}
+
+.management-dashboard .row-2col {
+  grid-template-columns: 1fr 1fr;
+}
+
+.management-dashboard section {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+.management-dashboard section h2 {
+  margin-bottom: 12px;
+  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #003366;
+}
+
+.management-dashboard table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+}
+
+.management-dashboard table th,
+.management-dashboard table td {
+  border: 1px solid var(--border);
+  padding: 8px;
+  text-align: left;
+  font-size: 0.95rem;
+}
+
+.management-dashboard table th {
+  background: #f0f4f8;
+  font-weight: 600;
+}
+
+.management-dashboard table tbody tr:hover {
+  background: #f9fbff;
+}
+
+.management-dashboard .button-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* Default button (blue glossy) */
+.management-dashboard .button-group button {
+  background: linear-gradient(#4facfe, #1d78f2); 
+  color: #fff;
+  border: 1px solid #1d4ed8;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.95rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  transition: all 0.2s ease-in-out;
+}
+
+.management-dashboard .button-group button:hover {
+  background: linear-gradient(#6fb8ff, #2563eb);
+  transform: translateY(-1px);
+}
+
+/* Control buttons – keep classic style but different colors */
+.management-dashboard .control-buttons button.on {
+  background: linear-gradient(#34d399, #059669); /* green glossy */
+  border: 1px solid #047857;
+}
+
+.management-dashboard .control-buttons button.off {
+  background: linear-gradient(#f87171, #dc2626); /* red glossy */
+  border: 1px solid #b91c1c;
+}
+
+.management-dashboard .control-buttons button.dim {
+  background: linear-gradient(#fbbf24, #d97706); /* amber glossy */
+  border: 1px solid #b45309;
+}
+
+.management-dashboard .control-buttons button.guard {
+  background: linear-gradient(#9ca3af, #4b5563); /* gray glossy */
+  border: 1px solid #374151;
+}
+
+.management-dashboard .control-buttons button:hover {
+  opacity: 0.95;
+  transform: translateY(-1px);
+}
+
+
+
+.management-dashboard .control-buttons button.on { background-color: #22c55e; }
+.management-dashboard .control-buttons button.off { background-color: #ef4444; }
+.management-dashboard .control-buttons button.dim { background-color: #f59e0b; }
+.management-dashboard .control-buttons button.guard { background-color: #6b7280; }
+
+.management-dashboard .control-buttons button:hover { opacity: 0.9; }
+
+/* Responsive */
+@media (max-width: 900px) {
+  .management-dashboard .row-2col {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Notifications Page ===== */
+.modal {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.5);
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s ease, visibility 0.2s;
+  z-index: 1000;
+}
+
+.modal.show {
+  visibility: visible;
+  opacity: 1;
+}
+
+
+.modal-content {
+  background: #fff;
+  padding: 20px;
+  border-radius: 8px;
+  width: 400px;
+  max-width: 90%;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
+
+
+.modal-content h2 {
+  margin-top: 0;
+  color: #333;
+}
+
+.modal-content label {
+  display: block;
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+.modal-content input,
+.modal-content select,
+.modal-content textarea {
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.modal-content button {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  transition: background 0.3s;
+}
+
+.modal-content button:hover {
+  background: #1d4ed8;
+}
+
+.modal-content .close-btn {
+  background: #ef4444;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.modal-content .close-btn:hover {
+  background: #dc2626;
+}
+
+.notification-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* Lamp Control style */
+.lamp-control .container {
+  max-width: 1100px; /* enough space for two panels */
+  margin: 30px auto;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  color: #111;
+}
+
+/* Row containing panels */
+.lamp-control .container > .flex-row {
+  display: flex;
+  gap: 20px; /* space between panels */
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+/* Card / Panel */
+.lamp-control .container > .flex-row > div {
+  flex: 1 1 48%; /* two panels side-by-side */
+  min-width: 450px;
+  background-color: #fff;
+  padding: 25px;
+  border-radius: 12px;
+  box-shadow: 0 6px 15px rgba(0, 0, 0, 0.12);
+}
+
+/* Headings */
+.lamp-control h3 {
+  margin-top: 0;
+  margin-bottom: 20px;
+  font-size: 1.4rem;
+  color: #333;
+}
+
+/* Form Controls */
+.lamp-control .form-control {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 18px;
+}
+
+.lamp-control .form-control label {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.lamp-control .form-control input,
+.lamp-control .form-control select {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #ccc;
+  font-size: 1rem;
+}
+
+/* Range Slider */
+.lamp-control #dim_percent {
+  width: 100%;
+  cursor: pointer;
+  /*-webkit-appearance: none;*/
+  height: 6px;
+  border-radius: 5px;
+  background: #ddd;
+  outline: none;
+}
+
+.lamp-control #dim_percent::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #4caf50;
+  cursor: pointer;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+.lamp-control #dim_percent::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #4caf50;
+  cursor: pointer;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+/* Space between slider and button */
+.lamp-control #dim_percent_group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;  /* add space below the slider */
+}
+
+/* Buttons */
+.lamp-control button {
+  margin: 16px;
+  padding: 10px 16px;
+  font-size: 0.95rem;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  background-color: #333333; /* Dark grey */
+  color: #fff;
+  transition: background 0.2s ease-in-out;
+}
+
+.lamp-control button:hover {
+  background-color: #000000; /* Black on hover */
+}
+
+/* Command History Table */
+.lamp-control #historySection table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.lamp-control #historySection th,
+.lamp-control #historySection td {
+  padding: 8px;
+  border: 1px solid #ddd;
+  text-align: left;
+}
+
+.lamp-control #historySection th {
+  background-color: #f0f0f0;
+  font-weight: 600;
+}
+
+/* Toast */
+.lamp-control #toast {
+  display: none;
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: #333;
+  color: #fff;
+  padding: 10px 20px;
+  border-radius: 5px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+  z-index: 9999;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .lamp-control .container > .flex-row > div {
+    flex: 1 1 100%;
+    min-width: 100%;
+  }
+}
+
+/* Only applies inside maintenance page */
+#maintenance-root .row {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+#maintenance-root .card.half {
+  flex: 1 1 50%;
+  min-width: 300px;
+}
+
+.commission-form-container {
+  padding: 12px;
+  max-width: 420px;    /* shrink form width */
+  margin-left: 20px;   /* push it slightly from the left */
+  background: #fff;    /* optional card background */
+  border-radius: 8px;  /* optional rounded corners */
+  box-shadow: 0 1px 4px rgba(0,0,0,0.1); /* subtle card shadow */
+}
+
+#commissionForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#commissionForm label {
+  font-weight: bold;
+}
+
+#commissionForm input,
+#commissionForm select {
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  width: 100%;
+}
+
+.btn-primary {
+  background-color: #2563eb;
+  color: #fff;
+  border: none;
+  padding: 10px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.2s ease;
+  width: auto;           /* shrink button */
+  align-self: flex-start; /* keep button nicely left-aligned */
+}
+
+.btn-primary:hover {
+  background-color: #1d4ed8;
+}
+
+.commission-status {
+  margin-top: 12px;
+  font-weight: bold;
+}
+
+
+#groupModal {
+  position: fixed;        /* relative to viewport */
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s ease, visibility 0.2s;
+  z-index: 9999;          /* above all dashboard content */
+}
+
+#groupModal.show {
+  visibility: visible;
+  opacity: 1;
+}
+
+#groupModal .modal-content {
+  background: #fff;
+  padding: 20px;
+  border-radius: 8px;
+  width: 80%;             /* wide enough for many nodes */
+  max-width: 900px;
+  max-height: 80vh;       /* scroll if too tall */
+  overflow-y: auto;
+  position: relative;      /* for close button */
+}
+
+#groupNodeSelector {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#groupModal .close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: #ef4444;
+  color: #fff;
+  border: none;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+
+/* Lamp Control Nested Modal */
+/* Lamp Control Nested Modal (inline, not centered) */
+#lampControlModal {
+    display: none;             /* hidden by default */
+    position: relative;        /* relative to popup */
+    width: 360px;              /* slightly bigger than popup content */
+    margin-top: 8px;           /* small spacing below the actions */
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    z-index: 10;
+    padding: 12px;
+    font-size: 13px;
+}
+
+#lampControlModal.show {
+    display: block;
+}
+
+
+/* Group Design */
+.group-action {
+  display: flex;
+  align-items: center;
+  gap: 8px; /* space between button and dropdown */
+  margin-bottom: 12px;
+}
+
+.btn.create-btn {
+  background-color: #10b981; /* green */
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: background-color 0.2s;
+}
+
+.btn.create-btn:hover {
+  background-color: #0f9e6f;
+}
+
+.group-select {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  font-size: 14px;
+  cursor: pointer;
+  min-width: 160px;
+}
+
+.chart-container {
+  width: 1100px;              /* increase width */
+  height: 600px;              /* increase height */
+  margin: 20px auto;          /* center horizontally */
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px;              /* space around chart */
+  border: 3px solid #eaefea;  /* frame */
+  border-radius: 12px;        /* rounded corners */
+  background-color: #f9f9f9;  /* optional background */
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15); /* subtle shadow */
+}
+
+#brightnessChart {
+  width: 100%;   /* fills container width */
+  height: 100%;  /* fills container height */
+}
+
+/* ---- Responsive Mapbox popup shell ---- */
+.mapboxgl-popup {
+  max-width: calc(100vw - 32px) !important;
+}
+
+.mapboxgl-popup-content {
+  box-sizing: border-box !important;
+  width: min(520px, calc(100vw - 32px)) !important;
+  min-width: 0 !important;
+  max-width: min(520px, calc(100vw - 32px)) !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border-radius: 12px !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: anywhere !important;
+  font-family: system-ui, sans-serif !important;
+}
+
+.mapboxgl-popup-close-button {
+  position: absolute !important;
+  top: 10px !important;
+  right: 10px !important;
+  z-index: 50 !important;
+  width: 28px !important;
+  height: 28px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12) !important;
+  cursor: pointer !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+}
+
+.mapboxgl-popup-close-button:hover {
+  background: #f3f4f6 !important;
+}
+
+.mapboxgl-popup-content .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.mapboxgl-popup-content .btn:hover {
+  background: #1e40af;
+}
+
+@media (max-width: 560px) {
+  .mapboxgl-popup {
+    max-width: calc(100vw - 24px) !important;
+  }
+
+  .mapboxgl-popup-content {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}
+
+/* Sent = green */
+.schedule-sent {
+  background-color: #d4edda !important;
+  font-weight: 600;
+}
+
+/* Failed = red */
+.schedule-failed {
+  background-color: #f8d7da !important;
+  font-weight: 600;
+}
+
+/* Blink for newly sent items */
+@keyframes scheduleBlink {
+  0%   { background-color: #b6ffbf; }
+  50%  { background-color: #7aff80; }
+  100% { background-color: #b6ffbf; }
+}
+
+.schedule-blink {
+  animation: scheduleBlink 1s ease-in-out 5; /* blink 5 times then stop */
+}
+
+.dot.lamp-on {
+  background: #ffb400;   /* same as inner ON color */
+}
+
+.dot.lamp-off {
+  background: #000000;   /* lamp OFF = black */
+}
+
+.dot.lamp-fault {
+  background: #ff2b2b;   /* fault red */
+}
+
+.dashboard-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.dashboard-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  color: #111827;
+  cursor: pointer;
+}
+
+.dashboard-view-btn.is-active {
+  background: #0f766e;
+  color: #ecfeff;
+  border-color: #0f766e;
+}
+
+
+/* Container */
+.lantern-popup {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  /* Let the card fill the modal, no fixed min/max width */
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 4px 4px;
+  background: #f6f7f8;
+}
+
+
+/* Header text */
+.lantern-popup-header {
+  margin-bottom: 16px;
+}
+.lantern-popup-header > div {
+  font-size: 15px;
+  margin-bottom: 2px;
+}
+.lantern-popup-header span {
+  font-weight: 600;
+}
+
+/* Section titles */
+.lantern-section-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+
+/* Tables */
+.lantern-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+  table-layout: fixed;     /* 👈 forces columns to fit */
+  background: #ffffff;
+}
+
+.lantern-table th,
+.lantern-table td {
+  border: 1px solid #999;
+  padding: 4px 6px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;        /* 👈 prevent overflow */
+  text-overflow: ellipsis; /* 👈 cut long text nicely */
+  font-size: 12px;
+}
+
+
+.lantern-table th {
+  font-weight: 700;
+}
+
+/* Profile table: first column a bit wider and left aligned */
+.lantern-profile th:first-child,
+.lantern-profile td:first-child {
+  text-align: left;
+  width: 80px;
+}
+
+/* Footer button */
+.lantern-popup-footer {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.lantern-btn-change-profile {
+  border: none;
+  border-radius: 10px;
+  padding: 10px 18px;
+  background: #00a9ff;
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+}
+.lantern-btn-change-profile:hover {
+  filter: brightness(1.05);
+}
+.lantern-btn-change-profile:active {
+  transform: translateY(1px);
+}
+
+/* Root container for lantern modal */
+/* #lantern-modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none; 
+} */
+
+
+.lantern-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  overflow: auto;
+  z-index: 99999;
+}
+
+
+.lantern-modal {
+  position: relative;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 0;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  width: min(520px, calc(100vw - 32px));
+  min-width: 0;
+  max-width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.lantern-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 50;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.96);
+  box-shadow: 0 2px 8px rgba(15,23,42,0.12);
+  font-size: 22px;
+  font-weight: 500;
+  cursor: pointer;
+  color: #111;
+  padding: 4px;
+}
+
+.lantern-popup-wrapper {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: visible;
+}

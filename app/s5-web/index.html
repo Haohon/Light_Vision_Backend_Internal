@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>S5 Street Light Manager</title>
+  <link rel="icon" href="data:,">
+
+  <!-- V1 deployment configuration; must load before the application module. -->
+  <script src="/runtime-config.js"></script>
+
+  <!-- Mapbox GL -->
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js"></script>
+
+  <!-- Socket IO (optional, uncomment if needed) -->
+  <!-- <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script> -->
+
+  <!-- Your app -->
+  <script type="module" src="/assets/js/app.js?v=lantern-light-20260601"></script>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    lucide.createIcons();
+  </script>
+
+  <!-- Icons -->
+  <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- Flatpickr CSS & JS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Application CSS split into modules -->
+  <link rel="stylesheet" href="/assets/css/styles.css" />
+  <link rel="stylesheet" href="./assets/css/components/header.css">
+  <link rel="stylesheet" href="./assets/css/components/map-ui.css">
+  <link rel="stylesheet" href="./assets/css/components/lantern-ui.css">
+  <link rel="stylesheet" href="./assets/css/components/drawer.css">
+  <link rel="stylesheet" href="./assets/css/views/analytics/analytics.css">
+  <link rel="stylesheet" href="./assets/css/views/create-group/create-group.css">
+  <link rel="stylesheet" href="./assets/css/views/create-group/backup-create-group.css">
+  <link rel="stylesheet" href="./assets/css/views/commission/commission.css">  
+  <link rel="stylesheet" href="./assets/css/views/commission/commission-history.css">
+  <link rel="stylesheet" href="./assets/css/views/management/management.css">
+  <link rel="stylesheet" href="./assets/css/views/management/group-management.css">
+  <link rel="stylesheet" href="./assets/css/views/izat/izat-create-group.css">
+  <link rel="stylesheet" href="./assets/css/views/izat/izat-time-profile.css">
+  <link rel="stylesheet" href="./assets/css/views/lamp-control/lamp-control.css">
+  <link rel="stylesheet" href="./assets/css/views/maintenance/maintenance.css">
+  <link rel="stylesheet" href="./assets/css/views/inventory.css">
+  <link rel="stylesheet" href="./assets/css/views/network.css">
+  <link rel="stylesheet" href="./assets/css/views/lantern-overview.css">
+  <link rel="stylesheet" href="./assets/css/views/register/register-ftd.css">
+  <link rel="stylesheet" href="./assets/css/views/register/register-otbr.css">
+  <link rel="stylesheet" href="./assets/css/views/notification/notification.css">
+  <link rel="stylesheet" href="./assets/css/views/time-profile/time-profile.css">
+  <link rel="stylesheet" href="./assets/css/views/user-profile/user-profile.css">
+</head>
+
+<body>
+  <!-- Header / Top Nav renders here -->
+  <header id="app-header"></header>
+
+  <!-- Main view container (router swaps content here) -->
+  <main id="app-main" aria-live="polite"></main>
+
+  <!-- Footer -->
+  <footer id="app-footer" class="line-footer" role="contentinfo"></footer>
+
+  <!-- Right drawer (alerts/events) -->
+  <aside id="app-drawer" aria-hidden="true" aria-label="Events & Alerts"></aside>
+
+</body>
+</html>

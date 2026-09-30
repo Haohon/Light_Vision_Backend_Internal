@@ -1,0 +1,122 @@
+.ftd-container {
+    max-width: 1200px;
+    width: 100%;
+    background: #f9f9f9;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    margin: 20px auto;
+    font-family: Arial, sans-serif;
+}
+
+h2, h3 {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+label {
+    font-weight: bold;
+}
+
+input,
+select {
+    padding: 6px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.form-row {
+    display: flex;
+    gap: 10px;
+}
+
+.form-row div {
+    flex: 1;
+}
+
+button {
+    padding: 8px;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    color: #fff;
+    background: #265d73;
+    flex: 1;
+}
+
+#status {
+    margin-top: 6px;
+    min-height: 18px;
+    color: green;
+}
+
+#mqtt-status {
+    margin-top: 6px;
+    font-weight: bold;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    text-align: center;
+}
+
+th,
+td {
+    padding: 8px;
+    border: 1px solid #ddd;
+    font-size: 14px;
+}
+
+thead {
+    background: #e0e0e0;
+}
+
+#ftdFilter {
+    width: 100%;
+    padding: 6px;
+    margin-bottom: 10px;
+    font-size: 14px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    box-sizing: border-box;
+}
+
+#pagination button {
+    margin: 0 2px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+}
+
+#pagination button:disabled {
+    background: #ccc;
+    cursor: default;
+}
+
+@media (max-width: 600px) {
+    .form-row {
+        flex-direction: column;
+    }
+
+    table th,
+    table td {
+        font-size: 12px;
+        padding: 6px;
+    }
+
+    button {
+        width: 100%;
+    }
+}

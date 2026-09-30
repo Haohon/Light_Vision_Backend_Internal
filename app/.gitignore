@@ -1,0 +1,101 @@
+# -------------------------
+# Node.js (backend + tooling)
+# -------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Build / dist outputs
+dist/
+build/
+.cache/
+.next/
+out/
+coverage/
+.vscode-test/
+
+# -------------------------
+# Python (frontend static server)
+# -------------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pdb
+*.egg-info/
+.eggs/
+*.log
+.venv/
+venv/
+ENV/
+env/
+
+# -------------------------
+# Environment & secrets
+# -------------------------
+.env
+!.env.example
+.env.local
+.env.*.local
+
+# -------------------------
+# VSCode / IDE
+# -------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# -------------------------
+# OS / Misc
+# -------------------------
+.DS_Store
+Thumbs.db
+*.bak
+*.tmp
+*.log
+*.lock
+
+# -------------------------
+# Databases / docker volumes
+# -------------------------
+mongo-data/
+kafka-data/
+zookeeper-data/
+*.db
+
+# -------------------------
+# Frontend artifacts
+# -------------------------
+s5-web/.parcel-cache/
+s5-web/.nuxt/
+s5-web/.output/
+s5-web/.cache/
+s5-web/.next/
+s5-web/node_modules/
+s5-web/dist/
+s5-web/build/
+s5-web/old-assets/
+
+# -------------------------
+# Backend artifacts
+# -------------------------
+s5-api/node_modules/
+s5-api/dist/
+s5-api/build/
+s5-api/coverage/
+
+# -------------------------
+# Logs
+# -------------------------
+*.log
+logs/
+*.out
+*.err
+.claude/
+*.orig

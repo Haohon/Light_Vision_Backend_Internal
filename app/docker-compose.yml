@@ -1,0 +1,119 @@
+#docker-compose file for local development. For staging/production, use docker-compose.staging.yml with Nginx as the public entry point.
+# file: app/docker-compose.yml
+services:
+  s5-api:
+    build: ./s5-api
+    restart: unless-stopped
+    #ports:
+    #  - "127.0.0.1:8181:8081"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ./s5-api/.env
+    environment:
+      DB_NAME: s5db
+      DB_USER: postgres
+      DB_PASS: slim5
+      DB_HOST: postgres
+      DB_PORT: 5432
+      PORT: 8081
+      # NOT `kafka:29092`. This container also joins lightvision-net, where the
+      # ingestion broker carries the network alias `kafka` -- so the bare name
+      # resolves to THEIR broker from in here, silently sending our own
+      # heartbeat/kwh/findme traffic to another team's cluster.
+      KAFKA_BROKER: s5-kafka:29092
+      # light-vision-iot-ingestion canonical heartbeat stream. Separate broker
+      # from KAFKA_BROKER above: that one is ours, this one we only read from.
+      KAFKA_INGESTION_BROKER: lightvision-kafka:29092
+      KAFKA_CANONICAL_HEARTBEAT_TOPIC: s5.telemetry.heartbeat.v1
+      KAFKA_CANONICAL_GROUP_ID: s5-api-canonical-heartbeat-v1
+      FTD_TIME_PROFILE_PUSH_ENABLED: "true"
+      SELMOS_BASE_URL: http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed
+      SELMOS_MERGE_ENABLED: "true"
+      SELMOS_SYNC_ENABLED: "true"
+      SELMOS_SYNC_CRON: "*/15 * * * *"
+      SL_V2_STALE_SECONDS: "300"
+      # 3h, not 1h: a power cut's E2 is the last reading SELMOS holds for that
+      # lantern and arrives on a later sweep, 75-95 minutes old. At 1h every
+      # one of them was held as heartbeat_stale and never classified. See the
+      # note on selmosStaleSeconds in streetlightRuleEngineV2.js.
+      SL_V2_SELMOS_STALE_SECONDS: "10800"
+      SL_V2_CLEAR_COUNT: "1"
+      SL_V2_LANTERN_CLEAR_COUNT: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./s5-api/src/config/node_locations.json:/app/src/config/node_locations.json:ro
+    networks:
+      - default
+      - lightvision-net
+
+  s5-web:
+    build: ./s5-web
+    restart: unless-stopped
+    environment:
+      MAPBOX_ACCESS_TOKEN: ${MAPBOX_ACCESS_TOKEN:?MAPBOX_ACCESS_TOKEN must be set}
+    depends_on:
+      - s5-api
+    volumes:
+      - ./s5-web:/app
+
+  postgres:
+    image: postgres:16
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: slim5
+      POSTGRES_DB: s5db
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      #KAFKA_LISTENERS: 'PLAINTEXT_INTERNAL://0.0.0.0:29092,PLAINTEXT_EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
+      KAFKA_LISTENERS: 'PLAINTEXT_INTERNAL://0.0.0.0:29092,PLAINTEXT_EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://175.139.231.133:9092,CONTROLLER://kafka:9093'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,PLAINTEXT_EXTERNAL:PLAINTEXT'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT_INTERNAL'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '0@kafka:9093'
+      CLUSTER_ID: 'q3SpuAzASQuhNcxRUOd8Iw'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: '/var/lib/kafka/data'
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKAJS_NO_PARTITIONER_WARNING: '1'
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      default:
+        aliases:
+          # Unambiguous across both networks; `kafka` alone is taken by the
+          # ingestion broker on lightvision-net.
+          - s5-kafka
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:29092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+volumes:
+  postgres-data:
+  kafka-data:
+
+networks:
+  # Created and owned by the light-vision-iot-ingestion stack; we attach to it.
+  lightvision-net:
+    external: true

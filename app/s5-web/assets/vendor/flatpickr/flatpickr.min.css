@@ -1,0 +1,7 @@
+.flatpickr-input {
+  box-sizing: border-box;
+}
+
+.calendar-popup {
+  z-index: 1200;
+}
