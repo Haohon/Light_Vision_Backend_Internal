@@ -4,17 +4,19 @@ import NightOperationLanternDaily from '../models/NightOperationLanternDaily.js'
 import {
   DEFAULT_V2_CONFIG,
   NORMALIZER_VERSION,
-  RULE_CATALOG,
-  RULE_ENGINE_VERSION,
-  classifyStreetlightV2,
   correlateAreaBlackoutV2,
   isExplicitPowerCutAck,
   normalizeKafkaHeartbeat,
   normalizeSelmosObservation,
   reduceAreaLifecycleV2,
   isUninformedR08Decision,
-  reduceRuleLifecycle,
 } from './streetlightRuleEngineV2.js';
+import {
+  RULE_CATALOG,
+  RULE_ENGINE_VERSION,
+  classifyStreetlight,
+  reduceStreetlightLifecycle,
+} from './streetlightRuleEngine.js';
 
 export const NIGHT_V2_AUTHORITY = 'streetlight_rule_engine_v2';
 
@@ -87,9 +89,9 @@ export function normalizeHistoricalSelmosHeartbeat(row = {}) {
 export function nightlyStateForRule(ruleId) {
   if (['R01', 'R02', 'R03'].includes(ruleId)) return 'normal';
   if (ruleId === 'R04') return 'day_burner';
-  if (['R05', 'R07'].includes(ruleId)) return 'sensor_fault';
-  if (['R06', 'R18'].includes(ruleId)) return 'node_fault';
-  if (['R08', 'R09', 'R17'].includes(ruleId)) return 'lantern_fault';
+  if (['R05', 'R07', 'R19'].includes(ruleId)) return 'sensor_fault';
+  if (['R06', 'R16', 'R17', 'R18', 'R20'].includes(ruleId)) return 'node_fault';
+  if (['R08', 'R09'].includes(ruleId)) return 'lantern_fault';
   // R10 is a warning, not a fault, and RULE_CATALOG.R10 has always said so
   // (severity: 'warning', isWarning: true). Mapping it to 'supply_fault' here
   // contradicted its own catalogue entry and split the fleet across two
@@ -106,15 +108,11 @@ export function nightlyStateForRule(ruleId) {
   return 'no_data';
 }
 
-// The night's outcome, taking R18 over an R08 that never saw the node's
-// outputs -- the tie moreSevereRule alone would settle for whichever came
-// first, which for a SELMOS lantern is usually a bulk reading without them.
-// An R08 that did see them (the node switched on, the lamp still dark) is a
-// lantern fault in its own right and keeps the night.
+// The night's outcome: its most severe active rule. The workbook decides
+// lamp fault (R08) against stuck OFF (R17) on each reading from the node's
+// control bits, and R17 supersedes R08, so V2's tie-break between the two --
+// an R08 from a reading without the bits -- has nothing left to settle.
 function nightOutcomeRule(result, candidateRuleId) {
-  if (result.nightOutcomeRuleId === 'R08' && candidateRuleId === 'R18' && !result.informedR08) {
-    return 'R18';
-  }
   return moreSevereRule(result.nightOutcomeRuleId, candidateRuleId);
 }
 
@@ -183,6 +181,9 @@ function emptyReplay(node) {
     latestDecision: null,
     worstDecision: null,
     explicitE2Count: 0,
+    // Consecutive explicit E2s, and whether a run reached confirmCount.
+    explicitE2Run: 0,
+    explicitE2Confirmed: false,
     firstExplicitE2At: null,
     lastExplicitE2At: null,
     explicitE2Decision: null,
@@ -191,6 +192,9 @@ function emptyReplay(node) {
     // Whether any R08 this night came from a reading that reported the node's
     // outputs (see nightOutcomeRule).
     informedR08: false,
+    // Whether the current run of R08/R17 readings (candidate or active)
+    // contains an informed R08; see nightOutcomeRule.
+    informedR08InRun: false,
     r12Timeline: [],
   };
 }
@@ -212,13 +216,13 @@ function hasExplicitE2(observation = {}) {
 
 function replayObservation(result, observation, config) {
   result.observationCount += 1;
-  const decision = classifyStreetlightV2(
+  const decision = classifyStreetlight(
     observation,
     evaluationContext(result.node, observation),
     config
   );
   const previous = result.state;
-  const transition = reduceRuleLifecycle(previous, decision, config);
+  const transition = reduceStreetlightLifecycle(previous, decision, config);
   result.state = transition;
   result.latestDecision = decision;
   increment(result.lifecycleCounts, transition.action || 'unknown');
@@ -226,10 +230,22 @@ function replayObservation(result, observation, config) {
   // An explicit controller E2 is direct power-cut evidence. Preserve it as the
   // final nightly R12 outcome even when the surrounding Telemetry 22 payload is
   // incomplete and the ordinary quality gate must hold every other rule.
-  if (hasExplicitE2(observation)) {
+  //
+  // It takes confirmCount E2s in a row, as every other fault takes
+  // confirmCount readings (1 by default, so one E2 still makes the night a
+  // power cut). A usable reading that is neither an E2 nor R12 ends the run;
+  // an unusable one does not.
+  const explicitE2 = hasExplicitE2(observation);
+  if (explicitE2) {
     result.explicitE2Count += 1;
+    result.explicitE2Run += 1;
     result.firstExplicitE2At ||= decision.source_timestamp;
     result.lastExplicitE2At = decision.source_timestamp;
+    if (result.explicitE2Run >= config.confirmCount) result.explicitE2Confirmed = true;
+  } else if (decision.quality?.classifiable && decision.primary_rule_id !== 'R12') {
+    result.explicitE2Run = 0;
+  }
+  if (explicitE2 && result.explicitE2Confirmed) {
     result.nightOutcomeRuleId = 'R12';
     result.explicitE2Decision = {
       ...decision,
@@ -262,6 +278,11 @@ function replayObservation(result, observation, config) {
     increment(result.ruleCounts, decisionRuleId);
     result.latestNormalRuleId = decisionRuleId;
   }
+
+  const symptomRun = ['R08', 'R17'].includes(transition.candidate_rule_id)
+    || ['R08', 'R17'].includes(transition.active_rule_id);
+  if (!symptomRun) result.informedR08InRun = false;
+  else if (decisionRuleId === 'R08' && !isUninformedR08Decision(decision)) result.informedR08InRun = true;
 
   const activeRuleId = transition.active_rule_id;
   if (activeRuleId) {
@@ -371,7 +392,7 @@ function addAreaBlackouts(results, windowTo, suppliedConfig = {}) {
 }
 
 export function nightlyReplayRecord(result, replayedAt = new Date()) {
-  const hasExplicitE2Evidence = Number(result.explicitE2Count || 0) > 0;
+  const hasExplicitE2Evidence = result.explicitE2Confirmed === true;
   const outcomeRuleId = hasExplicitE2Evidence
     ? 'R12'
     : result.nightOutcomeRuleId || result.latestNormalRuleId || null;
@@ -391,10 +412,18 @@ export function nightlyReplayRecord(result, replayedAt = new Date()) {
       ? 'incomplete_telemetry'
     : result.nightOutcomeRuleId
       ? nightlyStateForRule(result.nightOutcomeRuleId)
-      : hasPendingCandidate
+      // Fault readings that never ran to confirmCount in a row -- whether the
+      // run was still open at dawn or a normal reading ended it. Only possible
+      // with confirmCount above 1. They are not faults, and they are not "no
+      // rule matched" either: filing them under 'warning' put them in the
+      // statistics page's Unclassified Telemetry bucket.
+      : (hasPendingCandidate || hasUnconfirmedEvidence)
         ? 'pending_confirmation'
-        : (result.unclassifiedCount > 0 || hasUnconfirmedEvidence)
-          ? 'warning'
+        // A reading no rule matched is not a lantern condition. Checked on 27
+        // Oct: of 880 such nights, 879 were healthy lamps (a lit dim reading,
+        // or a lit E1 power-up, which no rule names normal). The user
+        // dropped the "Unclassified Telemetry" outcome, so such a night is
+        // normal; the count stays in the evidence for diagnosis.
         : 'normal';
   return {
     identity_key: result.identityKey,
@@ -424,6 +453,7 @@ export function nightlyReplayRecord(result, replayedAt = new Date()) {
       unclassified_count: result.unclassifiedCount,
       held_count: result.heldCount,
       explicit_e2_count: Number(result.explicitE2Count || 0),
+      explicit_e2_confirmed: result.explicitE2Confirmed === true,
       first_explicit_e2_at: result.firstExplicitE2At,
       last_explicit_e2_at: result.lastExplicitE2At,
       first_classified_at: result.firstClassifiedAt,
