@@ -1,6 +1,5 @@
 // File: src/controllers/lampControlController.js
 
-import fs from 'fs';
 import Device, { findDeviceByNodeId, findDeviceByEui64 } from '../models/Device.js';
 import Otbr from '../models/OTBR.js';
 import {
@@ -9,55 +8,6 @@ import {
   publishTimeProfile
 } from '../services/mqttHandler.js';
 import { persistManualLanternExpectation } from '../services/lanternFaultService.js';
-
-/**
- * GET /api/time_profile/node_ids
- */
-export async function getAllNodeIds(req, res) {
-  try {
-    const devices = await Device.findAll({
-      attributes: ['node_id'],
-      raw: true
-    });
-
-    const nodeIds = [...new Set(devices.map(d => d.node_id).filter(Boolean))];
-    return res.json(nodeIds);
-  } catch (err) {
-    console.error('[TimeProfileController] Failed to fetch node IDs:', err);
-    return res.status(500).json({ error: 'Failed to fetch node IDs' });
-  }
-}
-
-/**
- * GET /api/time_profile/otbr_ids
- */
-export async function getAllOtbrIds(req, res) {
-  try {
-    const otbrs = await Otbr.findAll({
-      attributes: ['otbr_id'],
-      raw: true
-    });
-
-    const otbrIds = otbrs.map(o => o.otbr_id).filter(Boolean);
-    return res.json(otbrIds);
-  } catch (err) {
-    console.error('[TimeProfileController] Failed to fetch OTBR IDs:', err);
-    return res.status(500).json({ error: 'Failed to fetch OTBR IDs' });
-  }
-}
-
-/**
- * GET /api/time_profile/profiles
- */
-export function getProfiles(req, res) {
-  try {
-    const data = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
-    return res.json(data.p || []);
-  } catch (err) {
-    console.error('[TimeProfileController] Failed to load profiles:', err.message);
-    return res.status(500).json({ error: 'Failed to load profiles' });
-  }
-}
 
 function normalizeText(value, { upper = false } = {}) {
   if (value === undefined || value === null) return '';

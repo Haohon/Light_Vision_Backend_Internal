@@ -53,7 +53,9 @@ export async function getGroupEui64s(req, res) {
 
     return res.json(rows); // returns objects, not strings
   } catch (err) {
-    console.error(`[API] GET /group/${groupId}/eui64s error:`, err);
+    // requestedGroupId: groupId is scoped to the try block, so naming it here
+    // threw a ReferenceError and the request was never answered.
+    console.error(`[API] GET /group/${requestedGroupId}/eui64s error:`, err);
     return res.status(500).json({ message: 'Server error' });
   }
 }
