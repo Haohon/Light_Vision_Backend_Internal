@@ -36,7 +36,6 @@ import { seesMapDiagnostics } from '../../config/accountPermissions.js';
 import {
   addDaysToMalaysiaDate,
   clampInt,
-  formatMalaysiaDate,
   nightOperationWindowForDate,
   normalizeParlimenFilter,
 } from './shared.js';
@@ -57,24 +56,6 @@ const HISTORICAL_STATUS_COLORS = {
   OFFLINE: '#64748b',
 };
 
-// The reviewed hour reports what the lantern was last observed to be during
-// that hour. A controller that had gone quiet does not erase the fault it was
-// last carrying, so silence is reported as staleness beside the state (see
-// `stale` on the classification) rather than replacing it with OFFLINE. Only
-// a lantern with no reading at all in that hour has nothing to show.
-function historicalStatusForState(state = {}) {
-  if (state.blackout || state.powerCut) return 'CRITICAL';
-  if (state.sensorFault) return 'SENSOR_FAULT';
-  if (state.nodeFault) return 'NODE_FAULT';
-  if (state.supplyFault) return 'SUPPLY_FAULT';
-  if (state.faulty) return 'LANTERN_FAULT';
-  if (state.dayBurning) return 'DAY_BURNER';
-  if (state.assetFault) return 'ASSET_FAULT';
-  if (state.lateOn) return 'LATE_ON';
-  if (!state.hasData) return 'OFFLINE';
-  if (state.actualOn) return 'ON';
-  return 'OFF';
-}
 
 export const HISTORICAL_V2_HOURS = Object.freeze([
   7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
@@ -326,10 +307,6 @@ export function getHistoricalV2HourContext(calendarDate, hour, now = new Date(),
   };
 }
 
-function historicalV2SnapshotAt(calendarDate, hour) {
-  const ctx = getHistoricalV2HourContext(calendarDate, hour);
-  return ctx?.snapshotAt || null;
-}
 
 /*
  * Per-operation-date cache for the V2 outcome rows.
@@ -348,104 +325,11 @@ function historicalV2SnapshotAt(calendarDate, hour) {
  */
 const HISTORICAL_V2_ROWS_TTL_MS = 10 * 60_000;
 const HISTORICAL_V2_ROWS_TTL_TODAY_MS = 30_000;
-const HISTORICAL_V2_ROWS_CACHE_MAX = 24;
-const historicalV2RowsCache = new Map();
 
-const historicalV2RowsTtl = (operationDate) => (
-  operationDate === formatMalaysiaDate(new Date())
-    ? HISTORICAL_V2_ROWS_TTL_TODAY_MS
-    : HISTORICAL_V2_ROWS_TTL_MS
-);
 
-// Requests for the same date that arrive while its rows are being built share
-// that one build. The Historical tab warm-up asks for several hours of one
-// night at once; on a cold cache each used to run the full query in parallel.
-const historicalV2RowsInFlight = new Map();
 
-async function historicalV2OutcomeRows(operationDate, { includeLocations = false } = {}) {
-  const cacheKey = `${operationDate}|${includeLocations ? 'loc' : 'noloc'}`;
-  const cached = historicalV2RowsCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.rows;
 
-  const pending = historicalV2RowsInFlight.get(cacheKey);
-  if (pending) return pending;
-  const build = historicalV2OutcomeRowsUncached(operationDate, { includeLocations });
-  historicalV2RowsInFlight.set(cacheKey, build);
-  let rows;
-  try {
-    rows = await build;
-  } finally {
-    historicalV2RowsInFlight.delete(cacheKey);
-  }
 
-  historicalV2RowsCache.set(cacheKey, {
-    rows,
-    expiresAt: Date.now() + historicalV2RowsTtl(operationDate),
-  });
-  // Bounded: one entry per date/shape, oldest evicted first.
-  if (historicalV2RowsCache.size > HISTORICAL_V2_ROWS_CACHE_MAX) {
-    historicalV2RowsCache.delete(historicalV2RowsCache.keys().next().value);
-  }
-  return rows;
-}
-
-async function historicalV2OutcomeRowsUncached(operationDate, { includeLocations = false } = {}) {
-  const locationSelect = includeLocations
-    ? ', coalesce(device_location.lat, otbr_location.lat, selmos_location.lat) AS lat, coalesce(device_location.lon, otbr_location.lon, selmos_location.lon) AS lon'
-    : '';
-  const locationJoin = includeLocations ? `
-    LEFT JOIN LATERAL (
-      SELECT d.lat, d.lon
-      FROM devices d
-      WHERE d.lantern_id IN (f.identity_key, f.lantern_id)
-         OR d.eui64 IN (f.identity_key, f.eui64, f.node_id)
-         OR d.node_id IN (f.identity_key, f.node_id, f.eui64)
-      LIMIT 1
-    ) device_location ON true
-    LEFT JOIN LATERAL (
-      SELECT o.lat, o.lon
-      FROM otbrs o
-      WHERE o.lantern_id IN (f.identity_key, f.lantern_id)
-         OR o.eui64 IN (f.identity_key, f.eui64, f.node_id)
-         OR o.otbr_id IN (f.identity_key, f.otbr_id, f.node_id)
-      LIMIT 1
-    ) otbr_location ON true
-    LEFT JOIN LATERAL (
-      SELECT s.lat, s.lon
-      FROM selmos_node_statuses s
-      WHERE f.node_class = 'selmos'
-        AND (
-          s.lantern_id IN (f.identity_key, f.lantern_id)
-          OR s.node_id IN (f.identity_key, f.node_id, f.eui64)
-        )
-      LIMIT 1
-    ) selmos_location ON true
-  `
-    : '';
-
-  return sequelize.query(`
-    WITH fault_rows AS MATERIALIZED (
-      SELECT
-        d.*,
-        d.classification_evidence #>> '{outcome_decision,source_timestamp}' AS confirmed_at
-      FROM night_operation_lantern_daily d
-      WHERE d.operation_date = :operation_date::date
-        AND d.classification_authority = 'streetlight_rule_engine_v2'
-        AND d.night_outcome_rule_id IN (:fault_rule_ids)
-    )
-    SELECT f.*${locationSelect}
-    FROM fault_rows f
-    ${locationJoin}
-    ORDER BY f.parlimen NULLS LAST, f.group_id NULLS LAST, f.identity_key
-  `, {
-    replacements: {
-      operation_date: operationDate,
-      fault_rule_ids: HISTORICAL_V2_FAULT_RULES,
-    },
-    type: QueryTypes.SELECT,
-  });
-
-}
 
 function historicalV2Feature(row) {
   const status = historicalV2StatusForRow(row);

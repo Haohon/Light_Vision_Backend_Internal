@@ -1,6 +1,6 @@
 
 // src/controllers/deviceController.js
-import { Device, Heartbeat, InventoryAsset, LatestHeartbeat } from '../models/index.js';
+import { Device, InventoryAsset, LatestHeartbeat } from '../models/index.js';
 import Otbr from '../models/OTBR.js';
 import { z } from 'zod';
 //import { Op } from 'sequelize';

@@ -18,7 +18,6 @@ import {
 import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluationService.js';
 import { evaluateAndPersistPowerLoss } from './blackoutService.js';
 import { appendHeartbeatHistory } from './heartbeatHistoryService.js';
-import { isLitByPower } from './engineLampBand.js';
 
 let mqttInitialized = false;
 const pendingDeleteAcks = new Map();
@@ -615,26 +614,7 @@ function formatFtdTimestampForMqtt(value) {
   return raw;
 }
 
-function formatHeartbeatConsoleValue(value, unit = '', decimals = null) {
-  if (value === null || value === undefined || value === '') return '-';
 
-  const numberValue = Number(value);
-
-  if (Number.isFinite(numberValue)) {
-    const displayValue = Number.isInteger(decimals)
-      ? numberValue.toFixed(decimals)
-      : String(numberValue);
-
-    return unit ? `${displayValue}${unit}` : displayValue;
-  }
-
-  return unit ? `${value}${unit}` : String(value);
-}
-
-function formatHeartbeatFlagCompact(value) {
-  if (value === null || value === undefined || value === '') return '-';
-  return Number(value) === 1 ? 'Y' : 'N';
-}
 
 function heartbeatTranslationLogMode() {
   const mode = String(process.env.HEARTBEAT_TRANSLATION_LOG || 'compact').trim().toLowerCase();
@@ -989,133 +969,11 @@ function parseBooleanLike(value) {
   return null;
 }
 
-function parseProfileTimeToMinutes(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const match = String(value).trim().match(/^(\d{1,2})(?::?(\d{2}))?$/);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2] || 0);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour > 23 || minute > 59) return null;
-  return hour * 60 + minute;
-}
 
-function malaysiaMinutesNow() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Kuala_Lumpur',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date());
-  const hour = Number(parts.find((part) => part.type === 'hour')?.value);
-  const minute = Number(parts.find((part) => part.type === 'minute')?.value);
-  return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null;
-}
 
-function expectedLampOnFromProfile({ t_on, t_off } = {}) {
-  const start = parseProfileTimeToMinutes(t_on);
-  const end = parseProfileTimeToMinutes(t_off);
-  const now = malaysiaMinutesNow();
-  if (start === null || end === null || now === null || start === end) return null;
-  return start < end ? now >= start && now < end : now >= start || now < end;
-}
 
-function expectedLampOnFromCommand({ ackCode, lamp_ctrl, t_on, t_off } = {}) {
-  const profileExpected = expectedLampOnFromProfile({ t_on, t_off });
-  if (profileExpected !== null) return profileExpected;
 
-  const ctrl = Number(lamp_ctrl);
-  if (Number.isFinite(ctrl) && (ctrl === 0 || ctrl === 1)) return ctrl === 1;
 
-  const ack = normalizeHeartbeatAckStatus(ackCode, null);
-  if (ack === 'NO1') return true;
-  if (ack === 'NO2') return false;
-  return null;
-}
-
-function explicitMainsAvailable(values = {}) {
-  for (const value of [
-    values.ac_present,
-    values.acPresent,
-    values.mains_present,
-    values.mainsAvailable,
-    values.zcd,
-    values.zcd_present,
-    values.ZCD,
-  ]) {
-    const parsed = parseBooleanLike(value);
-    if (parsed !== null) return parsed;
-  }
-
-  const vrms = Number(values.vrms);
-  if (Number.isFinite(vrms)) return vrms >= 180;
-  return null;
-}
-
-function deriveLanternOperationalState(values = {}) {
-  if (!values.isOnline) {
-    return {
-      lamp_state: 'offline',
-      is_lamp_on: false,
-      expected_lamp_on: null,
-      mains_available: null,
-      measurement_valid_for_fault: false,
-      is_daylight_burner: false,
-      lantern_fault_reason: null,
-      lantern_status: 'UNKNOWN',
-      lantern_fault: null,
-      lantern_warning: null,
-      isFaultyLantern: false,
-    };
-  }
-
-  const ack = normalizeHeartbeatAckStatus(values.ackCode || values.status, null);
-  const explicitFault =
-    ack === 'E3' ||
-    Number(values.lantern_fault) === 1 ||
-    String(values.lantern_status || '').trim().toUpperCase() === 'FAULTY';
-  const pwr = values.pwr !== null && values.pwr !== undefined ? Number(values.pwr) : Number(values.powerW);
-  const irms = values.irms !== null && values.irms !== undefined ? Number(values.irms) : null;
-  const hasPowerReading = Number.isFinite(pwr);
-  // The engine's lamp band (engineLampBand.js), not a line of its own.
-  const isLampOn = hasPowerReading && isLitByPower(pwr);
-  const expectedLampOn = expectedLampOnFromCommand(values);
-  const mainsAvailable = explicitMainsAvailable(values);
-  const measurementValidForFault =
-    expectedLampOn === true &&
-    mainsAvailable === true &&
-    Number.isFinite(pwr) &&
-    Number.isFinite(irms);
-
-  let isFaulty = explicitFault;
-  let reason = explicitFault ? 'explicit_fault' : null;
-
-  if (!isFaulty && expectedLampOn === true && !isLampOn) {
-    if (mainsAvailable === false) {
-      reason = 'power_unavailable';
-    } else if (!measurementValidForFault) {
-      reason = 'measurement_unknown';
-    } else if (irms < 0.02) {
-      isFaulty = true;
-      reason = 'lamp_fault_no_power';
-    }
-  }
-
-  const isDaylightBurner = expectedLampOn === false && isLampOn;
-
-  return {
-    lamp_state: isFaulty ? 'fault' : (hasPowerReading ? (isLampOn ? 'on' : 'off') : 'unknown'),
-    is_lamp_on: isLampOn,
-    expected_lamp_on: expectedLampOn,
-    mains_available: mainsAvailable,
-    measurement_valid_for_fault: measurementValidForFault,
-    is_daylight_burner: isDaylightBurner,
-    lantern_fault_reason: reason,
-    lantern_status: isFaulty ? 'FAULTY' : 'HEALTHY',
-    lantern_fault: isFaulty ? 1 : 0,
-    lantern_warning: isDaylightBurner ? 'daylight_burner' : (isFaulty ? null : reason),
-    isFaultyLantern: isFaulty,
-  };
-}
 
 function resolvePendingDeleteAckFromPayload(data = {}, sourceTopic = null, io = null) {
   const otbrId = normalizeString(data.otbr_id);

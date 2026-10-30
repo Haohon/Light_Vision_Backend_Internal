@@ -58,11 +58,6 @@ function latestUpdateMs(row = {}) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function heartbeatAgeSecondsForRow(row = {}, nowMs = Date.now()) {
-  const updateMs = latestUpdateMs(row);
-  if (!isUsableObservationTime(updateMs, nowMs)) return null;
-  return Math.max(0, Math.floor((nowMs - updateMs) / 1000));
-}
 
 // Lantern state and data freshness are two separate facts, and this resolver
 // only answers the first one. A silent controller does not change what the

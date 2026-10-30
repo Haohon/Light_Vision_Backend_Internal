@@ -10,7 +10,6 @@ import { normalizeTsMs } from '../utils/time.js';
 import { queryStatusSummaryForAliases } from './heartbeatStatusSummaryService.js';
 import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluationService.js';
 import { evaluateAndPersistPowerLoss } from './blackoutService.js';
-import { isLitByPower } from './engineLampBand.js';
 
 dotenv.config();
 
@@ -34,105 +33,9 @@ const latestLocationRegistry = {}; // keyed by EUI64 only
  */
 const normHex = (s) => String(s || '').trim().replace(/^0x/i, '').toUpperCase();
 
-function parseBooleanLike(value) {
-  if (value === true || value === false) return value;
-  if (value === 1 || value === '1') return true;
-  if (value === 0 || value === '0') return false;
-  const text = String(value ?? '').trim().toLowerCase();
-  if (['true', 'yes', 'on', 'present', 'ok'].includes(text)) return true;
-  if (['false', 'no', 'off', 'absent', 'none'].includes(text)) return false;
-  return null;
-}
 
-function expectedLampOnFromCommand(data = {}, ackCode = null) {
-  const ctrl = Number(data.lamp_ctrl);
-  if (Number.isFinite(ctrl) && (ctrl === 0 || ctrl === 1)) return ctrl === 1;
 
-  const ack = String(ackCode ?? data.ack_code ?? data.status ?? '').trim().toUpperCase();
-  if (ack === 'NO1') return true;
-  if (ack === 'NO2') return false;
-  return null;
-}
 
-function explicitMainsAvailable(data = {}) {
-  for (const value of [
-    data.ac_present,
-    data.acPresent,
-    data.mains_present,
-    data.mainsAvailable,
-    data.zcd,
-    data.zcd_present,
-    data.ZCD,
-  ]) {
-    const parsed = parseBooleanLike(value);
-    if (parsed !== null) return parsed;
-  }
-
-  const vrms = Number(data.vrms);
-  if (Number.isFinite(vrms)) return vrms >= 180;
-  return null;
-}
-
-function evaluateLanternHealth(data) {
-  const vrms = Number(data.vrms);
-  const irms = Number(data.irms);
-  const pwr = Number(data.pwr ?? data.powerW);
-  const ackCode = String(data.ack_code ?? data.status ?? '').trim().toUpperCase();
-  const explicitFault =
-    ackCode === 'E3' ||
-    Number(data.lantern_fault) === 1 ||
-    String(data.lantern_status || '').trim().toUpperCase() === 'FAULTY';
-  const expectedLampOn = expectedLampOnFromCommand(data, ackCode);
-  const mainsAvailable = explicitMainsAvailable(data);
-  const hasPowerReading = Number.isFinite(pwr);
-  // The engine's lamp band (engineLampBand.js), not a line of its own.
-  const isLampOn = hasPowerReading && isLitByPower(pwr);
-  const measurementValidForFault =
-    expectedLampOn === true &&
-    mainsAvailable === true &&
-    Number.isFinite(pwr) &&
-    Number.isFinite(irms);
-
-  let lantern_warning = null;
-
-  if (Number.isFinite(vrms) && vrms < 215) {
-    lantern_warning = 'LOW_VOLTAGE';
-  } else if (Number.isFinite(vrms) && vrms > 250) {
-    lantern_warning = 'HIGH_VOLTAGE';
-  }
-
-  let isFaulty = explicitFault;
-  let faultReason = explicitFault ? 'explicit_fault' : null;
-
-  if (!isFaulty && expectedLampOn === true && !isLampOn) {
-    if (mainsAvailable === false) {
-      faultReason = 'power_unavailable';
-    } else if (!measurementValidForFault) {
-      faultReason = 'measurement_unknown';
-    } else if (irms < 0.02) {
-      isFaulty = true;
-      faultReason = 'lamp_fault_no_power';
-    }
-  }
-
-  const isDaylightBurner = expectedLampOn === false && isLampOn;
-  if (!lantern_warning && isDaylightBurner) lantern_warning = 'daylight_burner';
-  if (!lantern_warning && !isFaulty && faultReason) lantern_warning = faultReason;
-
-  return {
-    lantern_status: isFaulty ? 'FAULTY' : 'HEALTHY',
-    lantern_fault: isFaulty ? 1 : 0,
-    lantern_warning,
-    lamp_state: isFaulty ? 'fault' : (hasPowerReading ? (isLampOn ? 'on' : 'off') : 'unknown'),
-    is_lamp_on: isLampOn,
-    expected_lamp_on: expectedLampOn,
-    mains_available: mainsAvailable,
-    measurement_valid_for_fault: measurementValidForFault,
-    is_daylight_burner: isDaylightBurner,
-    lantern_fault_reason: faultReason,
-    isFaultyLantern: isFaulty,
-  };
-}
 
 
 /**

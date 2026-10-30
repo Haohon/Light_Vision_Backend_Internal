@@ -39,8 +39,7 @@ const STATUS_NUMBER_FIELDS = Object.freeze([
   'gps_timefix', 'ac_status', 'ac_present', 'zcd', 'vsensor', 'off_ctrl', 'on_ctrl',
   'dim_ctrl', 'auto_profile', 'ctrl_mode', 'lamp_ctrl', 'queue_msg',
 ]);
-// The gateways publish these two as strings.
-const STATUS_TEXT_FIELDS = Object.freeze(['siv', 'hdop']);
+
 
 export const normalizeSimulationNodeId = (value) => String(value ?? '')
   .trim()

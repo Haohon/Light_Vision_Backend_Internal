@@ -12,7 +12,6 @@ import {
   isSelmosIngestEnabled,
   listConfiguredParliamentStatuses,
   normalizeSelmosNodeStatus,
-  normalizeSelmosStatus,
   parseSelmosTimestampMs,
   selmosIngestDisabledError,
   SELMOS_SOURCE_TIMEZONE_OFFSET,
@@ -1491,9 +1490,6 @@ export function applyCanonicalTelemetryToPoint(point, reading) {
     confidence: operational.confidence,
     confidence_level: operational.confidence_level,
     state_reason: classification.reason || operational.state_reason,
-    brightness,
-    dim_level: brightness,
-    brightness_source: operational.brightness_source,
     last_seen: reading.source_timestamp,
     heartbeat_age_seconds: ageSeconds,
     glow_intensity: operational.lamp_state === 'on' || operational.lamp_state === 'dim'

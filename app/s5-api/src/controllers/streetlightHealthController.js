@@ -8,7 +8,7 @@ import {
 
 const limitFor = (value, fallback = 100) => Math.max(1, Math.min(500, Number(value) || fallback));
 const offsetFor = (value) => Math.max(0, Number(value) || 0);
-const identity = (value) => String(value || '').trim().toUpperCase();
+
 
 export async function findStreetlightStateByIdentifier(rawKey) {
   const key = String(rawKey || '').trim();

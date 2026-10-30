@@ -2,11 +2,7 @@
 
 import Device, { findDeviceByNodeId, findDeviceByEui64 } from '../models/Device.js';
 import Otbr from '../models/OTBR.js';
-import {
-  publishSetActiveProfile,
-  publishToOtbr,
-  publishTimeProfile
-} from '../services/mqttHandler.js';
+import { publishToOtbr } from '../services/mqttHandler.js';
 import { persistManualLanternExpectation } from '../services/lanternFaultService.js';
 
 function normalizeText(value, { upper = false } = {}) {

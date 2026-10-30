@@ -102,9 +102,6 @@ const key = (value) => String(value || '').trim().toUpperCase();
 export const lanternTicketKey = (identity) => `lantern:${key(identity)}`;
 export const streetTicketKey = (groupId, category = 'site') => `street:${key(groupId)}:${category}`;
 
-function isActiveIn(state, category) {
-  return state?.status === 'ACTIVE' && ruleCategory(state.active_rule_id) === category;
-}
 
 // A lamp that would not light (R08/R09 lamp or driver, R17 controller, R20
 // current sensor) is repaired only when it is seen lit as told: the Rule

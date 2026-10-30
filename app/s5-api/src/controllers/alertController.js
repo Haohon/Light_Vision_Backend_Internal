@@ -1,6 +1,5 @@
 // src/controllers/alertController.js
 import Alert from '../models/Alert.js';
-import { Op } from 'sequelize';
 
 export async function listAlerts(req, res, next) {
   try {

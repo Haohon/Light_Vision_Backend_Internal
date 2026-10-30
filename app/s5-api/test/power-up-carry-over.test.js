@@ -38,7 +38,6 @@ const ruleState = (overrides = {}) => ({
 const candidate = ({ state = {}, decision = {}, now = '19:05:00' } = {}) => powerUpCarryCandidate({
   state: ruleState(state), decision: powerUp(decision), row: { lantern_id: '8F02', group_id: 'SP_JRB' }, nowMs: MYT(now),
 });
-const at = (time) => ({ received_at: new Date(MYT(time)).toISOString(), source_timestamp: new Date(MYT(time)).toISOString() });
 
 test('a Rule 1 proof on a healthy supply is a candidate, with what the profile lookup needs', () => {
   const carry = candidate();

@@ -1,4 +1,4 @@
-const PROFILE_STAGE_KEYS = ['t_on', 't1', 't2', 't3', 't4', 't5', 't_off'];
+
 const OPTIONAL_STAGE_KEYS = ['t1', 't2', 't3', 't4', 't5'];
 const ROUTING_FIELDS = [
   'target_type',
