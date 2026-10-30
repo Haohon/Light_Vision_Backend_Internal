@@ -52,13 +52,13 @@ export const MAINS_MIN_VRMS = 120;
 export const HEALTH_FRESH_MS = 48 * 60 * 60 * 1000;
 // A cycle start sets ON (not yet confirmed) from a valid heartbeat or E1
 // within this long before the lantern's own switch-on: 18:00-19:00 for a
-// 19:00 timetable (user rules 2026-10-16). Without one it takes the state it
-// ended its previous lit cycle in (lastCycleState: ON if it was lit at 07:00,
-// else OFF), also not yet confirmed. Either way an ON no heartbeat confirms
-// by SWITCH_ON_CONFIRM_MS turns OFF, together with its card label and every
-// map layer (they all read the stored state). On 15 Oct 1,224 of the 2,117
-// lanterns then set ON had a heartbeat in the hour (S3 nodes lose their mains
-// in the day; about 1,200 report again 18:00-19:00).
+// 19:00 timetable (user rules 2026-10-16). Without one it is OFF until its
+// first heartbeat (user rule 2026-10-30). It used to take the state it ended
+// its previous lit cycle in: on 29 Oct that set 1,757 lanterns ON at 19:00
+// with nothing heard since the morning, and 988 of them never reported and
+// went OFF at 19:30. An ON no heartbeat confirms by SWITCH_ON_CONFIRM_MS
+// turns OFF, together with its card label and every map layer (they all read
+// the stored state).
 export const INFERENCE_FRESH_MS =
   Math.max(1, Number(process.env.SWITCH_ON_EVIDENCE_MINUTES) || 60) * 60 * 1000;
 // A timetable switch-on is not yet confirmed until the lantern's own first
@@ -565,9 +565,9 @@ export function decideBoundary(
   const current = upper(state.operating_state) || 'UNKNOWN';
   if (cycle.kind === 'START') {
     // A heartbeat in the INFERENCE_FRESH_MS before this switch-on sets it
-    // ON; without one it takes the state it ended its previous cycle in
-    // (user rule 2026-10-16: "lanterns with no heartbeat between 18:00 and
-    // 19:00 ... shown with their last state"). Not yet confirmed either way.
+    // ON, not yet confirmed; without one it is OFF until its first
+    // heartbeat (user rule 2026-10-30, replacing 2026-10-16's "shown with
+    // their last state"). Last night's state still decides the R17 case.
     const validatedMs = ms(state.health_validated_at);
     const evidenceAgeMs = cycle.boundaryMs - validatedMs;
     const fresh =
@@ -586,11 +586,10 @@ export function decideBoundary(
     if (powerLoss) reason = 'cycle_start_power_loss';
     else if (notLighting) reason = 'cycle_start_not_lighting';
     else if (fresh) reason = faulty ? 'cycle_start_faulty' : 'cycle_start';
-    else if (lastOn) reason = 'cycle_start_last_state';
     return {
       fields: {
         ...base,
-        operating_state: !notLighting && !powerLoss && (fresh || lastOn) ? 'ON' : 'OFF',
+        operating_state: !notLighting && !powerLoss && fresh ? 'ON' : 'OFF',
         state_source: 'SCHEDULE',
         confirmed: false,
         state_reason: reason,
@@ -625,6 +624,7 @@ export function decideBoundary(
 export function decideSwitchOnExpiry(state = {}, window = {}, nowMs = Date.now()) {
   if (upper(state.operating_state) !== 'ON' || upper(state.state_source) !== 'SCHEDULE')
     return null;
+  // cycle_start_last_state: written before 30 Oct, expired the same way.
   if (
     !['cycle_start', 'cycle_start_faulty', 'cycle_start_last_state'].includes(
       String(state.state_reason || ''),

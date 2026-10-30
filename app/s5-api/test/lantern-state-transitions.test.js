@@ -1049,8 +1049,10 @@ test('a heartbeat taken in the hour before switch-on but delivered after it stil
   );
 });
 
-test('no heartbeat 18:00-19:00: it keeps the state it ended last night in, until 19:30', () => {
-  // User rule 2026-10-16: BEED ended last night lit; nothing heard since 07:15.
+test('no heartbeat 18:00-19:00: OFF at the switch-on until its first heartbeat, however last night ended', () => {
+  // User rule 2026-10-30 (replacing 2026-10-16's "its last state"): BEED
+  // ended last night lit; nothing heard since 07:15. On 29 Oct 988 of the
+  // 1,757 lanterns set ON this way never reported and went OFF at 19:30.
   const beed = {
     operating_state: 'OFF',
     health_state: 'GOOD',
@@ -1059,45 +1061,49 @@ test('no heartbeat 18:00-19:00: it keeps the state it ended last night in, until
     health_validated_at: new Date(MYT('2026-10-16', '07:15')),
     reading_at: new Date(MYT('2026-10-16', '07:15')),
   };
-  const lit = decideBoundary(beed, TT, MYT('2026-10-16', '19:00'), { lastCycleState: 'ON' });
-  assert.deepEqual(
-    [
-      lit.fields.operating_state,
-      lit.fields.state_source,
-      lit.fields.confirmed,
-      lit.fields.state_reason,
-    ],
-    ['ON', 'SCHEDULE', false, 'cycle_start_last_state'],
+  for (const lastCycleState of ['ON', 'OFF', undefined]) {
+    const start = decideBoundary(beed, TT, MYT('2026-10-16', '19:00'), { lastCycleState });
+    assert.deepEqual(
+      [
+        start.fields.operating_state,
+        start.fields.state_source,
+        start.fields.confirmed,
+        start.fields.state_reason,
+      ],
+      ['OFF', 'SCHEDULE', false, 'cycle_start_no_recent_reading'],
+      `last night ${lastCycleState}`,
+    );
+  }
+  // Its first heartbeat, lit, sets it ON.
+  const off = {
+    ...beed,
+    ...decideBoundary(beed, TT, MYT('2026-10-16', '19:00'), { lastCycleState: 'ON' }).fields,
+  };
+  const lit = decideReading(
+    off,
+    reading('2026-10-16', '19:12', { power: 172, vrms: 240, lampCtrl: 1 }),
+    TT,
   );
-  // Not confirmed by 19:30: OFF.
-  const state = { ...beed, ...lit.fields };
+  assert.deepEqual([lit.fields.operating_state, lit.fields.state_reason], ['ON', 'switched_on']);
+
+  // A heartbeat in the hour still sets it ON, unconfirmed until 19:30.
+  const heard = { ...beed, health_validated_at: new Date(MYT('2026-10-16', '18:20')) };
+  const on = decideBoundary(heard, TT, MYT('2026-10-16', '19:00'), { lastCycleState: 'OFF' });
+  assert.deepEqual([on.fields.operating_state, on.fields.state_reason], ['ON', 'cycle_start']);
+  const state = { ...heard, ...on.fields };
   assert.equal(decideSwitchOnExpiry(state, TT, MYT('2026-10-16', '19:29')), null);
   assert.equal(
     decideSwitchOnExpiry(state, TT, MYT('2026-10-16', '19:30')).fields.operating_state,
     'OFF',
   );
-  // Confirmed by a heartbeat: it stays as the heartbeat says.
+  // An ON written by the old rule before the change still expires at 19:30.
   assert.equal(
     decideSwitchOnExpiry(
-      { ...state, reading_at: new Date(MYT('2026-10-16', '19:12')) },
+      { ...state, state_reason: 'cycle_start_last_state' },
       TT,
       MYT('2026-10-16', '19:30'),
-    ),
-    null,
-  );
-  // It ended last night OFF, or there is no history: OFF.
-  assert.equal(
-    decideBoundary(beed, TT, MYT('2026-10-16', '19:00'), { lastCycleState: 'OFF' }).fields
-      .operating_state,
+    ).fields.operating_state,
     'OFF',
-  );
-  assert.equal(decideBoundary(beed, TT, MYT('2026-10-16', '19:00')).fields.operating_state, 'OFF');
-  // A heartbeat in the hour still wins over last night's state.
-  const heard = { ...beed, health_validated_at: new Date(MYT('2026-10-16', '18:20')) };
-  assert.equal(
-    decideBoundary(heard, TT, MYT('2026-10-16', '19:00'), { lastCycleState: 'OFF' }).fields
-      .state_reason,
-    'cycle_start',
   );
 });
 
