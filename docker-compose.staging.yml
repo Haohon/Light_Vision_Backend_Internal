@@ -17,6 +17,13 @@ services:
       SELMOS_BASE_URL: http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed
       SELMOS_MERGE_ENABLED: "true"
       SELMOS_SYNC_ENABLED: "true"
+      # 2026-10-01: SELMOS heartbeats switched OFF. No pull from the vendor API
+      # at all -- not the sync, not the raw sweep, not the map's background
+      # refresh, not the drawer's status-history -- so SELMOS lanterns change
+      # only through the heartbeat simulator (F key in the web app). The map
+      # keeps serving what is already stored (SELMOS_MERGE_ENABLED stays on).
+      # Set to "true" to resume the feed.
+      SELMOS_INGEST_ENABLED: "false"
       # Full-fleet bulk poll: 40,447 nodes in ~45-60s measured, so a 5-minute
       # cadence still leaves ~4 minutes idle between runs. This is the only
       # feed that covers every node, so it governs how fresh the live map is
