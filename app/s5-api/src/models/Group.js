@@ -44,7 +44,7 @@ const Group = sequelize.define(
   {
     tableName: 'groups',
     timestamps: false,
-  }
+  },
 );
 
 export default Group;

@@ -66,10 +66,10 @@ export const cycleWindow = (evening) => {
 
 // The evening the live map shows at `nowMs`: tonight from the default
 // switch-on plus the grace, last night until then.
-export function displayEvening(nowMs = Date.now(), {
-  onMinute = DEFAULT_SWITCH_ON_MINUTE,
-  graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
-} = {}) {
+export function displayEvening(
+  nowMs = Date.now(),
+  { onMinute = DEFAULT_SWITCH_ON_MINUTE, graceMinutes = LATE_POWER_ON_GRACE_MINUTES } = {},
+) {
   const today = mytDate(nowMs);
   const shownFrom = Date.parse(`${today}T00:00:00+08:00`) + (onMinute + graceMinutes) * 60 * 1000;
   return nowMs >= shownFrom ? today : addDays(today, -1);
@@ -95,16 +95,26 @@ const toCounter = (value) => {
  * One lantern's verdict for one evening. `powerUp` is its first E1 of the
  * cycle, `previous` the message before it.
  */
-export function judgePowerUp({ powerUp, previous, expectedOnAt, graceMinutes = LATE_POWER_ON_GRACE_MINUTES }) {
+export function judgePowerUp({
+  powerUp,
+  previous,
+  expectedOnAt,
+  graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
+}) {
   const powerUpMs = Date.parse(powerUp?.source_timestamp || '');
   if (!Number.isFinite(powerUpMs)) return { status: 'invalid', reason: 'no_power_up' };
   const previousMs = Date.parse(previous?.source_timestamp || '');
   if (!Number.isFinite(previousMs)) return { status: 'invalid', reason: 'no_previous_message' };
-  if (powerUpMs - previousMs < MIN_SILENCE_MS) return { status: 'invalid', reason: 'not_first_of_evening' };
+  if (powerUpMs - previousMs < MIN_SILENCE_MS)
+    return { status: 'invalid', reason: 'not_first_of_evening' };
   const counter = toCounter(powerUp.msg_id);
   const previousCounter = toCounter(previous.msg_id);
-  if (counter !== null && previousCounter !== null
-    && counter > previousCounter && counter - previousCounter > MAX_COUNTER_JUMP) {
+  if (
+    counter !== null &&
+    previousCounter !== null &&
+    counter > previousCounter &&
+    counter - previousCounter > MAX_COUNTER_JUMP
+  ) {
     return { status: 'invalid', reason: 'messages_lost' };
   }
   const receivedMs = Date.parse(powerUp.received_at || '');
@@ -127,7 +137,8 @@ export function judgePowerUp({ powerUp, previous, expectedOnAt, graceMinutes = L
 // (identity_key, source_timestamp) index for each previous message: ~1 s for
 // an evening of ~1,300 power-ups.
 async function queryPowerUps({ from, to }) {
-  return sequelize.query(`
+  return sequelize.query(
+    `
     WITH firsts AS (
       SELECT DISTINCT ON (identity_key)
         identity_key, node_id, source_timestamp, received_at,
@@ -154,14 +165,18 @@ async function queryPowerUps({ from, to }) {
       ORDER BY o.source_timestamp DESC
       LIMIT 1
     ) p ON true
-  `, {
-    replacements: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
+      type: QueryTypes.SELECT,
+    },
+  );
 }
 
 const timetableOnMinute = async (row) => {
-  const key = String(row.identity_key || row.node_id || '').trim().toUpperCase();
+  const key = String(row.identity_key || row.node_id || '')
+    .trim()
+    .toUpperCase();
   const window = await resolveSwitchWindow(key, { node_id: row.node_id || key });
   return { onMinute: window?.onMinute ?? null, source: window?.source || null };
 };
@@ -171,23 +186,29 @@ const timetableOnMinute = async (row) => {
  * is { status, reason, delayMinutes, powerUpAt, expectedOnAt, onMinute,
  * timetableSource, gatewayId }.
  */
-export async function detectLatePowerOn(evening, {
-  query = queryPowerUps,
-  onMinuteOf = timetableOnMinute,
-  graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
-  // Timetables already looked up for this evening (the last pass's
-  // verdicts): a profile is read once per evening, not on every refresh.
-  known = null,
-} = {}) {
+export async function detectLatePowerOn(
+  evening,
+  {
+    query = queryPowerUps,
+    onMinuteOf = timetableOnMinute,
+    graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
+    // Timetables already looked up for this evening (the last pass's
+    // verdicts): a profile is read once per evening, not on every refresh.
+    known = null,
+  } = {},
+) {
   const rows = await query(cycleWindow(evening));
   const verdicts = new Map();
   for (const row of rows || []) {
-    const identity = String(row.identity_key || '').trim().toUpperCase();
+    const identity = String(row.identity_key || '')
+      .trim()
+      .toUpperCase();
     if (!identity) continue;
     const previous = known?.get(identity);
-    const { onMinute, source } = previous && previous.onMinute !== undefined
-      ? { onMinute: previous.onMinute, source: previous.timetableSource }
-      : await onMinuteOf(row);
+    const { onMinute, source } =
+      previous && previous.onMinute !== undefined
+        ? { onMinute: previous.onMinute, source: previous.timetableSource }
+        : await onMinuteOf(row);
     const expectedOnAt = expectedOnMs(evening, onMinute);
     const verdict = judgePowerUp({
       powerUp: row,
@@ -253,7 +274,9 @@ export function refreshLatePowerOn({ nowMs = Date.now(), detect = detectLatePowe
       }
     }
     return true;
-  })().finally(() => { running = null; });
+  })().finally(() => {
+    running = null;
+  });
   return running;
 }
 
@@ -268,18 +291,24 @@ const REPORT_EVENINGS_MAX = 40;
 const reportEvenings = new Map(); // evening -> verdicts
 const reportInFlight = new Map();
 
-export async function latePowerOnVerdictsFor(evening, { nowMs = Date.now(), detect = detectLatePowerOn } = {}) {
+export async function latePowerOnVerdictsFor(
+  evening,
+  { nowMs = Date.now(), detect = detectLatePowerOn } = {},
+) {
   const live = evenings.get(evening);
   if (live?.verdicts) return live.verdicts;
   if (reportEvenings.has(evening)) return reportEvenings.get(evening);
   if (reportInFlight.has(evening)) return reportInFlight.get(evening);
-  const build = detect(evening).then((verdicts) => {
-    if (nowMs >= cycleWindow(evening).to) {
-      reportEvenings.set(evening, verdicts);
-      while (reportEvenings.size > REPORT_EVENINGS_MAX) reportEvenings.delete(reportEvenings.keys().next().value);
-    }
-    return verdicts;
-  }).finally(() => reportInFlight.delete(evening));
+  const build = detect(evening)
+    .then((verdicts) => {
+      if (nowMs >= cycleWindow(evening).to) {
+        reportEvenings.set(evening, verdicts);
+        while (reportEvenings.size > REPORT_EVENINGS_MAX)
+          reportEvenings.delete(reportEvenings.keys().next().value);
+      }
+      return verdicts;
+    })
+    .finally(() => reportInFlight.delete(evening));
   reportInFlight.set(evening, build);
   return build;
 }
@@ -318,9 +347,16 @@ const lookup = (index, point) => {
  * Returns the summary the panel counts from; `ready` is false until the shown
  * evening is judged, so the row shows a dash rather than a zero.
  */
-export function applyLatePowerOnOverlay(points = [], { nowMs = Date.now(), refresh = refreshLatePowerOn } = {}) {
+export function applyLatePowerOnOverlay(
+  points = [],
+  { nowMs = Date.now(), refresh = refreshLatePowerOn } = {},
+) {
   const shown = displayEvening(nowMs);
-  try { refresh({ nowMs }); } catch { /* the next request asks again */ }
+  try {
+    refresh({ nowMs });
+  } catch {
+    /* the next request asks again */
+  }
   const entry = evenings.get(shown);
   const summary = {
     evening: shown,
@@ -342,9 +378,14 @@ export function applyLatePowerOnOverlay(points = [], { nowMs = Date.now(), refre
     const match = lookup(late, point);
     if (!match) continue;
     point.late_power_on_min = Math.round(match.found.delayMinutes);
-    point.late_power_on_nights = 1 + pastLate.reduce((count, index) => count + (index.has(match.key) ? 1 : 0), 0);
+    point.late_power_on_nights =
+      1 + pastLate.reduce((count, index) => count + (index.has(match.key) ? 1 : 0), 0);
     summary.lanterns += 1;
-    streets.add(String(point.group_id || point.jalan || 'Unassigned').trim().toUpperCase());
+    streets.add(
+      String(point.group_id || point.jalan || 'Unassigned')
+        .trim()
+        .toUpperCase(),
+    );
   }
   summary.streets = streets.size;
   return summary;

@@ -7,10 +7,11 @@ import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluat
 let observerStarted = false;
 let consumer = null;
 
-const normalizeIdentity = (value) => String(value || '')
-  .trim()
-  .replace(/^0x/i, '')
-  .toUpperCase();
+const normalizeIdentity = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 async function findDevice(identity) {
   const normalized = normalizeIdentity(identity);
@@ -43,16 +44,19 @@ export async function startStreetlightV2KafkaObserver(io = null) {
           if (!identity) return;
           const device = await findDevice(identity);
           const canonical = normalizeKafkaHeartbeat(raw, { receivedAt, topic });
-          await evaluateAndPersistStreetlightHeartbeat({
-            ...raw,
-            canonical_v2: canonical,
-            data_source: 'KAFKA_HEARTBEAT',
-            lantern_id: device?.lantern_id || raw.lantern_id || null,
-            eui64: device?.eui64 || raw.eui64 || identity,
-            node_id: device?.node_id || raw.node_id || identity,
-            group_id: device?.group_id || raw.group_id || null,
-            otbr_id: device?.otbr_id || raw.otbr_id || null,
-          }, { io, now: receivedAt });
+          await evaluateAndPersistStreetlightHeartbeat(
+            {
+              ...raw,
+              canonical_v2: canonical,
+              data_source: 'KAFKA_HEARTBEAT',
+              lantern_id: device?.lantern_id || raw.lantern_id || null,
+              eui64: device?.eui64 || raw.eui64 || identity,
+              node_id: device?.node_id || raw.node_id || identity,
+              group_id: device?.group_id || raw.group_id || null,
+              otbr_id: device?.otbr_id || raw.otbr_id || null,
+            },
+            { io, now: receivedAt },
+          );
         } catch (error) {
           console.error('[streetlight-v2][kafka-observer] evaluation failed:', error.message);
         }

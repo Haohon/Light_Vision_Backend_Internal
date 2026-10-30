@@ -4,7 +4,12 @@ import DeviceAlert from '../models/DeviceAlert.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
 import { deviceAlertToNotification } from './deviceAlertService.js';
-import { LANTERN_FAULT_RULE_IDS, RULESET_VERSION, RULE_CATALOG, closeRuleLatch } from './streetlightRuleEngine.js';
+import {
+  LANTERN_FAULT_RULE_IDS,
+  RULESET_VERSION,
+  RULE_CATALOG,
+  closeRuleLatch,
+} from './streetlightRuleEngine.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
 
 const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -29,7 +34,10 @@ export function isMalaysiaOperationWindow(value = new Date()) {
  * latches in place -- so the next reading could bring R04 back, and a fault
  * standing beside it was hidden.
  */
-export async function resetActiveDayBurnersForOperationWindow({ io = null, now = new Date() } = {}) {
+export async function resetActiveDayBurnersForOperationWindow({
+  io = null,
+  now = new Date(),
+} = {}) {
   const evaluatedAt = new Date(now);
   if (!isMalaysiaOperationWindow(evaluatedAt)) {
     return { skipped: true, reason: 'outside_operation_window', resolved: 0 };
@@ -80,25 +88,39 @@ export async function resetActiveDayBurnersForOperationWindow({ io = null, now =
         observation_id: null,
       };
       if (previous.active_rule_id === 'R04') {
-        await StreetlightRuleEvent.create({
-          ...common, rule_id: 'R04', transition: transition.active_rule_id ? 'RESOLVED_REPLACED' : 'RESOLVED',
-        }, { transaction });
+        await StreetlightRuleEvent.create(
+          {
+            ...common,
+            rule_id: 'R04',
+            transition: transition.active_rule_id ? 'RESOLVED_REPLACED' : 'RESOLVED',
+          },
+          { transaction },
+        );
         if (transition.active_rule_id) {
-          await StreetlightRuleEvent.create({ ...common, rule_id: transition.active_rule_id, transition: 'ACTIVATED' }, { transaction });
+          await StreetlightRuleEvent.create(
+            { ...common, rule_id: transition.active_rule_id, transition: 'ACTIVATED' },
+            { transaction },
+          );
         }
       }
-      await state.update({
-        active_rule_id: transition.active_rule_id,
-        status: transition.status,
-        candidate_rule_id: transition.candidate_rule_id,
-        candidate_count: transition.candidate_count,
-        clear_count: transition.clear_count,
-        first_active_at: transition.active_rule_id && transition.first_active_at ? new Date(transition.first_active_at) : null,
-        last_evaluated_at: evaluatedAt,
-        rule_version: RULESET_VERSION,
-        config_version: RULESET_VERSION,
-        latest_decision: decision,
-      }, { transaction });
+      await state.update(
+        {
+          active_rule_id: transition.active_rule_id,
+          status: transition.status,
+          candidate_rule_id: transition.candidate_rule_id,
+          candidate_count: transition.candidate_count,
+          clear_count: transition.clear_count,
+          first_active_at:
+            transition.active_rule_id && transition.first_active_at
+              ? new Date(transition.first_active_at)
+              : null,
+          last_evaluated_at: evaluatedAt,
+          rule_version: RULESET_VERSION,
+          config_version: RULESET_VERSION,
+          latest_decision: decision,
+        },
+        { transaction },
+      );
 
       const alerts = await DeviceAlert.findAll({
         where: {
@@ -109,14 +131,17 @@ export async function resetActiveDayBurnersForOperationWindow({ io = null, now =
         lock: transaction.LOCK.UPDATE,
       });
       for (const alert of alerts) {
-        await alert.update({
-          status: 'resolved',
-          state: 'cleared',
-          alarm: false,
-          resolved_at: evaluatedAt,
-          resolved_by: 'system',
-          latest_payload: decision,
-        }, { transaction });
+        await alert.update(
+          {
+            status: 'resolved',
+            state: 'cleared',
+            alarm: false,
+            resolved_at: evaluatedAt,
+            resolved_by: 'system',
+            latest_payload: decision,
+          },
+          { transaction },
+        );
       }
       updates.push({
         identity_key: state.identity_key,

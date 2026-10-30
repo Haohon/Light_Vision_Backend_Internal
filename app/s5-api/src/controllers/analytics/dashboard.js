@@ -55,12 +55,12 @@ async function getEnergyTrend(req, from, to, range) {
   };
   const filters = ['k.ts IS NOT NULL'];
   const targetClass = normalizeTargetClass(query.node_class);
-  const bucketExpr = range === 'today'
-    ? `date_trunc('hour', ts AT TIME ZONE '${MY_TIMEZONE}')`
-    : `date_trunc('day', ts AT TIME ZONE '${MY_TIMEZONE}')`;
-  const bucketLabel = range === 'today'
-    ? "to_char(bucket, 'HH24:00')"
-    : "to_char(bucket, 'YYYY-MM-DD')";
+  const bucketExpr =
+    range === 'today'
+      ? `date_trunc('hour', ts AT TIME ZONE '${MY_TIMEZONE}')`
+      : `date_trunc('day', ts AT TIME ZONE '${MY_TIMEZONE}')`;
+  const bucketLabel =
+    range === 'today' ? "to_char(bucket, 'HH24:00')" : "to_char(bucket, 'YYYY-MM-DD')";
 
   const validGroupSql = (expr) => `
     CASE
@@ -78,7 +78,8 @@ async function getEnergyTrend(req, from, to, range) {
     ${validGroupSql('o_parent.group_id')}
   )`;
 
-  const resolvedParlimenSql = "coalesce(nullif(btrim(d.parlimen), ''), o_parent.parlimen, o_self.parlimen, '')";
+  const resolvedParlimenSql =
+    "coalesce(nullif(btrim(d.parlimen), ''), o_parent.parlimen, o_self.parlimen, '')";
   const resolvedNodeClassSql = `CASE
     WHEN lower(coalesce(k.node_class, '')) IN ('node-otbr', 'otbr') THEN 'node-otbr'
     WHEN lower(coalesce(k.node_class, '')) IN ('node-ftd', 'ftd') THEN 'node-ftd'
@@ -116,7 +117,8 @@ async function getEnergyTrend(req, from, to, range) {
     replacements.q = `%${String(query.q).trim().toUpperCase()}%`;
   }
 
-  return sequelize.query(`
+  return sequelize.query(
+    `
     WITH all_readings AS (
       SELECT
         k.*,
@@ -183,7 +185,9 @@ async function getEnergyTrend(req, from, to, range) {
     FROM bucketed
     GROUP BY bucket
     ORDER BY bucket ASC
-  `, { replacements, type: QueryTypes.SELECT });
+  `,
+    { replacements, type: QueryTypes.SELECT },
+  );
 }
 
 export async function dashboardSummary(req, res, next) {
@@ -192,25 +196,31 @@ export async function dashboardSummary(req, res, next) {
     const { whereSql, replacements: nodeReplacements } = makeAnalyticsNodeFilter(req.query);
 
     const [nodeRows, kwhRows, kwhSummary, trendRows] = await Promise.all([
-      sequelize.query(`${ANALYTICS_NODES_CTE}
+      sequelize.query(
+        `${ANALYTICS_NODES_CTE}
         SELECT *
         FROM classified
         ${whereSql}
-      `, { replacements: nodeReplacements, type: QueryTypes.SELECT }),
+      `,
+        { replacements: nodeReplacements, type: QueryTypes.SELECT },
+      ),
       getKwhByParlimen(req.query, from, to),
       getKwhGlobalSummary(req.query, from, to),
       getEnergyTrend(req, from, to, range),
     ]);
 
     const kwhByParlimen = new Map(
-      kwhRows.map((row) => [normalizeParlimenFilter(row.parlimen), {
-        kwh: toNumber(row.kwh),
-        period_kwh: toNumber(row.period_kwh ?? row.kwh),
-        night_kwh: toNumber(row.night_kwh),
-        missing_reports: toNumber(row.missing_reports),
-        zero_usage_count: toNumber(row.zero_usage_count),
-        abnormal_usage_count: toNumber(row.abnormal_usage_count),
-      }]),
+      kwhRows.map((row) => [
+        normalizeParlimenFilter(row.parlimen),
+        {
+          kwh: toNumber(row.kwh),
+          period_kwh: toNumber(row.period_kwh ?? row.kwh),
+          night_kwh: toNumber(row.night_kwh),
+          missing_reports: toNumber(row.missing_reports),
+          zero_usage_count: toNumber(row.zero_usage_count),
+          abnormal_usage_count: toNumber(row.abnormal_usage_count),
+        },
+      ]),
     );
 
     const totals = {
@@ -351,8 +361,9 @@ export async function dashboardSummary(req, res, next) {
         latest_update_at: row.ts_ms ? new Date(Number(row.ts_ms)).toISOString() : row.reported_time,
       }));
 
-    const parliamentStats = normalizeSummaryRows([...parliamentMap.values()])
-      .sort((a, b) => a.parlimen.localeCompare(b.parlimen));
+    const parliamentStats = normalizeSummaryRows([...parliamentMap.values()]).sort((a, b) =>
+      a.parlimen.localeCompare(b.parlimen),
+    );
 
     res.json({
       kpis: totals,
@@ -429,9 +440,12 @@ function finalizeOperationBreakdown(rows = []) {
       saving_pct: expected > 0 ? Number(((saved / expected) * 100).toFixed(1)) : 0,
       consumed_kwh: Number(toNumber(row.consumed_kwh).toFixed(3)),
       consumption_accumulator_kwh: Number(toNumber(row.consumption_accumulator_kwh).toFixed(3)),
-      avg_consumption_accumulator_kwh: toNumber(row.total_lanterns) > 0
-        ? Number((toNumber(row.consumption_accumulator_kwh) / toNumber(row.total_lanterns)).toFixed(3))
-        : 0,
+      avg_consumption_accumulator_kwh:
+        toNumber(row.total_lanterns) > 0
+          ? Number(
+              (toNumber(row.consumption_accumulator_kwh) / toNumber(row.total_lanterns)).toFixed(3),
+            )
+          : 0,
       expected_kwh: Number(expected.toFixed(3)),
       saved_kwh: Number(saved.toFixed(3)),
     };
@@ -447,7 +461,8 @@ export async function lanternOperations(req, res, next) {
     const limit = clampInt(req.query.limit, 50, 1, 500);
 
     const [nodeRows, kwhRows, accumulatorRows] = await Promise.all([
-      sequelize.query(`${ANALYTICS_NODES_CTE}
+      sequelize.query(
+        `${ANALYTICS_NODES_CTE}
         SELECT
           c.*,
           lp_node.profiles AS node_profiles,
@@ -463,10 +478,13 @@ export async function lanternOperations(req, res, next) {
         LEFT JOIN lantern_profiles lp_group
           ON upper(lp_group.lantern_id) = upper(concat('__GROUP__:', coalesce(c.group_id, '')))
         ${whereSql}
-      `, { replacements: nodeReplacements, type: QueryTypes.SELECT }),
+      `,
+        { replacements: nodeReplacements, type: QueryTypes.SELECT },
+      ),
       (async () => {
         const { baseCte, replacements } = makeKwhQueryParts(req.query, { from, to });
-        return sequelize.query(`${baseCte}
+        return sequelize.query(
+          `${baseCte}
           SELECT
             identity_key,
             lantern_id,
@@ -481,14 +499,17 @@ export async function lanternOperations(req, res, next) {
             night_kwh,
             latest_update_at
           FROM grouped
-        `, { replacements, type: QueryTypes.SELECT });
+        `,
+          { replacements, type: QueryTypes.SELECT },
+        );
       })(),
       (async () => {
         const { baseCte, replacements } = makeKwhQueryParts(req.query, {
           from: accumulator.from,
           to: accumulator.to,
         });
-        return sequelize.query(`${baseCte}
+        return sequelize.query(
+          `${baseCte}
           SELECT
             identity_key,
             lantern_id,
@@ -498,19 +519,17 @@ export async function lanternOperations(req, res, next) {
             period_kwh,
             night_kwh
           FROM grouped
-        `, { replacements, type: QueryTypes.SELECT });
+        `,
+          { replacements, type: QueryTypes.SELECT },
+        );
       })(),
     ]);
 
     const kwhByKey = new Map();
     for (const row of kwhRows) {
-      const keys = [
-        row.lantern_id,
-        row.identity_key,
-        row.eui64,
-        row.node_id,
-        row.otbr_id,
-      ].map((value) => normalizeText(value)).filter(Boolean);
+      const keys = [row.lantern_id, row.identity_key, row.eui64, row.node_id, row.otbr_id]
+        .map((value) => normalizeText(value))
+        .filter(Boolean);
       keys.forEach((key) => kwhByKey.set(key, row));
     }
     const accumulatorByKey = mapKwhRowsByIdentity(accumulatorRows);
@@ -518,9 +537,10 @@ export async function lanternOperations(req, res, next) {
     const referenceDate = new Date();
     const periodHours = hoursBetween(from, to);
     const periodDays = periodHours > 0 ? periodHours / 24 : 1;
-    const defaultDailyOnHours = EXPECTED_ON_START_HOUR === EXPECTED_ON_END_HOUR
-      ? 24
-      : ((EXPECTED_ON_END_HOUR - EXPECTED_ON_START_HOUR + 24) % 24 || 24);
+    const defaultDailyOnHours =
+      EXPECTED_ON_START_HOUR === EXPECTED_ON_END_HOUR
+        ? 24
+        : (EXPECTED_ON_END_HOUR - EXPECTED_ON_START_HOUR + 24) % 24 || 24;
 
     const totals = {
       total_lanterns: 0,
@@ -542,24 +562,22 @@ export async function lanternOperations(req, res, next) {
     const groupMap = new Map();
 
     const rows = nodeRows.map((row) => {
-      const kwh = [
-        row.lantern_id,
-        row.identity_key,
-        row.eui64,
-        row.node_id,
-        row.otbr_id,
-      ].map((value) => kwhByKey.get(normalizeText(value))).find(Boolean) || {};
-      const accumulatorKwh = [
-        row.lantern_id,
-        row.identity_key,
-        row.eui64,
-        row.node_id,
-        row.otbr_id,
-      ].map((value) => accumulatorByKey.get(normalizeText(value))).find(Boolean) || {};
+      const kwh =
+        [row.lantern_id, row.identity_key, row.eui64, row.node_id, row.otbr_id]
+          .map((value) => kwhByKey.get(normalizeText(value)))
+          .find(Boolean) || {};
+      const accumulatorKwh =
+        [row.lantern_id, row.identity_key, row.eui64, row.node_id, row.otbr_id]
+          .map((value) => accumulatorByKey.get(normalizeText(value)))
+          .find(Boolean) || {};
 
-      const profileSource = profileArray(row.node_profiles).length ? 'lantern'
-        : (profileArray(row.group_profiles).length ? 'group' : 'fallback');
-      const activeProfile = row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
+      const profileSource = profileArray(row.node_profiles).length
+        ? 'lantern'
+        : profileArray(row.group_profiles).length
+          ? 'group'
+          : 'fallback';
+      const activeProfile =
+        row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
       const profile = findProfile(
         profileSource === 'lantern' ? row.node_profiles : row.group_profiles,
         activeProfile,
@@ -575,10 +593,20 @@ export async function lanternOperations(req, res, next) {
       const actualOn = isActualLanternOn(row);
       const powerCut = toBoolean(row.is_powercut) === true;
       const faulty = toBoolean(row.is_faulty) === true;
-      const lowPower = expectedOn && actualOn && !faulty && !powerCut && expectedPowerW > 0
-        && actualPowerW < (expectedPowerW * LOW_POWER_RATIO);
-      const highPower = expectedOn && actualOn && !faulty && !powerCut && expectedPowerW > 0
-        && actualPowerW > (expectedPowerW * HIGH_POWER_RATIO);
+      const lowPower =
+        expectedOn &&
+        actualOn &&
+        !faulty &&
+        !powerCut &&
+        expectedPowerW > 0 &&
+        actualPowerW < expectedPowerW * LOW_POWER_RATIO;
+      const highPower =
+        expectedOn &&
+        actualOn &&
+        !faulty &&
+        !powerCut &&
+        expectedPowerW > 0 &&
+        actualPowerW > expectedPowerW * HIGH_POWER_RATIO;
       const expectedOnButOff = expectedOn && !actualOn && !faulty && !powerCut;
       const lanternOn = actualOn && !faulty && !powerCut;
       const lanternOff = !actualOn && !faulty && !powerCut;
@@ -592,14 +620,21 @@ export async function lanternOperations(req, res, next) {
         (lanternRatedPowerW * (averageDim / 100) * dailyOnHours * periodDays) / 1000,
       );
       const consumedKwh = toNumber(kwh.period_kwh);
-      const consumptionAccumulatorKwh = accumulator.period === 'night'
-        ? toNumber(accumulatorKwh.night_kwh)
-        : toNumber(accumulatorKwh.period_kwh);
+      const consumptionAccumulatorKwh =
+        accumulator.period === 'night'
+          ? toNumber(accumulatorKwh.night_kwh)
+          : toNumber(accumulatorKwh.period_kwh);
       const savedKwh = Math.max(0, expectedKwh - consumedKwh);
       const status = faulty
         ? 'faulty'
-        : (powerCut ? 'power_cut' : (lanternOn ? 'on' : (expectedOnButOff ? 'expected_on_but_off' : 'off')));
-      const powerBand = lowPower ? 'low_power' : (highPower ? 'high_power' : 'normal');
+        : powerCut
+          ? 'power_cut'
+          : lanternOn
+            ? 'on'
+            : expectedOnButOff
+              ? 'expected_on_but_off'
+              : 'off';
+      const powerBand = lowPower ? 'low_power' : highPower ? 'high_power' : 'normal';
 
       const patch = {
         total_lanterns: 1,
@@ -650,15 +685,19 @@ export async function lanternOperations(req, res, next) {
     });
 
     totals.consumed_kwh = Number(toNumber(totals.consumed_kwh).toFixed(3));
-    totals.consumption_accumulator_kwh = Number(toNumber(totals.consumption_accumulator_kwh).toFixed(3));
-    totals.avg_consumption_accumulator_kwh = totals.total_lanterns > 0
-      ? Number((totals.consumption_accumulator_kwh / totals.total_lanterns).toFixed(3))
-      : 0;
+    totals.consumption_accumulator_kwh = Number(
+      toNumber(totals.consumption_accumulator_kwh).toFixed(3),
+    );
+    totals.avg_consumption_accumulator_kwh =
+      totals.total_lanterns > 0
+        ? Number((totals.consumption_accumulator_kwh / totals.total_lanterns).toFixed(3))
+        : 0;
     totals.expected_kwh = Number(toNumber(totals.expected_kwh).toFixed(3));
     totals.saved_kwh = Number(toNumber(totals.saved_kwh).toFixed(3));
-    totals.saving_pct = totals.expected_kwh > 0
-      ? Number(((totals.saved_kwh / totals.expected_kwh) * 100).toFixed(1))
-      : 0;
+    totals.saving_pct =
+      totals.expected_kwh > 0
+        ? Number(((totals.saved_kwh / totals.expected_kwh) * 100).toFixed(1))
+        : 0;
 
     const sortedRows = rows.sort((a, b) => {
       const severity = {
@@ -694,10 +733,12 @@ export async function lanternOperations(req, res, next) {
         high_power_ratio: HIGH_POWER_RATIO,
       },
       kpis: totals,
-      parlimen_breakdown: finalizeOperationBreakdown([...parlimenMap.values()])
-        .sort((a, b) => b.consumption_accumulator_kwh - a.consumption_accumulator_kwh),
-      group_breakdown: finalizeOperationBreakdown([...groupMap.values()])
-        .sort((a, b) => b.consumption_accumulator_kwh - a.consumption_accumulator_kwh),
+      parlimen_breakdown: finalizeOperationBreakdown([...parlimenMap.values()]).sort(
+        (a, b) => b.consumption_accumulator_kwh - a.consumption_accumulator_kwh,
+      ),
+      group_breakdown: finalizeOperationBreakdown([...groupMap.values()]).sort(
+        (a, b) => b.consumption_accumulator_kwh - a.consumption_accumulator_kwh,
+      ),
       rows: sortedRows.slice((page - 1) * limit, page * limit),
     });
   } catch (e) {
@@ -822,21 +863,29 @@ export async function groupPowerProjection(req, res, next) {
       const start = bucketStartMs(rowMs, startMs, bucketMs);
       if (start === null || !buckets.has(start)) continue;
 
-      const identity = normalizeText(row.identity_key || row.lantern_id || row.eui64 || row.node_id);
+      const identity = normalizeText(
+        row.identity_key || row.lantern_id || row.eui64 || row.node_id,
+      );
       if (!identity) continue;
       const key = `${start}:${identity}`;
 
       if (!identityBuckets.has(key)) {
-        const profileSource = profileArray(row.node_profiles).length ? 'lantern'
-          : (profileArray(row.group_profiles).length ? 'group' : 'fallback');
-        const activeProfile = row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
+        const profileSource = profileArray(row.node_profiles).length
+          ? 'lantern'
+          : profileArray(row.group_profiles).length
+            ? 'group'
+            : 'fallback';
+        const activeProfile =
+          row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
         const profile = findProfile(
           profileSource === 'lantern' ? row.node_profiles : row.group_profiles,
           activeProfile,
         );
         const referenceDate = new Date(start + Math.floor(bucketMs / 2));
         const expectedNow = profileExpectedForNow(profile, referenceDate);
-        const expectedOn = profile ? expectedNow.expectedOn : isExpectedLanternOn(row, referenceDate);
+        const expectedOn = profile
+          ? expectedNow.expectedOn
+          : isExpectedLanternOn(row, referenceDate);
         const expectedDim = expectedNow.dim || (expectedOn ? 100 : 0);
         const lanternRatedPowerW = ratedPowerWatts(row.rated_power_w);
 
@@ -845,7 +894,9 @@ export async function groupPowerProjection(req, res, next) {
           pwrSum: 0,
           pwrCount: 0,
           expectedPowerW: expectedOn ? lanternRatedPowerW * (expectedDim / 100) : 0,
-          missingRating: !(Number.isFinite(Number(row.rated_power_w)) && Number(row.rated_power_w) > 0),
+          missingRating: !(
+            Number.isFinite(Number(row.rated_power_w)) && Number(row.rated_power_w) > 0
+          ),
         });
       }
 
@@ -895,7 +946,6 @@ export async function groupPowerProjection(req, res, next) {
   }
 }
 
-
 export async function lanternKwhHistory(req, res, next) {
   try {
     const limit = clampInt(req.query.limit, 50, 1, 200);
@@ -904,7 +954,8 @@ export async function lanternKwhHistory(req, res, next) {
     replacements.limit = limit;
     replacements.offset = (page - 1) * limit;
 
-    const rows = await sequelize.query(`${baseCte}
+    const rows = await sequelize.query(
+      `${baseCte}
       SELECT
         identity_key,
         lantern_id,
@@ -932,14 +983,20 @@ export async function lanternKwhHistory(req, res, next) {
       FROM grouped
       ORDER BY latest_update_at DESC NULLS LAST
       LIMIT :limit OFFSET :offset
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
-    const countRows = await sequelize.query(`${baseCte}
+    const countRows = await sequelize.query(
+      `${baseCte}
       SELECT count(*)::int AS total
       FROM grouped
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
-    const summaryRows = await sequelize.query(`${baseCte}
+    const summaryRows = await sequelize.query(
+      `${baseCte}
       SELECT
         coalesce(sum(total_kwh), 0)::float AS total_energy,
         coalesce(sum(period_kwh), 0)::float AS period_energy,
@@ -949,9 +1006,12 @@ export async function lanternKwhHistory(req, res, next) {
         count(*) FILTER (WHERE zero_usage IS TRUE)::int AS zero_usage_count,
         count(*) FILTER (WHERE abnormal_usage IS TRUE)::int AS abnormal_usage_count
       FROM grouped
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
-    const topRows = await sequelize.query(`${baseCte}
+    const topRows = await sequelize.query(
+      `${baseCte}
       SELECT
         lantern_id,
         eui64,
@@ -967,7 +1027,9 @@ export async function lanternKwhHistory(req, res, next) {
       FROM grouped
       ORDER BY period_kwh DESC NULLS LAST, latest_update_at DESC NULLS LAST
       LIMIT 1
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
     const summary = summaryRows[0] || {};
 
@@ -991,7 +1053,6 @@ export async function lanternKwhHistory(req, res, next) {
     next(e);
   }
 }
-
 
 export async function missingKwhReports(req, res, next) {
   try {
@@ -1052,21 +1113,27 @@ export async function missingKwhReports(req, res, next) {
       )
     `;
 
-    const rows = await sequelize.query(`${missingCte}
+    const rows = await sequelize.query(
+      `${missingCte}
       SELECT *
       FROM missing
       ORDER BY last_report_at DESC NULLS LAST, lantern_id ASC NULLS LAST, eui64 ASC NULLS LAST
       LIMIT :limit
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
-    const summaryRows = await sequelize.query(`${missingCte}
+    const summaryRows = await sequelize.query(
+      `${missingCte}
       SELECT
         count(*)::int AS total,
         count(*) FILTER (WHERE expected_report = 'Morning')::int AS missing_morning_count,
         count(*) FILTER (WHERE expected_report = 'Evening')::int AS missing_evening_count,
         count(*) FILTER (WHERE expected_report = 'Boot')::int AS missing_boot_count
       FROM missing
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
     const summary = summaryRows[0] || {};
     const total = Number(summary.total || 0);

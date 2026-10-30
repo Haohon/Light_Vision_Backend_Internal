@@ -22,8 +22,10 @@ import {
 } from './shared.js';
 
 export function overviewStatusForFeature(props = {}) {
-  const hasV2Authority = String(props.classification_authority || '').trim().toLowerCase()
-    === 'streetlight_rule_engine_v2';
+  const hasV2Authority =
+    String(props.classification_authority || '')
+      .trim()
+      .toLowerCase() === 'streetlight_rule_engine_v2';
   // Connectivity is no longer folded into the operational state here. A silent
   // controller means the reading below is old, not that the lantern changed,
   // so this maps the record's own evidence to a state and nothing else.
@@ -69,17 +71,18 @@ export function overviewStatusForFeature(props = {}) {
     // way until its first reading of this cycle, not by the dark power-up
     // reading the projections below would read. Faults above still win.
     const carriedState = String(props.power_up_carry_state || '').toLowerCase();
-    if ((carriedState === 'on' || carriedState === 'dim')
-      && (lifecycle !== 'ACTIVE' || isWarningOnly || isScheduledSupplyOff)) {
+    if (
+      (carriedState === 'on' || carriedState === 'dim') &&
+      (lifecycle !== 'ACTIVE' || isWarningOnly || isScheduledSupplyOff)
+    ) {
       return carriedState;
     }
     const normalRule = String(props.rule_id || '').toUpperCase();
     const directPowerValue = props.pwr ?? props.power ?? props.active_power;
-    const directPower = directPowerValue === null
-      || directPowerValue === undefined
-      || directPowerValue === ''
-      ? null
-      : Number(directPowerValue);
+    const directPower =
+      directPowerValue === null || directPowerValue === undefined || directPowerValue === ''
+        ? null
+        : Number(directPowerValue);
     const effectiveCommand = String(props.effective_command || '').toUpperCase();
     const expectedOn = props.expected_lantern_on === true || props.expected_on === true;
     // The SELMOS normalizer resolves lamp state against a 30W lamp-load
@@ -88,8 +91,10 @@ export function overviewStatusForFeature(props = {}) {
     // two thresholds must not be projected as ON while the normalizer, and the
     // point's own actual_state, both report OFF.
     const reportedLampState = String(
-      props.lantern_actual_state || props.lamp_state || props.actual_state || ''
-    ).trim().toLowerCase();
+      props.lantern_actual_state || props.lamp_state || props.actual_state || '',
+    )
+      .trim()
+      .toLowerCase();
     // The engine's day burner as it has it (one reading raises it, one
     // clears it). Until 23 Oct this re-checked the newest reading against a
     // copy of the R04 row on the retired V2 engine's 10 W line, and showed
@@ -130,18 +135,24 @@ export function overviewStatusForFeature(props = {}) {
     if (!isLitByPower(power)) return 'off';
     const effectiveCommand = String(props.effective_command || '').toUpperCase();
     const lampState = String(
-      props.lantern_actual_state || props.lamp_state || props.actual_state || ''
-    ).trim().toLowerCase();
+      props.lantern_actual_state || props.lamp_state || props.actual_state || '',
+    )
+      .trim()
+      .toLowerCase();
     if (lampState === 'off') return 'off';
     return effectiveCommand === 'DIM' || lampState === 'dim' ? 'dim' : 'on';
   }
 
   const lampState = String(
-    props.lantern_actual_state || props.lamp_state || props.actual_state || ''
-  ).trim().toLowerCase();
+    props.lantern_actual_state || props.lamp_state || props.actual_state || '',
+  )
+    .trim()
+    .toLowerCase();
   if (['on', 'dim', 'off'].includes(lampState)) return lampState;
 
-  const currentState = String(props.current_state || props.status || '').trim().toLowerCase();
+  const currentState = String(props.current_state || props.status || '')
+    .trim()
+    .toLowerCase();
   if (['on', 'dim', 'off'].includes(currentState)) return currentState;
 
   if (props.actual_lantern_on === false) return 'off';
@@ -251,8 +262,8 @@ export function isPastOperatingWindowReset(referenceDate = new Date()) {
 function lastMorningResetMs(nowMs = Date.now()) {
   const hour = malaysiaHourFraction(new Date(nowMs));
   if (!Number.isFinite(hour)) return null;
-  const hoursSinceReset = ((hour - POST_WINDOW_RESET_HOUR) + 24) % 24;
-  return nowMs - (hoursSinceReset * 60 * 60 * 1000);
+  const hoursSinceReset = (hour - POST_WINDOW_RESET_HOUR + 24) % 24;
+  return nowMs - hoursSinceReset * 60 * 60 * 1000;
 }
 
 // Whether a morning reset has passed since this reading was taken -- i.e. the
@@ -275,7 +286,13 @@ export function hasCrossedMorningReset(readingMs, nowMs = Date.now()) {
 }
 
 export function applyPostWindowLitStateReset(props = {}, status, nowMs = Date.now()) {
-  if (!POST_WINDOW_RESET_LIT_STATUSES.has(String(status || '').trim().toLowerCase())) {
+  if (
+    !POST_WINDOW_RESET_LIT_STATUSES.has(
+      String(status || '')
+        .trim()
+        .toLowerCase(),
+    )
+  ) {
     return status;
   }
   const readingMs = lastReadingMs(props);
@@ -305,24 +322,36 @@ export function applyPostWindowLitStateReset(props = {}, status, nowMs = Date.no
 // its next refetch.
 export function isBeforeEveningSwitchOn(referenceDate = new Date()) {
   const hour = malaysiaHourFraction(referenceDate);
-  return Number.isFinite(hour) && hour >= NIGHT_DETECTION_START_HOUR && hour < EXPECTED_ON_START_HOUR;
+  return (
+    Number.isFinite(hour) && hour >= NIGHT_DETECTION_START_HOUR && hour < EXPECTED_ON_START_HOUR
+  );
 }
 
 // The lit state the hold is keeping back ('on' or 'dim'), or null.
 export function eveningSwitchOnHeldState(props = {}, status, nowMs = Date.now()) {
-  const lit = String(status || '').trim().toLowerCase();
+  const lit = String(status || '')
+    .trim()
+    .toLowerCase();
   if (!POST_WINDOW_RESET_LIT_STATUSES.has(lit)) return null;
   if (props.power_up_carry_state) return null;
   return isBeforeEveningSwitchOn(new Date(nowMs)) ? lit : null;
 }
 
-export function resolveOverviewLanternStatus(props = {}, controllerStatus = null, nowMs = Date.now()) {
+export function resolveOverviewLanternStatus(
+  props = {},
+  controllerStatus = null,
+  nowMs = Date.now(),
+) {
   const status = resolveObservedOverviewLanternStatus(props, controllerStatus, nowMs);
   return eveningSwitchOnHeldState(props, status, nowMs) ? 'off' : status;
 }
 
 // The state the lantern's evidence supports, before the evening hold.
-function resolveObservedOverviewLanternStatus(props = {}, controllerStatus = null, nowMs = Date.now()) {
+function resolveObservedOverviewLanternStatus(
+  props = {},
+  controllerStatus = null,
+  nowMs = Date.now(),
+) {
   // Connectivity no longer outranks the electrical projection. The previous
   // product rule ("stale heartbeat shall be offline") rewrote the lantern's
   // state whenever its radio went quiet, so a lit lantern that missed an hour
@@ -399,7 +428,13 @@ const OVERVIEW_STATUS_COUNT_BUCKETS = {
 };
 
 export function overviewStatusCountBucket(status) {
-  return OVERVIEW_STATUS_COUNT_BUCKETS[String(status || '').trim().toLowerCase()] || 'off';
+  return (
+    OVERVIEW_STATUS_COUNT_BUCKETS[
+      String(status || '')
+        .trim()
+        .toLowerCase()
+    ] || 'off'
+  );
 }
 
 // Why a lantern the map presents as OFF is off. The map's OFF is everything
@@ -421,7 +456,11 @@ export function overviewStatusCountBucket(status) {
 // Accident poles are not a reason here because nothing records them yet.
 const OFF_REASON_STATUS_BUCKETS = new Set(['off', 'offline', 'incomplete_telemetry']);
 
-export const OVERVIEW_OFF_REASONS = Object.freeze(['scheduled', 'manual_override', 'out_of_service']);
+export const OVERVIEW_OFF_REASONS = Object.freeze([
+  'scheduled',
+  'manual_override',
+  'out_of_service',
+]);
 
 export function overviewOffReason(point = {}, nowMs = Date.now()) {
   if (!OFF_REASON_STATUS_BUCKETS.has(overviewStatusCountBucket(point.status))) return null;
@@ -487,22 +526,26 @@ function isTimetableOffAt(point, nowMs) {
     // next heartbeat -- up to 86 minutes on 1 Oct. Across a window boundary
     // the window decides, as it does for a stale reading.
     const readingMs = lastReadingMs(point);
-    if (Number.isFinite(readingMs)
-      && isLanternOperationWindow(new Date(readingMs)) !== isLanternOperationWindow(at)) {
+    if (
+      Number.isFinite(readingMs) &&
+      isLanternOperationWindow(new Date(readingMs)) !== isLanternOperationWindow(at)
+    ) {
       return !isLanternOperationWindow(at);
     }
     if (typeof point.timetable_expected_on === 'boolean') return !point.timetable_expected_on;
-    return !isExpectedLanternOn({
-      lantern_expected_state: point.expected_state,
-      lantern_expected_pwm: point.expected_pwm,
-    }, at);
+    return !isExpectedLanternOn(
+      {
+        lantern_expected_state: point.expected_state,
+        lantern_expected_pwm: point.expected_pwm,
+      },
+      at,
+    );
   }
   return !isLanternOperationWindow(at);
 }
 
-const emptyOverviewOffReasonCounts = () => Object.fromEntries(
-  OVERVIEW_OFF_REASONS.map((reason) => [reason, 0]),
-);
+const emptyOverviewOffReasonCounts = () =>
+  Object.fromEntries(OVERVIEW_OFF_REASONS.map((reason) => [reason, 0]));
 
 function countOverviewOffReason(counts, point) {
   if (point.off_reason && Object.hasOwn(counts, point.off_reason)) counts[point.off_reason] += 1;
@@ -529,15 +572,18 @@ export const OVERVIEW_WARNING_COUNT_KEYS = Object.freeze({
 // 1,179 city-wide included warnings held on SELMOS readings frozen since
 // 29 Sept, against 7 in Seputeh's own current count).
 export function countOverviewWarnings(points = []) {
-  return points.reduce((counts, point) => {
-    if (overviewStatusCountBucket(point.status) === 'offline') return counts;
-    const key = OVERVIEW_WARNING_COUNT_KEYS[String(point.warning_rule_id || '').toUpperCase()];
-    if (key) {
-      counts[key] += 1;
-      counts.all_warnings += 1;
-    }
-    return counts;
-  }, { under_voltage: 0, all_warnings: 0 });
+  return points.reduce(
+    (counts, point) => {
+      if (overviewStatusCountBucket(point.status) === 'offline') return counts;
+      const key = OVERVIEW_WARNING_COUNT_KEYS[String(point.warning_rule_id || '').toUpperCase()];
+      if (key) {
+        counts[key] += 1;
+        counts.all_warnings += 1;
+      }
+      return counts;
+    },
+    { under_voltage: 0, all_warnings: 0 },
+  );
 }
 
 export const OVERVIEW_ISSUE_STATUS_BUCKETS = Object.freeze([
@@ -555,7 +601,7 @@ const OVERVIEW_ISSUE_STATUS_BUCKET_SET = new Set(OVERVIEW_ISSUE_STATUS_BUCKETS);
 export function sumOverviewIssueCounts(statusCounts = {}) {
   return OVERVIEW_ISSUE_STATUS_BUCKETS.reduce(
     (total, bucket) => total + Number(statusCounts[bucket] || 0),
-    0
+    0,
   );
 }
 
@@ -572,7 +618,13 @@ function resolveOverviewControllerStatus(props = {}, nowMs = Date.now()) {
     : 'stale';
 }
 
-function overviewSeverity({ blackout = 0, powerLoss = 0, supplyFault = 0, faulty = 0, total = 0 } = {}) {
+function overviewSeverity({
+  blackout = 0,
+  powerLoss = 0,
+  supplyFault = 0,
+  faulty = 0,
+  total = 0,
+} = {}) {
   if (blackout >= 3 || (total > 0 && blackout / total >= 0.03)) return 'critical';
   if (powerLoss > 0) return 'critical';
   if (faulty >= 5) return 'warning';

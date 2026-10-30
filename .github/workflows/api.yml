@@ -21,4 +21,5 @@ jobs:
       # same way (Dockerfile: npm install).
       - run: npm install --no-audit --no-fund
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test

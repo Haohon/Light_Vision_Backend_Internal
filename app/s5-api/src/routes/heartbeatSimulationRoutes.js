@@ -39,6 +39,8 @@ r.post('/undo', guard, simulationUndo);
 r.get('/history', guard, simulationHistory);
 r.get('/history/entries', guard, simulationHistoryEntries);
 
-r.use((req, res) => res.status(404).json({ error: `Unknown simulator request: ${req.method} ${req.path}` }));
+r.use((req, res) =>
+  res.status(404).json({ error: `Unknown simulator request: ${req.method} ${req.path}` }),
+);
 
 export default r;

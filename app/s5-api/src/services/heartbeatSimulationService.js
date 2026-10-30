@@ -60,10 +60,7 @@ import {
   activeDecision,
   describeStreetlightClassificationChange,
 } from './streetlightRulePersistenceService.js';
-import {
-  DEFAULT_V2_CONFIG,
-  normalizeCanonicalHeartbeatV1,
-} from './streetlightRuleEngineV2.js';
+import { DEFAULT_V2_CONFIG, normalizeCanonicalHeartbeatV1 } from './streetlightRuleEngineV2.js';
 import {
   RULE_CATALOG,
   classifyStreetlight,
@@ -86,7 +83,10 @@ export class SimulationError extends Error {
   }
 }
 
-const upper = (value) => String(value ?? '').trim().toUpperCase();
+const upper = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 const isoOrNull = (value) => {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -121,8 +121,9 @@ async function loadCatalogRows() {
     attributes: ['node_id', 'lantern_id', 'parliament_id', 'parliament', 'street_code'],
     raw: true,
   });
-  const selmosOnly = rows.filter((row) => row.node_id
-    && !isCanonicalOwnedNode(row.node_id, row.lantern_id));
+  const selmosOnly = rows.filter(
+    (row) => row.node_id && !isCanonicalOwnedNode(row.node_id, row.lantern_id),
+  );
   catalogCache = { at: Date.now(), rows: selmosOnly };
   return selmosOnly;
 }
@@ -168,14 +169,17 @@ async function ruleStatesFor(identities) {
   if (!keys.length) return new Map();
   const states = await StreetlightRuleState.findAll({
     where: {
-      [Op.or]: [
-        { identity_key: { [Op.in]: keys } },
-        { node_id: { [Op.in]: keys } },
-      ],
+      [Op.or]: [{ identity_key: { [Op.in]: keys } }, { node_id: { [Op.in]: keys } }],
     },
     attributes: [
-      'identity_key', 'node_id', 'status', 'active_rule_id', 'candidate_rule_id',
-      'data_source', 'last_source_timestamp', 'latest_decision',
+      'identity_key',
+      'node_id',
+      'status',
+      'active_rule_id',
+      'candidate_rule_id',
+      'data_source',
+      'last_source_timestamp',
+      'latest_decision',
     ],
     raw: true,
   });
@@ -225,13 +229,15 @@ function ruleStateSummary(state) {
 }
 
 export async function listSimulationLanterns(parliamentId, groupId) {
-  if (!parliamentId || !groupId) throw new SimulationError('Choose an area and a street group first.');
+  if (!parliamentId || !groupId)
+    throw new SimulationError('Choose an area and a street group first.');
   const target = upper(parliamentId);
   const group = String(groupId || '');
-  const rows = (await loadCatalogRows()).filter((row) => (
-    (upper(row.parliament_id) || upper(row.parliament) || 'UNKNOWN') === target
-    && (row.street_code || '(no group)') === group
-  ));
+  const rows = (await loadCatalogRows()).filter(
+    (row) =>
+      (upper(row.parliament_id) || upper(row.parliament) || 'UNKNOWN') === target &&
+      (row.street_code || '(no group)') === group,
+  );
   const identityOf = (row) => upper(usableLanternId(row.lantern_id, row.node_id));
   const [states, open] = await Promise.all([
     ruleStatesFor(rows.flatMap((row) => [identityOf(row), row.node_id])),
@@ -265,11 +271,12 @@ async function resolveSimulationLantern(nodeId) {
   if (!node || !/^[0-9A-Z_-]{1,64}$/.test(node)) {
     throw new SimulationError('Choose a lantern first.');
   }
-  const row = await SelmosNodeStatus.findByPk(node, { raw: true })
-    || await SelmosNodeStatus.findOne({
+  const row =
+    (await SelmosNodeStatus.findByPk(node, { raw: true })) ||
+    (await SelmosNodeStatus.findOne({
       where: sequelize.where(sequelize.fn('upper', sequelize.col('node_id')), node),
       raw: true,
-    });
+    }));
   // 422, not 404: the web client treats a 404 as "route missing" and stops
   // calling that path for a minute.
   if (!row) throw new SimulationError(`Lantern ${node} is not a SELMOS lantern.`, 422);
@@ -315,8 +322,8 @@ async function assertNotKafkaActive(lantern) {
   const state = states.get(lantern.identity_key) || states.get(lantern.node_id) || null;
   if (kafkaActive(state, (open.get(lantern.identity_key) || 0) > 0)) {
     throw new SimulationError(
-      `Lantern ${lantern.lantern_id} received real Kafka heartbeats in the last 48 hours. `
-      + 'Sending would mix fake and real readings, so only Test is allowed for it.',
+      `Lantern ${lantern.lantern_id} received real Kafka heartbeats in the last 48 hours. ` +
+        'Sending would mix fake and real readings, so only Test is allowed for it.',
       409,
     );
   }
@@ -326,11 +333,13 @@ async function assertNotKafkaActive(lantern) {
 // lantern actually reported.
 function lastReadingFields(row = {}) {
   const raw = row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : {};
-  const pick = (...values) => values.find((value) => value !== null && value !== undefined && value !== '');
+  const pick = (...values) =>
+    values.find((value) => value !== null && value !== undefined && value !== '');
   const vrms = finiteOrNull(pick(row.vrms, row.voltage));
   const irms = finiteOrNull(pick(row.irms, row.current));
   const pwr = finiteOrNull(pick(row.pwr, row.active_power));
-  const derivedPf = vrms && irms && pwr !== null ? Math.min(1, Math.max(0, pwr / (vrms * irms))) : null;
+  const derivedPf =
+    vrms && irms && pwr !== null ? Math.min(1, Math.max(0, pwr / (vrms * irms))) : null;
   const dcRaw = finiteOrNull(row.dc_status);
   return {
     ack_code: String(pick(raw.ack_code, row.ack_code, 'H1')).toUpperCase(),
@@ -338,9 +347,10 @@ function lastReadingFields(row = {}) {
     current_a: irms,
     power_w: pwr,
     // SELMOS bulk carries no pf; derive it as selmosService does.
-    power_factor: finiteOrNull(row.pf) ?? (derivedPf === null ? null : Number(derivedPf.toFixed(3))),
+    power_factor:
+      finiteOrNull(row.pf) ?? (derivedPf === null ? null : Number(derivedPf.toFixed(3))),
     // SELMOS stores the logic rail in millivolts.
-    dc_voltage_v: dcRaw === null ? null : (dcRaw > 100 ? Number((dcRaw / 1000).toFixed(3)) : dcRaw),
+    dc_voltage_v: dcRaw === null ? null : dcRaw > 100 ? Number((dcRaw / 1000).toFixed(3)) : dcRaw,
     brightness_pct: null,
     siv: row.siv ?? null,
     hdop: row.hdop ?? null,
@@ -352,7 +362,7 @@ function lastReadingFields(row = {}) {
     on_ctrl: finiteOrNull(row.on_ctrl),
     // SELMOS reports the dim output as a level (100); the gateway message
     // carries it as a bit. Any non-zero level means the output is driven.
-    dim_ctrl: finiteOrNull(row.dim_ctrl) === null ? null : (Number(row.dim_ctrl) > 0 ? 1 : 0),
+    dim_ctrl: finiteOrNull(row.dim_ctrl) === null ? null : Number(row.dim_ctrl) > 0 ? 1 : 0,
     auto_profile: finiteOrNull(row.auto_profile),
     ctrl_mode: finiteOrNull(row.ctrl_mode),
     lamp_ctrl: finiteOrNull(row.lamp_ctrl),
@@ -387,7 +397,9 @@ export async function getSimulationLantern(nodeId) {
 function resolveTiming({ ageSeconds = 0, evaluateAt = null, allowClockOverride = false } = {}) {
   const age = finiteOrNull(ageSeconds) ?? 0;
   if (age < 0 || age > SIMULATION_MAX_AGE_SECONDS) {
-    throw new SimulationError(`Reading age must be between 0 and ${SIMULATION_MAX_AGE_SECONDS} seconds.`);
+    throw new SimulationError(
+      `Reading age must be between 0 and ${SIMULATION_MAX_AGE_SECONDS} seconds.`,
+    );
   }
   let nowMs = Date.now();
   if (evaluateAt) {
@@ -450,7 +462,16 @@ function lifecycleView(state = {}) {
   };
 }
 
-function verdictView({ summary, decision, previous, transition, expected, commandResult, change, powerLoss }) {
+function verdictView({
+  summary,
+  decision,
+  previous,
+  transition,
+  expected,
+  commandResult,
+  change,
+  powerLoss,
+}) {
   const ruleId = decision.active_rule_id || decision.primary_rule_id || null;
   const rule = ruleId ? RULE_CATALOG[ruleId] : null;
   return {
@@ -592,7 +613,11 @@ export async function testSimulatedHeartbeat(body = {}, { user = null } = {}) {
     ts_ms: nowMs,
   };
   const prepared = await prepareStreetlightEvaluation(values, now);
-  const decision = classifyStreetlight(prepared.canonical, prepared.context, prepared.evaluationConfig);
+  const decision = classifyStreetlight(
+    prepared.canonical,
+    prepared.context,
+    prepared.evaluationConfig,
+  );
 
   const ignoreState = body.ignore_current_state === true;
   const stored = ignoreState
@@ -705,22 +730,25 @@ function snapshotPlans(lantern) {
     {
       entity_type: 'rule_state',
       entity_key: lantern.identity_key,
-      read: (t) => StreetlightRuleState.findByPk(lantern.identity_key, { raw: true, transaction: t }),
+      read: (t) =>
+        StreetlightRuleState.findByPk(lantern.identity_key, { raw: true, transaction: t }),
     },
     {
       entity_type: 'power_loss_state',
       entity_key: lantern.identity_key,
-      read: (t) => LanternPowerLossState.findByPk(lantern.identity_key, { raw: true, transaction: t }),
+      read: (t) =>
+        LanternPowerLossState.findByPk(lantern.identity_key, { raw: true, transaction: t }),
     },
     {
       entity_type: 'lantern_alerts',
       entity_key: lantern.identity_key,
       list: true,
-      read: (t) => DeviceAlert.findAll({
-        where: lanternAlertWhere(lantern.identity_key, lantern.node_id),
-        raw: true,
-        transaction: t,
-      }),
+      read: (t) =>
+        DeviceAlert.findAll({
+          where: lanternAlertWhere(lantern.identity_key, lantern.node_id),
+          raw: true,
+          transaction: t,
+        }),
     },
   ];
   if (lantern.group_id) {
@@ -730,7 +758,11 @@ function snapshotPlans(lantern) {
         entity_type: 'area_rule_state',
         entity_key: areaScopeKey(lantern.group_id),
         group: true,
-        read: (t) => StreetlightAreaRuleState.findByPk(areaScopeKey(lantern.group_id), { raw: true, transaction: t }),
+        read: (t) =>
+          StreetlightAreaRuleState.findByPk(areaScopeKey(lantern.group_id), {
+            raw: true,
+            transaction: t,
+          }),
       },
       {
         entity_type: 'blackout_state',
@@ -743,7 +775,8 @@ function snapshotPlans(lantern) {
         entity_key: groupKey,
         group: true,
         list: true,
-        read: (t) => DeviceAlert.findAll({ where: groupAlertWhere(groupKey), raw: true, transaction: t }),
+        read: (t) =>
+          DeviceAlert.findAll({ where: groupAlertWhere(groupKey), raw: true, transaction: t }),
       },
     );
   }
@@ -762,14 +795,17 @@ async function ensureSnapshots(lantern) {
       if (open) continue;
       const value = await plan.read(transaction);
       const existed = plan.list ? true : Boolean(value);
-      await HeartbeatSimulationSnapshot.create({
-        entity_type: plan.entity_type,
-        entity_key: plan.entity_key,
-        identity_key: plan.group ? null : lantern.identity_key,
-        group_id: lantern.group_id,
-        existed,
-        snapshot: plan.list ? (value || []) : (value || null),
-      }, { transaction });
+      await HeartbeatSimulationSnapshot.create(
+        {
+          entity_type: plan.entity_type,
+          entity_key: plan.entity_key,
+          identity_key: plan.group ? null : lantern.identity_key,
+          group_id: lantern.group_id,
+          existed,
+          snapshot: plan.list ? value || [] : value || null,
+        },
+        { transaction },
+      );
       created.push(plan.entity_type);
     }
   });
@@ -822,7 +858,10 @@ export function sendSimulatedHeartbeat(body = {}, { user = null } = {}) {
       });
     } catch (error) {
       await simulation.update({ result: { failed: true, error: error.message } });
-      throw new SimulationError(`The rule engine could not process this reading: ${error.message}`, 500);
+      throw new SimulationError(
+        `The rule engine could not process this reading: ${error.message}`,
+        500,
+      );
     }
 
     const evaluated = processed.evaluated || {};
@@ -887,9 +926,7 @@ export function sendSimulatedHeartbeat(body = {}, { user = null } = {}) {
 // street group) back to how it was before the first send.
 
 function stripTimestamps(row = {}) {
-  const {
-    createdAt, updatedAt, created_at, updated_at, ...fields
-  } = row;
+  const { createdAt, updatedAt, created_at, updated_at, ...fields } = row;
   return fields;
 }
 
@@ -941,21 +978,25 @@ async function undoIdentities(identityKeys, io) {
   const groups = [...new Set(simulations.map((row) => row.group_id).filter(Boolean))];
   // A group goes back only when no lantern outside this undo is still
   // simulated in it -- otherwise its rows still carry that lantern's effect.
-  const stillSimulatedGroups = new Set((await HeartbeatSimulation.findAll({
-    where: {
-      mode: 'live',
-      undone_at: null,
-      group_id: { [Op.in]: groups },
-      identity_key: { [Op.notIn]: keys },
-    },
-    attributes: ['group_id'],
-    raw: true,
-  })).map((row) => row.group_id));
+  const stillSimulatedGroups = new Set(
+    (
+      await HeartbeatSimulation.findAll({
+        where: {
+          mode: 'live',
+          undone_at: null,
+          group_id: { [Op.in]: groups },
+          identity_key: { [Op.notIn]: keys },
+        },
+        attributes: ['group_id'],
+        raw: true,
+      })
+    ).map((row) => row.group_id),
+  );
   const restorableGroups = groups.filter((group) => !stillSimulatedGroups.has(group));
   const groupSnapshots = restorableGroups.length
     ? await HeartbeatSimulationSnapshot.findAll({
-      where: { identity_key: null, group_id: { [Op.in]: restorableGroups }, restored_at: null },
-    })
+        where: { identity_key: null, group_id: { [Op.in]: restorableGroups }, restored_at: null },
+      })
     : [];
 
   const firstSnapshotAt = new Map();
@@ -970,9 +1011,13 @@ async function undoIdentities(identityKeys, io) {
   const now = new Date();
   await sequelize.transaction(async (transaction) => {
     for (const key of keys) {
-      const sinceMs = firstSnapshotAt.get(key)
-        ?? Math.min(...simulations.filter((row) => row.identity_key === key)
-          .map((row) => new Date(row.createdAt || row.created_at).getTime()));
+      const sinceMs =
+        firstSnapshotAt.get(key) ??
+        Math.min(
+          ...simulations
+            .filter((row) => row.identity_key === key)
+            .map((row) => new Date(row.createdAt || row.created_at).getTime()),
+        );
       if (!Number.isFinite(sinceMs)) continue;
       // Every simulated reading for this lantern: the recorded ids, plus any a
       // half-finished send stored without recording one. Bounded by the
@@ -984,11 +1029,15 @@ async function undoIdentities(identityKeys, io) {
         where: {
           identity_key: key,
           data_source: DATA_SOURCE,
-          source_timestamp: { [Op.gte]: new Date(sinceMs - (SIMULATION_MAX_AGE_SECONDS + 300) * 1000) },
-          [Op.and]: [sequelize.where(
-            sequelize.literal("raw_payload->'source'->>'topic_family'"),
-            SIMULATION_TOPIC_FAMILY,
-          )],
+          source_timestamp: {
+            [Op.gte]: new Date(sinceMs - (SIMULATION_MAX_AGE_SECONDS + 300) * 1000),
+          },
+          [Op.and]: [
+            sequelize.where(
+              sequelize.literal("raw_payload->'source'->>'topic_family'"),
+              SIMULATION_TOPIC_FAMILY,
+            ),
+          ],
         },
         attributes: ['id'],
         raw: true,
@@ -1013,9 +1062,19 @@ async function undoIdentities(identityKeys, io) {
 
     for (const snap of lanternSnapshots) {
       if (snap.entity_type === 'rule_state') {
-        await restoreRow(StreetlightRuleState, { identity_key: snap.entity_key }, snap, transaction);
+        await restoreRow(
+          StreetlightRuleState,
+          { identity_key: snap.entity_key },
+          snap,
+          transaction,
+        );
       } else if (snap.entity_type === 'power_loss_state') {
-        await restoreRow(LanternPowerLossState, { identity_key: snap.entity_key }, snap, transaction);
+        await restoreRow(
+          LanternPowerLossState,
+          { identity_key: snap.entity_key },
+          snap,
+          transaction,
+        );
       } else if (snap.entity_type === 'lantern_alerts') {
         const node = simulations.find((row) => row.identity_key === snap.entity_key)?.node_id;
         await restoreAlertSet(snap, lanternAlertWhere(snap.entity_key, node), transaction, notices);
@@ -1025,7 +1084,12 @@ async function undoIdentities(identityKeys, io) {
 
     for (const snap of groupSnapshots) {
       if (snap.entity_type === 'area_rule_state') {
-        await restoreRow(StreetlightAreaRuleState, { scope_key: snap.entity_key }, snap, transaction);
+        await restoreRow(
+          StreetlightAreaRuleState,
+          { scope_key: snap.entity_key },
+          snap,
+          transaction,
+        );
         await StreetlightRuleEvent.destroy({
           where: {
             identity_key: snap.entity_key,
@@ -1072,7 +1136,9 @@ async function undoIdentities(identityKeys, io) {
     });
   }
   notices.resolved.forEach((notice) => io?.emit?.('device_alert_resolved', notice));
-  notices.restored.forEach((alert) => io?.emit?.('device_alert_update', deviceAlertToNotification(alert)));
+  notices.restored.forEach((alert) =>
+    io?.emit?.('device_alert_update', deviceAlertToNotification(alert)),
+  );
 
   return {
     undone_lanterns: keys.length,
@@ -1100,7 +1166,15 @@ export function undoSimulation({ nodeId = null, all = false } = {}, { io = null 
 export async function listOpenSimulations() {
   const rows = await HeartbeatSimulation.findAll({
     where: { mode: 'live', undone_at: null },
-    attributes: ['identity_key', 'node_id', 'lantern_id', 'group_id', 'parliament', 'created_at', 'result'],
+    attributes: [
+      'identity_key',
+      'node_id',
+      'lantern_id',
+      'group_id',
+      'parliament',
+      'created_at',
+      'result',
+    ],
     order: [['created_at', 'DESC']],
     limit: 500,
     raw: true,
@@ -1132,7 +1206,8 @@ export async function listSimulationHistory({ mode = 'all', limit = 200 } = {}) 
   const replacements = { cap, mode: modeFilter };
   const where = modeFilter ? 'WHERE mode = :mode' : '';
   const [rows, latest] = await Promise.all([
-    sequelize.query(`
+    sequelize.query(
+      `
       SELECT node_id,
              max(lantern_id) AS lantern_id,
              max(identity_key) AS identity_key,
@@ -1147,8 +1222,11 @@ export async function listSimulationHistory({ mode = 'all', limit = 200 } = {}) 
       GROUP BY node_id
       ORDER BY max(created_at) DESC
       LIMIT :cap
-    `, { replacements, type: QueryTypes.SELECT }),
-    sequelize.query(`
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    ),
+    sequelize.query(
+      `
       SELECT DISTINCT ON (node_id)
              node_id, mode, undone_at,
              coalesce(result->'verdict'->>'rule_id', result->>'rule_id') AS rule_id,
@@ -1156,7 +1234,9 @@ export async function listSimulationHistory({ mode = 'all', limit = 200 } = {}) 
       FROM heartbeat_simulations
       ${where}
       ORDER BY node_id, created_at DESC
-    `, { replacements, type: QueryTypes.SELECT }),
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    ),
   ]);
   const lastByNode = new Map(latest.map((row) => [row.node_id, row]));
   return rows.map((row) => {
@@ -1186,19 +1266,24 @@ export async function getSimulationHistory(nodeId, { mode = 'all', limit = 100 }
   if (HISTORY_MODES.has(mode)) where.mode = mode;
   const rows = await HeartbeatSimulation.findAll({
     where,
-    order: [['created_at', 'DESC'], ['id', 'DESC']],
+    order: [
+      ['created_at', 'DESC'],
+      ['id', 'DESC'],
+    ],
     limit: Math.max(1, Math.min(300, Number(limit) || 100)),
     raw: true,
   });
   const first = rows[0] || null;
   return {
-    lantern: first ? {
-      node_id: first.node_id,
-      lantern_id: first.lantern_id,
-      identity_key: first.identity_key,
-      group_id: first.group_id,
-      parliament: first.parliament,
-    } : { node_id: node },
+    lantern: first
+      ? {
+          node_id: first.node_id,
+          lantern_id: first.lantern_id,
+          identity_key: first.identity_key,
+          group_id: first.group_id,
+          parliament: first.parliament,
+        }
+      : { node_id: node },
     open_count: rows.filter((row) => row.mode === 'live' && !row.undone_at).length,
     entries: rows.map((row) => ({
       id: row.id,

@@ -34,21 +34,29 @@ test('an OFF lantern during lit hours has no nameable reason', () => {
   assert.equal(overviewOffReason(offPoint({ status: 'offline' }), night), null);
 });
 
-test('a stale reading\'s expectation is not taken as the timetable now', () => {
+test("a stale reading's expectation is not taken as the timetable now", () => {
   // Last heard before 07:00, when its own profile still said ON. At 10:00 the
   // timetable has it off whatever that old reading claimed.
   const lastHeardAtDawn = offPoint({ expected_state: 'ON', expected_pwm: 100 });
   assert.equal(overviewOffReason(lastHeardAtDawn, daytime), 'scheduled');
 });
 
-test('a current reading\'s own profile wins over the default window', () => {
+test("a current reading's own profile wins over the default window", () => {
   // A group on a midnight-off profile, reporting now at 22:00. The readings
   // are dated inside the same window as the clock: a reading from the other
   // side of 19:00 / 07:00 is judged by the window instead (next test file,
   // power-up-carry-over.test.js).
-  const laterProfile = offPoint({ data_freshness: 'FRESH', expected_state: 'OFF', last_seen: '2026-09-29T13:50:00.000Z' });
+  const laterProfile = offPoint({
+    data_freshness: 'FRESH',
+    expected_state: 'OFF',
+    last_seen: '2026-09-29T13:50:00.000Z',
+  });
   assert.equal(overviewOffReason(laterProfile, night), 'scheduled');
-  const stillExpectedOn = offPoint({ data_freshness: 'FRESH', expected_state: 'ON', last_seen: '2026-09-29T01:50:00.000Z' });
+  const stillExpectedOn = offPoint({
+    data_freshness: 'FRESH',
+    expected_state: 'ON',
+    last_seen: '2026-09-29T01:50:00.000Z',
+  });
   assert.equal(overviewOffReason(stillExpectedOn, daytime), null);
 });
 
@@ -69,13 +77,22 @@ test('manual control holding the lamp OFF during lit hours is a manual override'
 
 test('a manual OFF while the timetable has the lamp off anyway is scheduled', () => {
   // Batches of lanterns acknowledge E4 at every dawn switch-off.
-  const dawnCommand = { ...heldOffByHand, data_freshness: 'STALE', last_seen: '2026-09-29T01:30:00.000Z' };
+  const dawnCommand = {
+    ...heldOffByHand,
+    data_freshness: 'STALE',
+    last_seen: '2026-09-29T01:30:00.000Z',
+  };
   assert.equal(overviewOffReason(dawnCommand, daytime), 'scheduled');
 });
 
 test('a manual OFF with no mains is not an operator holding the lamp off', () => {
   // Node AF19's last reading: 07:06 on 28 Sept, E4 / manual / OFF at 0 V.
-  const af19 = { ...heldOffByHand, vrms: 0, data_freshness: 'STALE', last_seen: '2026-09-27T23:06:10.000Z' };
+  const af19 = {
+    ...heldOffByHand,
+    vrms: 0,
+    data_freshness: 'STALE',
+    last_seen: '2026-09-27T23:06:10.000Z',
+  };
   assert.equal(overviewOffReason(af19, night), null);
   assert.equal(overviewOffReason(af19, daytime), 'scheduled');
   assert.equal(overviewOffReason({ ...heldOffByHand, vrms: null }, night), null);
@@ -95,13 +112,26 @@ test('automatic control is never a manual override, whatever the ack said', () =
 });
 
 test('a manual reading older than the map retains is no longer vouched for', () => {
-  const weeksOld = { ...heldOffByHand, data_freshness: 'STALE', last_seen: '2026-08-03T07:17:00.000Z' };
+  const weeksOld = {
+    ...heldOffByHand,
+    data_freshness: 'STALE',
+    last_seen: '2026-08-03T07:17:00.000Z',
+  };
   assert.equal(overviewOffReason(weeksOld, night), null);
   assert.equal(overviewOffReason(weeksOld, daytime), 'scheduled');
 });
 
 test('lit and faulted lanterns get no OFF reason', () => {
-  for (const status of ['on', 'dim', 'faulty', 'power_loss', 'supply_fault', 'day_burner', 'node_fault', 'sensor_fault']) {
+  for (const status of [
+    'on',
+    'dim',
+    'faulty',
+    'power_loss',
+    'supply_fault',
+    'day_burner',
+    'node_fault',
+    'sensor_fault',
+  ]) {
     assert.equal(overviewOffReason(offPoint({ status }), daytime), null, status);
   }
 });

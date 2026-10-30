@@ -71,24 +71,45 @@ import Otbr from '../models/OTBR.js';
 import { expireOverviewSnapshotsForFleetChange } from '../controllers/analyticsController.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
 
-const isOn = (value, fallback) => !['0', 'false', 'no', 'off'].includes(
-  String(value ?? fallback).trim().toLowerCase()
-);
+const isOn = (value, fallback) =>
+  !['0', 'false', 'no', 'off'].includes(
+    String(value ?? fallback)
+      .trim()
+      .toLowerCase(),
+  );
 
 const AUTO_ADOPT_ENABLED = isOn(process.env.CANONICAL_NODE_AUTO_ADOPT, 'true');
-const RUN_INTERVAL_MS = Math.max(60_000, Number(process.env.CANONICAL_NODE_ADOPT_INTERVAL_MS) || 10 * 60_000);
+const RUN_INTERVAL_MS = Math.max(
+  60_000,
+  Number(process.env.CANONICAL_NODE_ADOPT_INTERVAL_MS) || 10 * 60_000,
+);
 // Long enough that startup's own work (the schema steps, the overview warm-up)
 // is done before the first run.
 const FIRST_RUN_DELAY_MS = 90_000;
 // A day covers a whole night, when zigbee nodes report, from any time of day.
 const HEARD_WINDOW_HOURS = 24;
 
-const norm = (value) => String(value ?? '').trim().replace(/^0x/i, '').toUpperCase();
+const norm = (value) =>
+  String(value ?? '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 // The same placeholders migrateCanonicalOwnedNodesToDevices.js and the
 // overview merge treat as no lantern_id at all: SELMOS reuses them across
 // thousands of distinct nodes, and devices.lantern_id is unique.
-const PLACEHOLDER_LANTERN_IDS = new Set(['', '0', '1', '2', '3', 'DEFAULT', 'NULL', 'NONE', 'N/A', '-']);
+const PLACEHOLDER_LANTERN_IDS = new Set([
+  '',
+  '0',
+  '1',
+  '2',
+  '3',
+  'DEFAULT',
+  'NULL',
+  'NONE',
+  'N/A',
+  '-',
+]);
 
 export function usableLanternId(value, nodeId) {
   const token = String(value ?? '').trim();
@@ -97,11 +118,15 @@ export function usableLanternId(value, nodeId) {
 }
 
 // 'Parlimen Seputeh' (SELMOS) and 'Seputeh' (older otbrs rows) are one place.
-export const parliamentKey = (value) => norm(value).replace(/^PARLIMEN\s+/, '').replace(/\s+/g, ' ');
+export const parliamentKey = (value) =>
+  norm(value)
+    .replace(/^PARLIMEN\s+/, '')
+    .replace(/\s+/g, ' ');
 
-const finiteOrNull = (value) => (
-  value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)
-);
+const finiteOrNull = (value) =>
+  value === null || value === undefined || value === '' || !Number.isFinite(Number(value))
+    ? null
+    : Number(value);
 const integerOrNull = (value) => (finiteOrNull(value) === null ? null : Math.round(Number(value)));
 
 /*
@@ -111,7 +136,8 @@ const integerOrNull = (value) => (finiteOrNull(value) === null ? null : Math.rou
  * for ~1,000 nodes on 7 Oct.
  */
 async function loadHeardNodes() {
-  return sequelize.query(`
+  return sequelize.query(
+    `
     WITH heard AS (
       SELECT DISTINCT ON (identity_key)
         upper(identity_key) AS node_id,
@@ -146,21 +172,26 @@ async function loadHeardNodes() {
     FROM heard h
     LEFT JOIN dev d ON d.k = h.node_id
     LEFT JOIN sel s ON s.k = h.node_id
-  `, { replacements: { hours: HEARD_WINDOW_HOURS }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { hours: HEARD_WINDOW_HOURS }, type: QueryTypes.SELECT },
+  );
 }
 
 // The newest Kafka reading of each node, to seed latest_heartbeats with so the
 // drawer has the node's own telemetry before its next heartbeat arrives.
 async function loadNewestCanonical(nodeIds) {
   if (!nodeIds.length) return new Map();
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT DISTINCT ON (identity_key) upper(identity_key) AS node_id, received_at, canonical_payload AS p
     FROM canonical_node_observations
     WHERE identity_key IN (:nodeIds)
       AND data_source = 'CANONICAL_HEARTBEAT_V1'
       AND source_timestamp > now() - interval '7 days'
     ORDER BY identity_key, source_timestamp DESC
-  `, { replacements: { nodeIds }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { nodeIds }, type: QueryTypes.SELECT },
+  );
   return new Map(rows.map((row) => [row.node_id, row]));
 }
 
@@ -195,7 +226,12 @@ function canonicalReading(canonical) {
  *   takenLanternIds  Set of upper-cased devices.lantern_id in use
  *   isOwned     (nodeId) -> boolean
  */
-export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenLanternIds = new Set(), isOwned = () => false } = {}) {
+export function planCanonicalAdoption({
+  heard = [],
+  gateways = new Map(),
+  takenLanternIds = new Set(),
+  isOwned = () => false,
+} = {}) {
   // The parliament each gateway stands in: its otbrs row's, else the one most
   // of the nodes it carries stand in (ties to the alphabetically first, so a
   // run is repeatable). The script took whichever SELMOS row came back first.
@@ -213,8 +249,9 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
     const existing = String(gateways.get(gatewayId) || '').trim();
     let parliament = existing || null;
     if (!parliament) {
-      const tally = [...(votes.get(gatewayId) || new Map())]
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
+      const tally = [...(votes.get(gatewayId) || new Map())].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+      );
       parliament = tally[0]?.[0] || null;
       // A row to create, or an empty parlimen to fill. A non-empty one is
       // never changed: other nodes already belong to it.
@@ -233,7 +270,12 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
   for (const node of heard) {
     const nodeId = norm(node.node_id);
     const gatewayId = node.gateway_id ? String(node.gateway_id).trim() : null;
-    const base = { node_id: nodeId, gateway_id: gatewayId, parliament: node.parliament || null, last_heard_at: node.received_at || null };
+    const base = {
+      node_id: nodeId,
+      gateway_id: gatewayId,
+      parliament: node.parliament || null,
+      last_heard_at: node.received_at || null,
+    };
 
     if (node.device_id) {
       // Not a SELMOS node at all (natively commissioned, keyed by eui64): none
@@ -242,7 +284,8 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
       if (!isOwned(nodeId)) {
         // A row the script wrote for a node the list never named: hand it over
         // as it stands. Anything under another gateway is someone else's.
-        if (gatewayId && node.device_gateway_id === gatewayId) claim.push({ ...base, device_id: node.device_id });
+        if (gatewayId && node.device_gateway_id === gatewayId)
+          claim.push({ ...base, device_id: node.device_id });
         else skip.push({ ...base, reason: 'device_of_other_gateway' });
         continue;
       }
@@ -251,7 +294,7 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
         parliamentOf(gatewayId);
         const keep = node.device_parlimen
           ? null
-          : (node.parliament || String(gateways.get(node.device_gateway_id) || '').trim() || null);
+          : node.parliament || String(gateways.get(node.device_gateway_id) || '').trim() || null;
         move.push({
           ...base,
           device_id: node.device_id,
@@ -262,16 +305,31 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
       continue;
     }
 
-    if (!gatewayId) { skip.push({ ...base, reason: 'no_gateway' }); continue; }
+    if (!gatewayId) {
+      skip.push({ ...base, reason: 'no_gateway' });
+      continue;
+    }
     const lat = finiteOrNull(node.lat);
     const lon = finiteOrNull(node.lon);
-    if (!node.in_selmos || lat === null || lon === null) { skip.push({ ...base, reason: 'no_position' }); continue; }
+    if (!node.in_selmos || lat === null || lon === null) {
+      skip.push({ ...base, reason: 'no_position' });
+      continue;
+    }
     const lanternId = usableLanternId(node.selmos_lantern_id, nodeId);
-    if (norm(lanternId) !== nodeId) { skip.push({ ...base, lantern_id: lanternId, reason: 'lantern_id_differs' }); continue; }
-    if (taken.has(norm(lanternId))) { skip.push({ ...base, lantern_id: lanternId, reason: 'lantern_id_taken' }); continue; }
+    if (norm(lanternId) !== nodeId) {
+      skip.push({ ...base, lantern_id: lanternId, reason: 'lantern_id_differs' });
+      continue;
+    }
+    if (taken.has(norm(lanternId))) {
+      skip.push({ ...base, lantern_id: lanternId, reason: 'lantern_id_taken' });
+      continue;
+    }
     // Called for every node, so a new gateway is registered whoever it serves.
     const gatewayParliament = parliamentOf(gatewayId);
-    if (!node.parliament && !gatewayParliament) { skip.push({ ...base, reason: 'no_parliament' }); continue; }
+    if (!node.parliament && !gatewayParliament) {
+      skip.push({ ...base, reason: 'no_parliament' });
+      continue;
+    }
     taken.add(norm(lanternId));
     adopt.push({
       ...base,
@@ -286,14 +344,18 @@ export function planCanonicalAdoption({ heard = [], gateways = new Map(), takenL
 
   // Only the gateways something will be filed under.
   const used = new Set([...adopt, ...move].map((entry) => entry.gateway_id));
-  const gatewaysToWrite = [...newGateways].filter(([gatewayId]) => used.has(gatewayId))
+  const gatewaysToWrite = [...newGateways]
+    .filter(([gatewayId]) => used.has(gatewayId))
     .map(([gatewayId, value]) => ({ gateway_id: gatewayId, ...value }));
   return { adopt, move, claim, skip, gateways: gatewaysToWrite };
 }
 
 async function ensureGatewayRow({ gateway_id: gatewayId, parliament, exists }) {
   if (exists) {
-    await Otbr.update({ parlimen: parliament }, { where: { otbr_id: gatewayId, [Op.or]: [{ parlimen: null }, { parlimen: '' }] } });
+    await Otbr.update(
+      { parlimen: parliament },
+      { where: { otbr_id: gatewayId, [Op.or]: [{ parlimen: null }, { parlimen: '' }] } },
+    );
     return;
   }
   await Otbr.findOrCreate({
@@ -318,22 +380,32 @@ async function recordOutcome(recorded, entry, status, now) {
     node_id: entry.node_id,
     gateway_id: entry.gateway_id,
     status,
-    reason: status === 'adopted' ? null : (entry.reason || null),
+    reason: status === 'adopted' ? null : entry.reason || null,
     lantern_id: entry.lantern_id || previous?.lantern_id || null,
     parliament: entry.parliament || previous?.parliament || null,
     last_heard_at: entry.last_heard_at || previous?.last_heard_at || null,
-    adopted_at: status === 'adopted' ? (previous?.status === 'adopted' ? previous.adopted_at : now) : null,
+    adopted_at:
+      status === 'adopted' ? (previous?.status === 'adopted' ? previous.adopted_at : now) : null,
   };
   // A skipped node is looked at every run; write only when its answer changed.
-  if (previous && previous.status === values.status && previous.reason === values.reason
-    && previous.gateway_id === values.gateway_id) return false;
+  if (
+    previous &&
+    previous.status === values.status &&
+    previous.reason === values.reason &&
+    previous.gateway_id === values.gateway_id
+  )
+    return false;
   await CanonicalNodeAdoption.upsert(values);
   recorded.set(entry.node_id, values);
   return true;
 }
 
 export async function loadAdoptedCanonicalNodes() {
-  const rows = await CanonicalNodeAdoption.findAll({ where: { status: 'adopted' }, attributes: ['node_id'], raw: true });
+  const rows = await CanonicalNodeAdoption.findAll({
+    where: { status: 'adopted' },
+    attributes: ['node_id'],
+    raw: true,
+  });
   setAdoptedCanonicalNodes(rows.map((row) => row.node_id));
   return rows.length;
 }
@@ -348,7 +420,11 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
     const [heard, gatewayRows, lanternRows] = await Promise.all([
       loadHeardNodes(),
       Otbr.findAll({ attributes: ['otbr_id', 'parlimen'], raw: true }),
-      Device.findAll({ attributes: ['lantern_id'], where: { lantern_id: { [Op.ne]: null } }, raw: true }),
+      Device.findAll({
+        attributes: ['lantern_id'],
+        where: { lantern_id: { [Op.ne]: null } },
+        raw: true,
+      }),
     ]);
     const plan = planCanonicalAdoption({
       heard,
@@ -361,7 +437,14 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
     const recordedRows = await CanonicalNodeAdoption.findAll({ raw: true });
     const recorded = new Map(recordedRows.map((row) => [row.node_id, row]));
     const now = new Date();
-    const result = { heard: heard.length, adopted: 0, moved: 0, claimed: 0, skipped: 0, newGateways: [] };
+    const result = {
+      heard: heard.length,
+      adopted: 0,
+      moved: 0,
+      claimed: 0,
+      skipped: 0,
+      newGateways: [],
+    };
 
     for (const gateway of plan.gateways) {
       await ensureGatewayRow(gateway);
@@ -385,12 +468,19 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
           status: 'commissioned',
           registered_at: now,
         });
-        await seedLatestHeartbeat(entry.node_id, canonicalByNode.get(entry.node_id), entry.lat, entry.lon);
+        await seedLatestHeartbeat(
+          entry.node_id,
+          canonicalByNode.get(entry.node_id),
+          entry.lat,
+          entry.lon,
+        );
         await recordOutcome(recorded, entry, 'adopted', now);
         result.adopted += 1;
       } catch (error) {
         console.warn(`[canonical-adopt] ${entry.node_id} (${entry.gateway_id}): ${error.message}`);
-        await recordOutcome(recorded, { ...entry, reason: 'write_failed' }, 'skipped', now).catch(() => {});
+        await recordOutcome(recorded, { ...entry, reason: 'write_failed' }, 'skipped', now).catch(
+          () => {},
+        );
         result.skipped += 1;
       }
     }
@@ -401,7 +491,9 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
         { where: { id: entry.device_id } },
       );
       await recordOutcome(recorded, entry, 'adopted', now);
-      console.log(`[canonical-adopt] ${entry.node_id} moved ${entry.from_gateway_id || '(none)'} -> ${entry.gateway_id}`);
+      console.log(
+        `[canonical-adopt] ${entry.node_id} moved ${entry.from_gateway_id || '(none)'} -> ${entry.gateway_id}`,
+      );
       result.moved += 1;
     }
 
@@ -412,7 +504,9 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
 
     for (const entry of plan.skip) {
       if (await recordOutcome(recorded, entry, 'skipped', now)) {
-        console.log(`[canonical-adopt] ${entry.node_id} (${entry.gateway_id || 'no gateway'}) stays on SELMOS: ${entry.reason}`);
+        console.log(
+          `[canonical-adopt] ${entry.node_id} (${entry.gateway_id || 'no gateway'}) stays on SELMOS: ${entry.reason}`,
+        );
       }
       result.skipped += 1;
     }
@@ -424,10 +518,10 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
       expireOverviewSnapshotsForFleetChange();
       invalidateLanternOverviewSnapshots();
       console.log(
-        `[canonical-adopt] adopted=${result.adopted} moved=${result.moved} claimed=${result.claimed} `
-        + `skipped=${result.skipped} of ${result.heard} heard`
-        + `${result.newGateways.length ? `; new gateways: ${result.newGateways.join(', ')}` : ''}`
-        + ` (${Date.now() - startedAt} ms)`
+        `[canonical-adopt] adopted=${result.adopted} moved=${result.moved} claimed=${result.claimed} ` +
+          `skipped=${result.skipped} of ${result.heard} heard` +
+          `${result.newGateways.length ? `; new gateways: ${result.newGateways.join(', ')}` : ''}` +
+          ` (${Date.now() - startedAt} ms)`,
       );
     }
     return result;
@@ -438,15 +532,23 @@ export async function runCanonicalNodeAdoption({ dryRun = false } = {}) {
 
 export function startCanonicalNodeAdoptionCron() {
   if (!AUTO_ADOPT_ENABLED || !isCanonicalOwnershipEnabled()) {
-    console.log('[canonical-adopt] disabled'
-      + `${AUTO_ADOPT_ENABLED ? ' by CANONICAL_OWNED_NODES_ENABLED' : ' by CANONICAL_NODE_AUTO_ADOPT'}`);
+    console.log(
+      '[canonical-adopt] disabled' +
+        `${AUTO_ADOPT_ENABLED ? ' by CANONICAL_OWNED_NODES_ENABLED' : ' by CANONICAL_NODE_AUTO_ADOPT'}`,
+    );
     return;
   }
-  const run = () => runCanonicalNodeAdoption()
-    .catch((error) => console.warn('[canonical-adopt] run failed:', error.message));
+  const run = () =>
+    runCanonicalNodeAdoption().catch((error) =>
+      console.warn('[canonical-adopt] run failed:', error.message),
+    );
   setTimeout(() => {
     void run();
-    setInterval(() => { void run(); }, RUN_INTERVAL_MS).unref?.();
+    setInterval(() => {
+      void run();
+    }, RUN_INTERVAL_MS).unref?.();
   }, FIRST_RUN_DELAY_MS).unref?.();
-  console.log(`[canonical-adopt] every ${Math.round(RUN_INTERVAL_MS / 60_000)} min, first run in ${FIRST_RUN_DELAY_MS / 1000} s`);
+  console.log(
+    `[canonical-adopt] every ${Math.round(RUN_INTERVAL_MS / 60_000)} min, first run in ${FIRST_RUN_DELAY_MS / 1000} s`,
+  );
 }

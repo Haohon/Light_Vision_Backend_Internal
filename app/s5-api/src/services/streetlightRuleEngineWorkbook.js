@@ -52,8 +52,8 @@ export const WORKBOOK_CONFIG = Object.freeze({
   vLowClear: 211, // V_LOW_CLEAR
   vHighClear: 255, // V_HIGH_CLEAR
   pOffMax: 10, // P_OFF_MAX
-  iOffMax: 0.010, // I_OFF_MAX
-  iOnMin: 0.100, // I_ON_MIN
+  iOffMax: 0.01, // I_OFF_MAX
+  iOnMin: 0.1, // I_ON_MIN
   dc5vMin: 4.5, // DC5V_VALID_MIN
   dc5vMax: 5.5, // DC5V_VALID_MAX
   // DAY_BURNER_CANDIDATE 08:00-08:59, DAY_BURNER_WINDOW 09:00-17:59 MYT.
@@ -162,31 +162,214 @@ export const WORKBOOK_EXACT_CONFIG = Object.freeze({
  * tokens. R10 stays a site-issue warning on the map (`isWarning`) while its
  * severity is the workbook's Major.
  */
-const entry = (label, name, severity, priority, deviceHealth, health, category, domain, operating = null, extra = {}) => ({
-  label, name, severity, priority, device_health: deviceHealth, health, category, domain, operating_state: operating, ...extra,
+const entry = (
+  label,
+  name,
+  severity,
+  priority,
+  deviceHealth,
+  health,
+  category,
+  domain,
+  operating = null,
+  extra = {},
+) => ({
+  label,
+  name,
+  severity,
+  priority,
+  device_health: deviceHealth,
+  health,
+  category,
+  domain,
+  operating_state: operating,
+  ...extra,
 });
 export const WORKBOOK_RULE_CATALOG = Object.freeze({
   R01: entry('NORMAL_OFF', 'Lamp OFF', 'normal', 100, 'Normal', 'NORMAL', 'NORMAL', null),
   R02: entry('NORMAL_ON', 'Lamp ON', 'normal', 100, 'Normal', 'NORMAL', 'NORMAL', null),
   R03: entry('NORMAL_DIM', 'Lamp DIM', 'normal', 100, 'Normal', 'NORMAL', 'NORMAL', null),
-  R04: entry('DAY_BURNER', 'Day Burner', 'warning', 30, 'Node Degraded', 'NODE_FAULT', 'NODE_FAULT', 'node_controller', 'ON'),
-  R05: entry('AC_VOLTAGE_SENSOR_FAULT', 'AC Voltage Sensor Fault', 'warning', 19, 'Node Degraded', 'SENSOR_FAULT', 'NODE_FAULT', 'sensor'),
-  R06: entry('GPS_TIME_FAILED', 'GPS Time Failed', 'warning', 40, 'Node Fault (time)', 'NODE_FAULT', 'NODE_FAULT', 'timing'),
-  R07: entry('ZCD_SENSOR_FAULT', 'ZCD Sensor Fault', 'warning', 21, 'Node Degraded', 'SENSOR_FAULT', 'NODE_FAULT', 'sensor'),
-  R08: entry('LANTERN_FAULT_ON', 'Lantern Fault - ON', 'major', 20, 'Lantern Fault', 'FAULTY', 'LANTERN_FAULT', 'lantern_or_driver', 'OFF'),
-  R09: entry('LANTERN_FAULT_DIM', 'Lantern Fault - DIM', 'major', 20, 'Lantern Fault', 'FAULTY', 'LANTERN_FAULT', 'lantern_or_driver'),
-  R10: entry('LOW_VOLTAGE', 'Low Voltage', 'major', 20, 'Power Fault', 'UNDER_VOLTAGE', 'POWER_WARNING', 'supply', null, { isWarning: true }),
-  R11: entry('HIGH_VOLTAGE', 'High Voltage', 'critical', 10, 'Power Fault', 'SUPPLY_FAULT', 'POWER_FAULT', 'supply'),
-  R12: entry('POWER_LOSS', 'Power Loss', 'critical', 5, 'Power Fault', 'SUPPLY_FAULT', 'POWER_FAULT', 'supply', 'UNKNOWN'),
-  R13: entry('BLACKOUT', 'Area / Feeder Blackout', 'critical', 1, 'Site Fault', 'CRITICAL', 'AREA_FAULT', 'supply', 'UNKNOWN'),
-  R14: entry('POLE_LEANING_IMPACT', 'Pole / Tilt Asset Event', 'major', 20, 'Asset Fault', 'ASSET_FAULT', 'ASSET_FAULT', 'asset'),
-  R15: entry('AC_UNSTABLE_FLICKER', 'Flickering / Neutral Problem', 'major', 20, 'Power Quality Fault', 'SUPPLY_FAULT', 'POWER_FAULT', 'power_quality'),
-  R16: entry('ISEN_SENSOR_FAULT', 'ISEN Sensor Fault', 'critical', 8, 'Node Fault', 'NODE_FAULT', 'NODE_FAULT', 'sensor', 'UNKNOWN'),
+  R04: entry(
+    'DAY_BURNER',
+    'Day Burner',
+    'warning',
+    30,
+    'Node Degraded',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+    'ON',
+  ),
+  R05: entry(
+    'AC_VOLTAGE_SENSOR_FAULT',
+    'AC Voltage Sensor Fault',
+    'warning',
+    19,
+    'Node Degraded',
+    'SENSOR_FAULT',
+    'NODE_FAULT',
+    'sensor',
+  ),
+  R06: entry(
+    'GPS_TIME_FAILED',
+    'GPS Time Failed',
+    'warning',
+    40,
+    'Node Fault (time)',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'timing',
+  ),
+  R07: entry(
+    'ZCD_SENSOR_FAULT',
+    'ZCD Sensor Fault',
+    'warning',
+    21,
+    'Node Degraded',
+    'SENSOR_FAULT',
+    'NODE_FAULT',
+    'sensor',
+  ),
+  R08: entry(
+    'LANTERN_FAULT_ON',
+    'Lantern Fault - ON',
+    'major',
+    20,
+    'Lantern Fault',
+    'FAULTY',
+    'LANTERN_FAULT',
+    'lantern_or_driver',
+    'OFF',
+  ),
+  R09: entry(
+    'LANTERN_FAULT_DIM',
+    'Lantern Fault - DIM',
+    'major',
+    20,
+    'Lantern Fault',
+    'FAULTY',
+    'LANTERN_FAULT',
+    'lantern_or_driver',
+  ),
+  R10: entry(
+    'LOW_VOLTAGE',
+    'Low Voltage',
+    'major',
+    20,
+    'Power Fault',
+    'UNDER_VOLTAGE',
+    'POWER_WARNING',
+    'supply',
+    null,
+    { isWarning: true },
+  ),
+  R11: entry(
+    'HIGH_VOLTAGE',
+    'High Voltage',
+    'critical',
+    10,
+    'Power Fault',
+    'SUPPLY_FAULT',
+    'POWER_FAULT',
+    'supply',
+  ),
+  R12: entry(
+    'POWER_LOSS',
+    'Power Loss',
+    'critical',
+    5,
+    'Power Fault',
+    'SUPPLY_FAULT',
+    'POWER_FAULT',
+    'supply',
+    'UNKNOWN',
+  ),
+  R13: entry(
+    'BLACKOUT',
+    'Area / Feeder Blackout',
+    'critical',
+    1,
+    'Site Fault',
+    'CRITICAL',
+    'AREA_FAULT',
+    'supply',
+    'UNKNOWN',
+  ),
+  R14: entry(
+    'POLE_LEANING_IMPACT',
+    'Pole / Tilt Asset Event',
+    'major',
+    20,
+    'Asset Fault',
+    'ASSET_FAULT',
+    'ASSET_FAULT',
+    'asset',
+  ),
+  R15: entry(
+    'AC_UNSTABLE_FLICKER',
+    'Flickering / Neutral Problem',
+    'major',
+    20,
+    'Power Quality Fault',
+    'SUPPLY_FAULT',
+    'POWER_FAULT',
+    'power_quality',
+  ),
+  R16: entry(
+    'ISEN_SENSOR_FAULT',
+    'ISEN Sensor Fault',
+    'critical',
+    8,
+    'Node Fault',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'sensor',
+    'UNKNOWN',
+  ),
   // A warning since 29 Oct (user: the node fault "shows warning state").
-  R17: entry('CONTROL_STUCK_OFF', 'Node Fault - lamp failed to turn on', 'warning', 7, 'Node Fault', 'NODE_FAULT', 'NODE_FAULT', 'node_controller', 'OFF'),
-  R18: entry('CONTROL_STUCK_ON', 'Control Stuck ON (OFF failed)', 'warning', 16, 'Node Degraded', 'NODE_FAULT', 'NODE_FAULT', 'node_controller', 'ON'),
-  R19: entry('VSEN_ZCD_DEGRADED', 'VSEN and ZCD Degraded', 'warning', 18, 'Node Degraded', 'SENSOR_FAULT', 'NODE_FAULT', 'sensor'),
-  R20: entry('CONTROL_AND_ISEN_UNVERIFIABLE', 'Control Path + ISEN Fault', 'critical', 6, 'Node Fault', 'NODE_FAULT', 'NODE_FAULT', 'node_controller', 'UNKNOWN'),
+  R17: entry(
+    'CONTROL_STUCK_OFF',
+    'Node Fault - lamp failed to turn on',
+    'warning',
+    7,
+    'Node Fault',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+    'OFF',
+  ),
+  R18: entry(
+    'CONTROL_STUCK_ON',
+    'Control Stuck ON (OFF failed)',
+    'warning',
+    16,
+    'Node Degraded',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+    'ON',
+  ),
+  R19: entry(
+    'VSEN_ZCD_DEGRADED',
+    'VSEN and ZCD Degraded',
+    'warning',
+    18,
+    'Node Degraded',
+    'SENSOR_FAULT',
+    'NODE_FAULT',
+    'sensor',
+  ),
+  R20: entry(
+    'CONTROL_AND_ISEN_UNVERIFIABLE',
+    'Control Path + ISEN Fault',
+    'critical',
+    6,
+    'Node Fault',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+    'UNKNOWN',
+  ),
   /*
    * Node Degraded (user, 27 Oct): the node's own result bit reports the
    * command failed, but the lamp did what it was told -- told ON and lit
@@ -195,8 +378,26 @@ export const WORKBOOK_RULE_CATALOG = Object.freeze({
    * 100-200 W). A warning: no ticket, a "Node degraded" row of its own; the
    * health stays NODE_FAULT so the map draws it as the node problem it is.
    */
-  R21: entry('CONTROL_BIT_ON_FAILED', 'Node Degraded - ON reported failed, lamp lit', 'warning', 15, 'Node Degraded', 'NODE_FAULT', 'NODE_FAULT', 'node_controller'),
-  R22: entry('CONTROL_BIT_OFF_FAILED', 'Node Degraded - OFF reported failed, lamp off', 'warning', 17, 'Node Degraded', 'NODE_FAULT', 'NODE_FAULT', 'node_controller'),
+  R21: entry(
+    'CONTROL_BIT_ON_FAILED',
+    'Node Degraded - ON reported failed, lamp lit',
+    'warning',
+    15,
+    'Node Degraded',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+  ),
+  R22: entry(
+    'CONTROL_BIT_OFF_FAILED',
+    'Node Degraded - OFF reported failed, lamp off',
+    'warning',
+    17,
+    'Node Degraded',
+    'NODE_FAULT',
+    'NODE_FAULT',
+    'node_controller',
+  ),
 });
 
 /*
@@ -247,7 +448,9 @@ const HEALTH_STATES = new Set(['OK', 'FAIL', 'UNKNOWN']);
 function firmwareFlag(value) {
   if (value === true) return 'OK';
   if (value === false) return 'FAIL';
-  const token = String(value ?? '').trim().toUpperCase();
+  const token = String(value ?? '')
+    .trim()
+    .toUpperCase();
   return HEALTH_STATES.has(token) ? token : null;
 }
 const signal = (state, source, inferred) => ({ state, source, inferred });
@@ -273,8 +476,10 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
   // FAIL: zero current alone is not proof (NM17, NM25), so R16 and R20 wait
   // for the firmware's flag.
   const isenFlag = firmwareFlag(observation.isen_health);
-  const isen = isenFlag ? fromFirmware(isenFlag)
-    : irms === null ? signal('UNKNOWN', 'not_reported', true)
+  const isen = isenFlag
+    ? fromFirmware(isenFlag)
+    : irms === null
+      ? signal('UNKNOWN', 'not_reported', true)
       : currentSensorVerdict(context.current_sensor, asOfMs, config) === 'ALIVE'
         ? signal('OK', 'lit_load_seen_within_7_days', true)
         : signal('UNKNOWN', 'no_lit_load_for_7_days', true);
@@ -293,16 +498,29 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
   // still sees mains is the voltage sensor's fault -- unless the node's own
   // vsensor bit reads 1 (OK): "the voltage sensor says ok, so no way u put it
   // failed". The zero-cross reads 1 for a few seconds into a power cut.
-  else if (config.deviceFaultLayers && vrms === 0 && power === 0 && zcd !== null && zcd !== 0
-    && bit(observation.vsensor) !== 1) {
+  else if (
+    config.deviceFaultLayers &&
+    vrms === 0 &&
+    power === 0 &&
+    zcd !== null &&
+    zcd !== 0 &&
+    bit(observation.vsensor) !== 1
+  ) {
     vsen = signal('FAIL', 'zero_volts_with_zero_cross', true);
   } else {
     const mainsSeen = zcd === 1 || finite(observation.ac_status) === 1 || loadProvesMains;
     // P <= V x I for any load, so P / I is a floor under the true voltage.
-    const voltageFloor = power !== null && power > 5 && irms !== null && irms >= config.iOnMin ? power / irms : null;
-    if (bit(observation.vsensor) === 0 && mainsSeen) vsen = signal('FAIL', 'node_vsensor_flag', true);
+    const voltageFloor =
+      power !== null && power > 5 && irms !== null && irms >= config.iOnMin ? power / irms : null;
+    if (bit(observation.vsensor) === 0 && mainsSeen)
+      vsen = signal('FAIL', 'node_vsensor_flag', true);
     else if (loadProvesMains && vrms < 10) vsen = signal('FAIL', 'load_at_near_zero_volts', true);
-    else if (vrms < config.vPowerLossMax && voltageFloor !== null && voltageFloor >= config.vPowerLossMax && vrms < voltageFloor / 2) {
+    else if (
+      vrms < config.vPowerLossMax &&
+      voltageFloor !== null &&
+      voltageFloor >= config.vPowerLossMax &&
+      vrms < voltageFloor / 2
+    ) {
       vsen = signal('FAIL', 'power_and_current_prove_mains', true);
     } else if (vrms < config.vPowerLossMax && zcd === 1 && !loadProvesMains) {
       vsen = signal('UNKNOWN', 'suspect_vrms_zcd_contradiction', true);
@@ -318,7 +536,12 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
   if (zcdFlag) zcdHealth = fromFirmware(zcdFlag);
   else if (zcd === null) zcdHealth = signal('UNKNOWN', 'not_reported', true);
   else if (transient) zcdHealth = signal('UNKNOWN', 'supply_transient', true);
-  else if (zcd === 0 && vsen.state === 'OK' && vrms >= config.vNormalMin && vrms <= config.vNormalMax) {
+  else if (
+    zcd === 0 &&
+    vsen.state === 'OK' &&
+    vrms >= config.vNormalMin &&
+    vrms <= config.vNormalMax
+  ) {
     zcdHealth = signal('FAIL', 'mains_measured_no_crossing', true);
   } else if (zcd === 0 && loadProvesMains) zcdHealth = signal('FAIL', 'load_proves_mains', true);
   else zcdHealth = signal('OK', 'consistent', true);
@@ -326,15 +549,29 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
   // v5dc_health: the measured rail against DC5V_VALID_MIN/MAX.
   const v5Flag = firmwareFlag(observation.v5dc_health);
   const dc = quality.dc_voltage_valid === false ? null : finite(observation.dc_v);
-  const v5dc = v5Flag ? fromFirmware(v5Flag)
-    : dc === null ? signal('UNKNOWN', 'not_reported', true)
-      : transient && config.v5dcGateSkipsSupplyTransients ? signal('UNKNOWN', 'supply_transient', true)
+  const v5dc = v5Flag
+    ? fromFirmware(v5Flag)
+    : dc === null
+      ? signal('UNKNOWN', 'not_reported', true)
+      : transient && config.v5dcGateSkipsSupplyTransients
+        ? signal('UNKNOWN', 'supply_transient', true)
         : signal(dc >= config.dc5vMin && dc <= config.dc5vMax ? 'OK' : 'FAIL', 'measured', false);
 
   // Measured active W is valid only with both sensors and a zero-cross the
   // metering may lean on (PWR_ON_ZCD_FAULT: method unverified).
-  const powerValid = power !== null && vsen.state === 'OK' && isen.state === 'OK' && zcdHealth.state === 'OK';
-  return { vsen, isen, zcd: zcdHealth, v5dc, power_valid: powerValid, vrms, irms, power, zcd_signal: zcd };
+  const powerValid =
+    power !== null && vsen.state === 'OK' && isen.state === 'OK' && zcdHealth.state === 'OK';
+  return {
+    vsen,
+    isen,
+    zcd: zcdHealth,
+    v5dc,
+    power_valid: powerValid,
+    vrms,
+    irms,
+    power,
+    zcd_signal: zcd,
+  };
 }
 
 /*
@@ -366,7 +603,9 @@ export function relayHealthFor(observation = {}, command) {
     return signal('OK', 'control_bits', true);
   }
   if (command === 'OFF') {
-    return off === 0 ? signal('FAIL', 'control_bits_off_failed', true) : signal('OK', 'control_bits', true);
+    return off === 0
+      ? signal('FAIL', 'control_bits_off_failed', true)
+      : signal('OK', 'control_bits', true);
   }
   return signal('UNKNOWN', 'no_applied_command', true);
 }
@@ -382,14 +621,17 @@ export function relayHealthFor(observation = {}, command) {
 export function observedLampState(signals, suppliedConfig = {}) {
   const config = { ...WORKBOOK_CONFIG, ...suppliedConfig };
   if (signals.power_valid) {
-    const dark = config.fieldThresholds ? signals.power < config.lampDarkMaxExclusive : signals.power <= config.pOffMax;
+    const dark = config.fieldThresholds
+      ? signals.power < config.lampDarkMaxExclusive
+      : signals.power <= config.pOffMax;
     return { state: dark ? 'OFF' : 'ON', source: 'power' };
   }
   if (signals.isen.state === 'OK' && signals.irms !== null) {
     // Field: the current band (a dark lamp's driver draws up to ~0.22 A).
     const offMax = config.fieldThresholds ? config.currentDarkMaxExclusive : config.iOffMax;
     const onMin = config.fieldThresholds ? config.currentLitMinExclusive : config.iOnMin;
-    if (config.fieldThresholds ? signals.irms < offMax : signals.irms <= offMax) return { state: 'OFF', source: 'current' };
+    if (config.fieldThresholds ? signals.irms < offMax : signals.irms <= offMax)
+      return { state: 'OFF', source: 'current' };
     if (signals.irms > onMin) return { state: 'ON', source: 'current' };
     return { state: 'INDETERMINATE', source: 'current_deadband' };
   }
@@ -407,15 +649,29 @@ export function deviceFaultLayerOf(signals = {}, command = null, suppliedConfig 
   const v = signals.vrms ?? null;
   const i = signals.irms ?? null;
   const p = signals.power ?? null;
-  const zeroCross = signals.zcd_signal !== null && signals.zcd_signal !== undefined && signals.zcd_signal !== 0;
+  const zeroCross =
+    signals.zcd_signal !== null && signals.zcd_signal !== undefined && signals.zcd_signal !== 0;
   if (!zeroCross || v === null || i === null || p === null) return null;
   const toldOn = command === 'ON' || command === 'DIM';
   const voltageNormal = v >= config.vNormalMin && v <= config.vNormalMax;
-  if (toldOn && voltageNormal
-    && i >= config.lanternFaultIrmsMin && i <= config.lanternFaultIrmsMax
-    && p >= config.lanternFaultPowerMin && p <= config.lanternFaultPowerMax) return 'LANTERN';
-  if (toldOn && voltageNormal && i >= 0 && i < config.lanternFaultIrmsMin
-    && p >= 0 && p < config.lanternFaultPowerMin) return 'NODE';
+  if (
+    toldOn &&
+    voltageNormal &&
+    i >= config.lanternFaultIrmsMin &&
+    i <= config.lanternFaultIrmsMax &&
+    p >= config.lanternFaultPowerMin &&
+    p <= config.lanternFaultPowerMax
+  )
+    return 'LANTERN';
+  if (
+    toldOn &&
+    voltageNormal &&
+    i >= 0 &&
+    i < config.lanternFaultIrmsMin &&
+    p >= 0 &&
+    p < config.lanternFaultPowerMin
+  )
+    return 'NODE';
   if (v === 0 && i >= 0 && p === 0) return 'VSEN';
   return null;
 }
@@ -429,8 +685,10 @@ function localHour(value, config) {
 
 function qualityFor(observation, config, now) {
   const errors = Array.isArray(observation?.parse_errors) ? observation.parse_errors : [];
-  const missingZcdOnly = errors.length > 0 && errors.every((error) => error === 'missing_or_invalid:zcd');
-  if (!observation?.parse_ok && !missingZcdOnly) return { status: 'INVALID', reason: 'parse_error', classifiable: false };
+  const missingZcdOnly =
+    errors.length > 0 && errors.every((error) => error === 'missing_or_invalid:zcd');
+  if (!observation?.parse_ok && !missingZcdOnly)
+    return { status: 'INVALID', reason: 'parse_error', classifiable: false };
   // A failed voltage sensor leaves Vrms and W blank (NM06-NM08): only a
   // reading with no measurement at all is incomplete.
   if (['vrms', 'irms', 'power_w'].every((key) => finite(observation[key]) === null)) {
@@ -440,23 +698,36 @@ function qualityFor(observation, config, now) {
   const nowMs = new Date(now).getTime();
   const deliveredMs = evaluationClock(observation, now).getTime();
   const aheadMs = config.clockAheadToleranceSeconds * 1000;
-  if (!Number.isFinite(observedMs) || observedMs > nowMs + aheadMs || deliveredMs - observedMs > config.staleSeconds * 1000) {
+  if (
+    !Number.isFinite(observedMs) ||
+    observedMs > nowMs + aheadMs ||
+    deliveredMs - observedMs > config.staleSeconds * 1000
+  ) {
     return { status: 'STALE', reason: 'heartbeat_stale', classifiable: false };
   }
   return { status: 'VALID', reason: 'valid', classifiable: true };
 }
 
 function insideEnvelope(signals, envelope) {
-  if (!envelope || envelope.approved !== true || signals.power === null || signals.irms === null) return null;
-  const powerOk = (envelope.power_min_w == null || signals.power >= envelope.power_min_w)
-    && (envelope.power_max_w == null || signals.power <= envelope.power_max_w);
-  const currentOk = (envelope.current_min_a == null || signals.irms >= envelope.current_min_a)
-    && (envelope.current_max_a == null || signals.irms <= envelope.current_max_a);
+  if (!envelope || envelope.approved !== true || signals.power === null || signals.irms === null)
+    return null;
+  const powerOk =
+    (envelope.power_min_w == null || signals.power >= envelope.power_min_w) &&
+    (envelope.power_max_w == null || signals.power <= envelope.power_max_w);
+  const currentOk =
+    (envelope.current_min_a == null || signals.irms >= envelope.current_min_a) &&
+    (envelope.current_max_a == null || signals.irms <= envelope.current_max_a);
   return powerOk && currentOk;
 }
 
-const isTrue = (value) => value === true || value === 1
-  || ['true', '1', 'yes', 'active', 'detected'].includes(String(value ?? '').trim().toLowerCase());
+const isTrue = (value) =>
+  value === true ||
+  value === 1 ||
+  ['true', '1', 'yes', 'active', 'detected'].includes(
+    String(value ?? '')
+      .trim()
+      .toLowerCase(),
+  );
 
 /*
  * One reading through the Decision Flow. Returns V2's decision shape --
@@ -474,12 +745,14 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // applied" is the node's own lamp_ctrl register, whatever the caller
   // expected; a timetable expectation alone is not an applied command.
   const reported = lampCtrlState(observation.lamp_ctrl);
-  const command = reported !== null
-    ? ['OFF', 'ON', 'DIM'][reported]
-    : String(commandResult.effective_command || 'UNKNOWN').toUpperCase();
-  const commandApplied = reported !== null
-    || ['raw_lamp_ctrl', 'compact_lamp_ctrl'].includes(commandResult.source)
-    || context.command_applied === true;
+  const command =
+    reported !== null
+      ? ['OFF', 'ON', 'DIM'][reported]
+      : String(commandResult.effective_command || 'UNKNOWN').toUpperCase();
+  const commandApplied =
+    reported !== null ||
+    ['raw_lamp_ctrl', 'compact_lamp_ctrl'].includes(commandResult.source) ||
+    context.command_applied === true;
   const base = {
     engine_version: WORKBOOK_ENGINE_VERSION,
     config_version: config.version,
@@ -492,9 +765,15 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     quality,
     effective_command: command,
     command_applied: commandApplied,
-    command_evidence: reported !== null
-      ? { effective_command: command, source: 'raw_lamp_ctrl', deterministic: true, evidence: { lamp_ctrl: reported } }
-      : commandResult,
+    command_evidence:
+      reported !== null
+        ? {
+            effective_command: command,
+            source: 'raw_lamp_ctrl',
+            deterministic: true,
+            evidence: { lamp_ctrl: reported },
+          }
+        : commandResult,
     ack_code: observation.ack_code_label ?? null,
     gps_timefix: finite(observation.gps_timefix),
     // Carried for the rest of the system as V2 carried them, never read by a
@@ -518,9 +797,19 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     },
   };
   const held = (outcome, extra = {}) => ({
-    ...base, status: 'HELD', outcome, primary_rule_id: null, candidate_rule_id: null,
-    operating_state: 'UNKNOWN', device_health: null, severity: null, priority: null,
-    candidates: [], secondary_faults: [], inferred: false, ...extra,
+    ...base,
+    status: 'HELD',
+    outcome,
+    primary_rule_id: null,
+    candidate_rule_id: null,
+    operating_state: 'UNKNOWN',
+    device_health: null,
+    severity: null,
+    priority: null,
+    candidates: [],
+    secondary_faults: [],
+    inferred: false,
+    ...extra,
   });
 
   // Step 00: stale or unreadable -- a command ACK or a stale heartbeat is not
@@ -538,24 +827,37 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // Device fault layers (user, 29 Oct): "don't check for control path" -- the
   // result bits judge nothing, so R17 / R18 / R20 / R21 / R22 never rest on them.
   const layered = config.deviceFaultLayers === true;
-  let relay = layered ? signal('UNKNOWN', 'control_path_not_checked', true)
+  let relay = layered
+    ? signal('UNKNOWN', 'control_path_not_checked', true)
     : supplyTransient
       ? signal('UNKNOWN', 'supply_transient', true)
       : relayHealthFor(observation, commandApplied ? command : null);
   const observed = observedLampState(signals, config);
   const evidence = {
-    vrms: signals.vrms, irms: signals.irms, power_w: signals.power, zcd: signals.zcd_signal,
-    effective_command: command, observed_lamp_state: observed.state, observed_by: observed.source,
+    vrms: signals.vrms,
+    irms: signals.irms,
+    power_w: signals.power,
+    zcd: signals.zcd_signal,
+    effective_command: command,
+    observed_lamp_state: observed.state,
+    observed_by: observed.source,
   };
   const loadEvidence = (flags) => Object.assign(evidence, flags);
   const signalMap = {
-    vsen: signals.vsen, isen: signals.isen, zcd: signals.zcd, v5dc: signals.v5dc, relay,
+    vsen: signals.vsen,
+    isen: signals.isen,
+    zcd: signals.zcd,
+    v5dc: signals.v5dc,
+    relay,
     power_valid: signals.power_valid,
   };
 
   // Step 01: a 5 V rail outside its envelope is outside every matrix row.
   if (signals.v5dc.state === 'FAIL') {
-    return held('UNMAPPED_REVIEW', { signals: signalMap, evidence: { ...evidence, dc_v: finite(observation.dc_v) } });
+    return held('UNMAPPED_REVIEW', {
+      signals: signalMap,
+      evidence: { ...evidence, dc_v: finite(observation.dc_v) },
+    });
   }
 
   const candidates = [];
@@ -573,7 +875,13 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
       severity: rule.severity,
       priority: rule.priority,
       inferred,
-      evidence: { ...evidence, ...extra, signals_used: uses.map((name) => `${name}:${signalMap[name]?.state}:${signalMap[name]?.source}`) },
+      evidence: {
+        ...evidence,
+        ...extra,
+        signals_used: uses.map(
+          (name) => `${name}:${signalMap[name]?.state}:${signalMap[name]?.source}`,
+        ),
+      },
     });
   };
   const { vsen, isen, zcd } = signals;
@@ -599,25 +907,35 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   const currentLit = currentTrusted && signals.irms > config.currentLitMinExclusive;
   const currentDark = currentTrusted && signals.irms < config.currentDarkMaxExclusive;
   const loadOn = field
-    ? (signals.power_valid ? watts > config.lampClearMinExclusive : currentLit)
+    ? signals.power_valid
+      ? watts > config.lampClearMinExclusive
+      : currentLit
     : currentTrusted && signals.irms > config.iOnMin && powerOr((w) => w > config.pOffMax);
   // Dark while commanded OFF (R01, and what clears R04 / R18): the rows' 0.010 A,
   // or with field thresholds under 15 W.
   const loadOff = field
-    ? (signals.power_valid ? watts < config.lampDarkMaxExclusive : currentDark)
+    ? signals.power_valid
+      ? watts < config.lampDarkMaxExclusive
+      : currentDark
     : currentTrusted && signals.irms <= config.iOffMax && powerOr((w) => w <= config.pOffMax);
   // Dark while commanded ON: R08 (rows: under 0.100 A and 10 W) and R17
   // (rows: the R01 bounds); field: under 15 W, by the current when power is
   // not valid.
   const darkField = signals.power_valid ? watts < config.lampDarkMaxExclusive : currentDark;
-  const loadLow = field ? darkField : currentTrusted && signals.irms < config.iOnMin && powerOr((w) => w < config.pOffMax);
+  const loadLow = field
+    ? darkField
+    : currentTrusted && signals.irms < config.iOnMin && powerOr((w) => w < config.pOffMax);
   const loadStuckOff = field ? darkField : loadOff;
   // Lit while commanded ON (R02): rows over 0.100 A and 10 W; field from 15 W.
   const loadLit = field
-    ? (signals.power_valid ? watts >= config.lampDarkMaxExclusive : currentTrusted && signals.irms >= config.currentDarkMaxExclusive)
+    ? signals.power_valid
+      ? watts >= config.lampDarkMaxExclusive
+      : currentTrusted && signals.irms >= config.currentDarkMaxExclusive
     : loadOn;
   // What clears a lamp or stuck-OFF fault: the R02 row, or above 20 W.
-  const litForRecovery = field ? signals.power_valid && watts > config.lampClearMinExclusive : loadOn;
+  const litForRecovery = field
+    ? signals.power_valid && watts > config.lampClearMinExclusive
+    : loadOn;
   loadEvidence({ load_on: loadOn, load_off: loadOff, lit_for_recovery: litForRecovery });
   // The device fault layers judge and clear on the reading's own numbers,
   // without the sensor-health gates above.
@@ -628,14 +946,21 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // voltage sensor faults outside lit hours from 21 to 29 Oct. The same test
   // as a scheduled supply off (step 03): the lantern's timetable says OFF.
   const vsensorBit = bit(observation.vsensor);
-  const layerFound = layered ? deviceFaultLayerOf(signals, commandApplied ? command : null, config) : null;
-  const faultLayer = layerFound === 'VSEN' && (vsensorBit === 1 || context.expected_on === false) ? null : layerFound;
+  const layerFound = layered
+    ? deviceFaultLayerOf(signals, commandApplied ? command : null, config)
+    : null;
+  const faultLayer =
+    layerFound === 'VSEN' && (vsensorBit === 1 || context.expected_on === false)
+      ? null
+      : layerFound;
   if (layered) {
     loadEvidence({
       device_fault_layer: faultLayer,
       vsensor: vsensorBit,
-      lamp_seen_lit: watts !== null ? watts > config.lampClearMinExclusive
-        : signals.irms !== null && signals.irms > config.currentLitMinExclusive,
+      lamp_seen_lit:
+        watts !== null
+          ? watts > config.lampClearMinExclusive
+          : signals.irms !== null && signals.irms > config.currentLitMinExclusive,
     });
   }
   // The control path is the first layer (user, 26 Oct, on the S-Protocol:
@@ -647,29 +972,50 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // lamp obeyed read as normal (7D68, 23 Oct, 193 W). The workbook as written
   // (its acceptance tests) still needs the lamp to confirm (NM24).
   const bitsFirst = field;
-  if (!bitsFirst && relay.state === 'FAIL' && relay.source === 'control_bits_on_failed' && loadLit) {
+  if (
+    !bitsFirst &&
+    relay.state === 'FAIL' &&
+    relay.source === 'control_bits_on_failed' &&
+    loadLit
+  ) {
     relay = signal('OK', 'load_confirms_switch_on', true);
     signalMap.relay = relay;
   }
-  if (!bitsFirst && relay.state === 'FAIL' && relay.source === 'control_bits_off_failed' && loadOff) {
+  if (
+    !bitsFirst &&
+    relay.state === 'FAIL' &&
+    relay.source === 'control_bits_off_failed' &&
+    loadOff
+  ) {
     relay = signal('OK', 'load_confirms_switch_off', true);
     signalMap.relay = relay;
   }
-  const healthyVoltage = vsen.state === 'OK' && vrms >= config.vNormalMin && vrms <= config.vNormalMax;
+  const healthyVoltage =
+    vsen.state === 'OK' && vrms >= config.vNormalMin && vrms <= config.vNormalMax;
   const hour = localHour(asOf, config);
 
   // Step 03: independently proven mains loss.
-  const measuredLoss = vsen.state === 'OK' && vrms !== null && vrms < config.vPowerLossMax
-    && zcd.state === 'OK' && signals.zcd_signal === 0;
-  const ackedLoss = config.powerCutAckIsMainsLoss && (
-    isExplicitPowerCutAck(observation.ack_code_label) || isExplicitPowerCutAck(observation.ack_code_raw));
+  const measuredLoss =
+    vsen.state === 'OK' &&
+    vrms !== null &&
+    vrms < config.vPowerLossMax &&
+    zcd.state === 'OK' &&
+    signals.zcd_signal === 0;
+  const ackedLoss =
+    config.powerCutAckIsMainsLoss &&
+    (isExplicitPowerCutAck(observation.ack_code_label) ||
+      isExplicitPowerCutAck(observation.ack_code_raw));
   let powerAbsent = false;
   if (measuredLoss || ackedLoss) {
     if (!config.scheduledSupplyOffIsPowerLoss && context.expected_on === false) {
       add('R01', { scheduled_supply_off: true }, ['vsen', 'zcd']);
     } else {
       powerAbsent = true;
-      add('R12', { by: measuredLoss ? 'measured' : 'node_power_cut_ack' }, measuredLoss ? ['vsen', 'zcd'] : []);
+      add(
+        'R12',
+        { by: measuredLoss ? 'measured' : 'node_power_cut_ack' },
+        measuredLoss ? ['vsen', 'zcd'] : [],
+      );
       if (!measuredLoss) candidates[candidates.length - 1].inferred = true;
     }
   }
@@ -686,13 +1032,19 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     // hold it back; a failed one is R20 above.
     // When the lamp did what it was told anyway, only the bit reports the
     // failure: Node Degraded (R21 / R22, user 27 Oct), not a fault.
-    if (commandApplied && relay.state === 'FAIL' && (bitsFirst ? isen.state !== 'FAIL' : isen.state === 'OK')) {
+    if (
+      commandApplied &&
+      relay.state === 'FAIL' &&
+      (bitsFirst ? isen.state !== 'FAIL' : isen.state === 'OK')
+    ) {
       if (command === 'ON') {
         if (bitsFirst && loadLit === true) add('R21', { lamp_lit: true }, ['relay', 'isen']);
-        else if (bitsFirst || loadStuckOff) add('R17', { lamp_lit: loadLit === true }, ['relay', 'isen']);
+        else if (bitsFirst || loadStuckOff)
+          add('R17', { lamp_lit: loadLit === true }, ['relay', 'isen']);
       }
       if (command === 'OFF') {
-        if (bitsFirst && loadOff === true && loadOn !== true) add('R22', { lamp_lit: false }, ['relay', 'isen']);
+        if (bitsFirst && loadOff === true && loadOn !== true)
+          add('R22', { lamp_lit: false }, ['relay', 'isen']);
         else if (bitsFirst || loadOn) add('R18', { lamp_lit: loadOn === true }, ['relay', 'isen']);
       }
     }
@@ -709,36 +1061,64 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
       // Device fault layers 1-3 (WORKBOOK_CONFIG.deviceFaultLayers). Not on a
       // power-up / power-cut message: the supply is still coming or going.
       if (!supplyTransient && faultLayer === 'LANTERN') add(command === 'DIM' ? 'R09' : 'R08');
-      if (!supplyTransient && faultLayer === 'NODE') add('R17', { reason: 'lamp_failed_to_turn_on' });
-      if (!supplyTransient && faultLayer === 'VSEN') add('R05', { reason: 'voltage_sensor_failed' });
+      if (!supplyTransient && faultLayer === 'NODE')
+        add('R17', { reason: 'lamp_failed_to_turn_on' });
+      if (!supplyTransient && faultLayer === 'VSEN')
+        add('R05', { reason: 'voltage_sensor_failed' });
     } else {
       // Step 11: the lamp or driver, once sensors and actuator are ruled out.
       const actuatorProven = relay.state === 'OK';
-      if (commandApplied && command === 'ON' && actuatorProven && isen.state === 'OK'
-        && healthyVoltage && zcd.state !== 'FAIL' && loadLow) {
+      if (
+        commandApplied &&
+        command === 'ON' &&
+        actuatorProven &&
+        isen.state === 'OK' &&
+        healthyVoltage &&
+        zcd.state !== 'FAIL' &&
+        loadLow
+      ) {
         add('R08', {}, ['relay', 'isen', 'vsen']);
       }
       // Step 12: only against a characterised DIM envelope (none is set yet).
       const dimInside = insideEnvelope(signals, context.dim_envelope);
-      if (commandApplied && command === 'DIM' && actuatorProven && healthyVoltage && dimInside === false) {
+      if (
+        commandApplied &&
+        command === 'DIM' &&
+        actuatorProven &&
+        healthyVoltage &&
+        dimInside === false
+      ) {
         add('R09', {}, ['relay', 'isen', 'vsen']);
       }
     }
     // Step 13: day burner, actuator failure not proven. 08:00-08:59 is a
     // candidate only; the lifecycle asserts from 09:00 (recoveryProven ends
     // it at 18:00).
-    if (commandApplied && command === 'OFF' && loadOn && relay.state !== 'FAIL' && !supplyTransient
-      && hour !== null && hour >= config.dayBurnerCandidateHour && hour < config.dayBurnerEndHour) {
+    if (
+      commandApplied &&
+      command === 'OFF' &&
+      loadOn &&
+      relay.state !== 'FAIL' &&
+      !supplyTransient &&
+      hour !== null &&
+      hour >= config.dayBurnerCandidateHour &&
+      hour < config.dayBurnerEndHour
+    ) {
       add('R04', { candidate_window: hour < config.dayBurnerStartHour }, ['isen']);
     }
     // Daylight overlay on a stuck-ON control (step 07, NM04).
-    if (candidates.some((c) => c.rule_id === 'R18') && hour !== null
-      && hour >= config.dayBurnerStartHour && hour < config.dayBurnerEndHour
-      && !candidates.some((c) => c.rule_id === 'R04')) {
+    if (
+      candidates.some((c) => c.rule_id === 'R18') &&
+      hour !== null &&
+      hour >= config.dayBurnerStartHour &&
+      hour < config.dayBurnerEndHour &&
+      !candidates.some((c) => c.rule_id === 'R04')
+    ) {
       add('R04', { overlay_of: 'R18' }, ['isen']);
     }
     // Step 15: supply faults from a measured, valid voltage only.
-    if (vsen.state === 'OK' && vrms >= config.vPowerLossMax && vrms < config.vNormalMin) add('R10', {}, ['vsen']);
+    if (vsen.state === 'OK' && vrms >= config.vPowerLossMax && vrms < config.vNormalMin)
+      add('R10', {}, ['vsen']);
     if (vsen.state === 'OK' && vrms > config.vNormalMax) add('R11', {}, ['vsen']);
   }
 
@@ -747,7 +1127,10 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     add('R06', { gps_timefix: 0 });
   }
   const asset = context.asset_evidence;
-  if (asset?.approved === true && (isTrue(asset.impact) || isTrue(asset.free_fall) || isTrue(asset.pole_leaning))) {
+  if (
+    asset?.approved === true &&
+    (isTrue(asset.impact) || isTrue(asset.free_fall) || isTrue(asset.pole_leaning))
+  ) {
     add('R14', { ...asset });
     if (isTrue(asset.impact) && isTrue(asset.free_fall) && isTrue(asset.pole_leaning)) {
       const r14 = candidates[candidates.length - 1];
@@ -762,33 +1145,49 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // Step 14: normal, only with no incident and every gate passed.
   const faults = candidates.filter((c) => c.health_status !== 'NORMAL');
   const blocking = faults.filter((c) => !['R06', 'R14'].includes(c.rule_id));
-  if (!blocking.length && !powerAbsent && commandApplied && healthyVoltage
-    && isen.state === 'OK' && zcd.state === 'OK' && relay.state !== 'FAIL'
-    && !candidates.some((c) => c.rule_id === 'R01')) {
+  if (
+    !blocking.length &&
+    !powerAbsent &&
+    commandApplied &&
+    healthyVoltage &&
+    isen.state === 'OK' &&
+    zcd.state === 'OK' &&
+    relay.state !== 'FAIL' &&
+    !candidates.some((c) => c.rule_id === 'R01')
+  ) {
     if (command === 'OFF' && loadOff) add('R01', {}, ['vsen', 'isen', 'zcd']);
     const rated = finite(context.rated_power_w);
-    if (command === 'ON' && loadLit && (rated === null || !signals.power_valid || signals.power <= rated)) {
+    if (
+      command === 'ON' &&
+      loadLit &&
+      (rated === null || !signals.power_valid || signals.power <= rated)
+    ) {
       add('R02', {}, ['vsen', 'isen', 'zcd']);
     }
-    if (command === 'DIM' && dimInsideOf(signals, context) === true) add('R03', {}, ['vsen', 'isen', 'zcd']);
+    if (command === 'DIM' && dimInsideOf(signals, context) === true)
+      add('R03', {}, ['vsen', 'isen', 'zcd']);
   }
 
   // Coexistence policy: a present rule drops the ones it supersedes.
   const present = new Set(candidates.map((c) => c.rule_id));
   const superseded = new Set();
-  for (const id of present) for (const other of WORKBOOK_SUPERSEDES[id] || []) if (present.has(other)) superseded.add(other);
+  for (const id of present)
+    for (const other of WORKBOOK_SUPERSEDES[id] || [])
+      if (present.has(other)) superseded.add(other);
   const kept = candidates.filter((c) => !superseded.has(c.rule_id));
   kept.sort((a, b) => a.priority - b.priority || a.rule_id.localeCompare(b.rule_id));
   const primary = kept[0] ?? null;
 
   // A matched normal state verifies the actuator (contract: "verified
   // command execution").
-  const relayShown = relay.state === 'UNKNOWN' && primary && ['R01', 'R02', 'R03'].includes(primary.rule_id)
-    ? signal('OK', 'outcome_matches_command', true) : relay;
+  const relayShown =
+    relay.state === 'UNKNOWN' && primary && ['R01', 'R02', 'R03'].includes(primary.rule_id)
+      ? signal('OK', 'outcome_matches_command', true)
+      : relay;
   const fixed = primary ? WORKBOOK_RULE_CATALOG[primary.rule_id].operating_state : null;
   const seen = observed.state === 'ON' && command === 'DIM' ? 'DIM' : observed.state;
-  const operatingState = fixed
-    || (['ON', 'OFF', 'DIM'].includes(seen) && relay.state !== 'FAIL' ? seen : 'UNKNOWN');
+  const operatingState =
+    fixed || (['ON', 'OFF', 'DIM'].includes(seen) && relay.state !== 'FAIL' ? seen : 'UNKNOWN');
   return {
     ...base,
     status: primary ? 'CANDIDATE' : 'HELD',
@@ -834,57 +1233,92 @@ export function recoveryProven(ruleId, decision = {}, suppliedConfig = {}) {
   if (config.deviceFaultLayers === true) {
     switch (ruleId) {
       // Layers 1-2: the lamp seen lit, or the reading now in the other layer.
-      case 'R08': return ev.lamp_seen_lit === true || named.has('R17') || named.has('R09');
-      case 'R09': return ev.lamp_seen_lit === true || named.has('R17') || named.has('R08');
-      case 'R17': return ev.lamp_seen_lit === true || named.has('R08') || named.has('R09');
+      case 'R08':
+        return ev.lamp_seen_lit === true || named.has('R17') || named.has('R09');
+      case 'R09':
+        return ev.lamp_seen_lit === true || named.has('R17') || named.has('R08');
+      case 'R17':
+        return ev.lamp_seen_lit === true || named.has('R08') || named.has('R09');
       // Layer 3: the sensor reads a voltage again, or the node's vsensor bit
       // reads OK -- on any reading, a power-cut message included.
-      case 'R05': return (vrms !== null && vrms > 0) || ev.vsensor === 1;
+      case 'R05':
+        return (vrms !== null && vrms > 0) || ev.vsensor === 1;
       // The control path is not checked: nothing can hold these up.
-      case 'R18': case 'R20': case 'R21': case 'R22': return true;
-      default: break;
+      case 'R18':
+      case 'R20':
+      case 'R21':
+      case 'R22':
+        return true;
+      default:
+        break;
     }
   }
   switch (ruleId) {
     case 'R04': {
       const hour = localHour(decision.as_of, config);
-      return observed === 'OFF' || (hour !== null && (hour >= config.dayBurnerEndHour || hour < config.dayBurnerCandidateHour));
+      return (
+        observed === 'OFF' ||
+        (hour !== null && (hour >= config.dayBurnerEndHour || hour < config.dayBurnerCandidateHour))
+      );
     }
-    case 'R05': return ok('vsen');
-    case 'R06': return finite(decision.gps_timefix ?? ev.gps_timefix) !== 0 && !named.has('R06');
-    case 'R07': return ok('zcd');
-    case 'R08': return named.has('R02') && ev.lit_for_recovery === true;
-    case 'R09': return named.has('R03');
-    case 'R10': return ok('vsen') && vrms !== null && vrms > config.vLowClear;
-    case 'R11': return ok('vsen') && vrms !== null && vrms < config.vHighClear;
-    case 'R12': return !named.has('R12') && (
-      (ok('vsen') && vrms !== null && vrms >= config.vPowerLossMax)
-      || String(decision.ack_code || '').toUpperCase() === 'E1'
-      || (ok('isen') && finite(ev.irms) !== null && finite(ev.irms) >= config.iOnMin));
-    case 'R14': return !named.has('R14');
-    case 'R15': return !named.has('R15');
-    case 'R16': return ok('isen') && s.isen?.source === 'firmware';
+    case 'R05':
+      return ok('vsen');
+    case 'R06':
+      return finite(decision.gps_timefix ?? ev.gps_timefix) !== 0 && !named.has('R06');
+    case 'R07':
+      return ok('zcd');
+    case 'R08':
+      return named.has('R02') && ev.lit_for_recovery === true;
+    case 'R09':
+      return named.has('R03');
+    case 'R10':
+      return ok('vsen') && vrms !== null && vrms > config.vLowClear;
+    case 'R11':
+      return ok('vsen') && vrms !== null && vrms < config.vHighClear;
+    case 'R12':
+      return (
+        !named.has('R12') &&
+        ((ok('vsen') && vrms !== null && vrms >= config.vPowerLossMax) ||
+          String(decision.ack_code || '').toUpperCase() === 'E1' ||
+          (ok('isen') && finite(ev.irms) !== null && finite(ev.irms) >= config.iOnMin))
+      );
+    case 'R14':
+      return !named.has('R14');
+    case 'R15':
+      return !named.has('R15');
+    case 'R16':
+      return ok('isen') && s.isen?.source === 'firmware';
     // A lamp that did what it was told ends the "held off" / "won't switch
     // off" fault even while the bit still reads Fail (it is R21 / R22 then),
     // and a lamp that really did not ends the Node Degraded warning.
-    case 'R17': return (command === 'ON' && ok('relay') && ev.lit_for_recovery === true) || named.has('R21');
-    case 'R18': return (command === 'OFF' && ok('relay') && (ev.load_off === true || observed === 'OFF')) || named.has('R22');
-    case 'R19': return ok('vsen') && ok('zcd');
-    case 'R20': return ok('relay') && ok('isen');
-    case 'R21': return (command === 'ON' && ok('relay')) || named.has('R17');
-    case 'R22': return (command === 'OFF' && ok('relay')) || named.has('R18');
-    default: return false;
+    case 'R17':
+      return (command === 'ON' && ok('relay') && ev.lit_for_recovery === true) || named.has('R21');
+    case 'R18':
+      return (
+        (command === 'OFF' && ok('relay') && (ev.load_off === true || observed === 'OFF')) ||
+        named.has('R22')
+      );
+    case 'R19':
+      return ok('vsen') && ok('zcd');
+    case 'R20':
+      return ok('relay') && ok('isen');
+    case 'R21':
+      return (command === 'ON' && ok('relay')) || named.has('R17');
+    case 'R22':
+      return (command === 'OFF' && ok('relay')) || named.has('R18');
+    default:
+      return false;
   }
 }
 
 // Readings to raise / clear a rule: the field setting, else the workbook's.
-const readingsFor = (ruleId, kind, config) => (
+const readingsFor = (ruleId, kind, config) =>
   Number.isFinite(config.readingsToRaiseAndClear) && config.readingsToRaiseAndClear > 0
     ? config.readingsToRaiseAndClear
-    : (WORKBOOK_LIFECYCLE[ruleId]?.[kind] ?? 1)
-);
+    : (WORKBOOK_LIFECYCLE[ruleId]?.[kind] ?? 1);
 
-const byPriority = (a, b) => WORKBOOK_RULE_CATALOG[a].priority - WORKBOOK_RULE_CATALOG[b].priority || a.localeCompare(b);
+const byPriority = (a, b) =>
+  WORKBOOK_RULE_CATALOG[a].priority - WORKBOOK_RULE_CATALOG[b].priority || a.localeCompare(b);
 
 /*
  * Every fault keeps its own latch, so coexisting faults survive (Signal
@@ -900,7 +1334,9 @@ export function reduceWorkbookLifecycle(current = {}, decision = {}, suppliedCon
     return { ...current, action: 'out_of_order_held', transitions: [] };
   }
   if (Number.isFinite(previousMs) && observedMs === previousMs) {
-    const newer = new Date(decision.received_at || 0).getTime() > new Date(current.last_received_at || 0).getTime();
+    const newer =
+      new Date(decision.received_at || 0).getTime() >
+      new Date(current.last_received_at || 0).getTime();
     if (!newer) return { ...current, action: 'duplicate_held', transitions: [] };
   }
   const stamp = {
@@ -912,11 +1348,13 @@ export function reduceWorkbookLifecycle(current = {}, decision = {}, suppliedCon
     return { ...current, ...stamp, action: 'quality_held', transitions: [] };
   }
 
-  const rules = Object.fromEntries(Object.entries(current.rules || {}).map(([id, value]) => [id, { ...value }]));
+  const rules = Object.fromEntries(
+    Object.entries(current.rules || {}).map(([id, value]) => [id, { ...value }]),
+  );
   const transitions = [];
-  const named = new Set((decision.candidates || [])
-    .filter((c) => c.health_status !== 'NORMAL')
-    .map((c) => c.rule_id));
+  const named = new Set(
+    (decision.candidates || []).filter((c) => c.health_status !== 'NORMAL').map((c) => c.rule_id),
+  );
   const hour = localHour(decision.as_of, config);
 
   for (const id of named) {
@@ -928,9 +1366,16 @@ export function reduceWorkbookLifecycle(current = {}, decision = {}, suppliedCon
     }
     latch.candidate_count += 1;
     // R04 is a candidate only from 08:00; it asserts in 09:00-17:59.
-    const mayAssert = id !== 'R04' || (hour !== null && hour >= config.dayBurnerStartHour && hour < config.dayBurnerEndHour);
+    const mayAssert =
+      id !== 'R04' ||
+      (hour !== null && hour >= config.dayBurnerStartHour && hour < config.dayBurnerEndHour);
     if (latch.candidate_count >= readingsFor(id, 'assert', config) && mayAssert) {
-      Object.assign(latch, { status: 'ACTIVE', candidate_count: 0, clear_count: 0, first_active_at: decision.as_of ?? null });
+      Object.assign(latch, {
+        status: 'ACTIVE',
+        candidate_count: 0,
+        clear_count: 0,
+        first_active_at: decision.as_of ?? null,
+      });
       transitions.push({ rule_id: id, transition: 'ACTIVATED' });
     }
     rules[id] = latch;
@@ -958,12 +1403,15 @@ export function reduceWorkbookLifecycle(current = {}, decision = {}, suppliedCon
     if (rules[id]?.status !== 'ACTIVE') continue;
     for (const other of WORKBOOK_SUPERSEDES[id] || []) {
       if (!rules[other]) continue;
-      if (rules[other].status === 'ACTIVE') transitions.push({ rule_id: other, transition: 'SUPERSEDED', by: id });
+      if (rules[other].status === 'ACTIVE')
+        transitions.push({ rule_id: other, transition: 'SUPERSEDED', by: id });
       delete rules[other];
     }
   }
 
-  const active = Object.keys(rules).filter((id) => rules[id].status === 'ACTIVE').sort(byPriority);
+  const active = Object.keys(rules)
+    .filter((id) => rules[id].status === 'ACTIVE')
+    .sort(byPriority);
   const primary = active[0] ?? null;
   const normal = (decision.candidates || []).some((c) => c.health_status === 'NORMAL');
   return {
@@ -971,11 +1419,19 @@ export function reduceWorkbookLifecycle(current = {}, decision = {}, suppliedCon
     rules,
     active_rule_id: primary,
     secondary_rule_ids: active.slice(1),
-    status: primary ? 'ACTIVE' : (Object.keys(rules).length ? 'CANDIDATE' : (normal ? 'NORMAL' : 'UNKNOWN')),
+    status: primary
+      ? 'ACTIVE'
+      : Object.keys(rules).length
+        ? 'CANDIDATE'
+        : normal
+          ? 'NORMAL'
+          : 'UNKNOWN',
     operating_state: decision.operating_state ?? null,
     rule_version: decision.engine_version,
     latest_decision: decision,
-    action: transitions.length ? transitions.map((t) => t.transition.toLowerCase()).join(',') : 'counted',
+    action: transitions.length
+      ? transitions.map((t) => t.transition.toLowerCase()).join(',')
+      : 'counted',
     transitions,
   };
 }

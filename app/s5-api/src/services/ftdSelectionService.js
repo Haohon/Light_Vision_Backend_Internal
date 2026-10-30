@@ -7,7 +7,8 @@ const MAX_PAGE_LIMIT = 100;
 const MAX_EXPORT_LIMIT = 100000;
 // A device's parliament: its own, else its gateway's (models/Device.js). Every
 // query here joins devices d and otbrs o.
-const DEVICE_PARLIMEN_SQL = "nullif(btrim(coalesce(nullif(btrim(d.parlimen), ''), o.parlimen)), '')";
+const DEVICE_PARLIMEN_SQL =
+  "nullif(btrim(coalesce(nullif(btrim(d.parlimen), ''), o.parlimen)), '')";
 
 function normalizeString(value) {
   const text = String(value ?? '').trim();
@@ -15,7 +16,9 @@ function normalizeString(value) {
 }
 
 function normalizeEui64(value) {
-  const cleaned = String(value ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  const cleaned = String(value ?? '')
+    .replace(/[^0-9a-fA-F]/g, '')
+    .toUpperCase();
   return cleaned || null;
 }
 
@@ -96,9 +99,7 @@ export async function searchFtdDevices(rawFilters = {}) {
   const cursor = parsePositiveInt(rawFilters.cursor, 0, Number.MAX_SAFE_INTEGER);
   const replacements = { limit: limit + 1 };
   const whereSql = buildFilterWhere(rawFilters, replacements);
-  const cursorSql = cursor > 0
-    ? `${whereSql ? ' AND ' : 'WHERE '}d.id > :cursor`
-    : '';
+  const cursorSql = cursor > 0 ? `${whereSql ? ' AND ' : 'WHERE '}d.id > :cursor` : '';
 
   if (cursor > 0) replacements.cursor = cursor;
 
@@ -113,7 +114,7 @@ export async function searchFtdDevices(rawFilters = {}) {
     {
       replacements,
       type: QueryTypes.SELECT,
-    }
+    },
   );
 
   const hasMore = rows.length > limit;
@@ -130,7 +131,7 @@ export async function searchFtdDevices(rawFilters = {}) {
     {
       replacements,
       type: QueryTypes.SELECT,
-    }
+    },
   );
 
   return {
@@ -155,7 +156,7 @@ export async function listFtdTargetsForFilter(rawFilters = {}) {
     {
       replacements,
       type: QueryTypes.SELECT,
-    }
+    },
   );
 
   return rows
@@ -212,7 +213,7 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
       {
         replacements: { unknownValue: UNKNOWN_VALUE },
         type: QueryTypes.SELECT,
-      }
+      },
     ),
     sequelize.query(
       `
@@ -231,7 +232,7 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
       {
         replacements: otbrReplacements,
         type: QueryTypes.SELECT,
-      }
+      },
     ),
     sequelize.query(
       `
@@ -251,7 +252,7 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
       {
         replacements: { ungroupedValue: UNGROUPED_VALUE, ...groupReplacements },
         type: QueryTypes.SELECT,
-      }
+      },
     ),
     sequelize.query(
       `
@@ -260,7 +261,7 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
         GROUP BY status
         ORDER BY status ASC
       `,
-      { type: QueryTypes.SELECT }
+      { type: QueryTypes.SELECT },
     ),
   ]);
 

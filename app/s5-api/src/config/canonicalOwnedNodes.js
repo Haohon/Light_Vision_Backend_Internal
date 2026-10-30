@@ -13,7 +13,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const catalog = require('./canonical_owned_nodes.json');
 
-const normalize = (value) => String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+const normalize = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 const OWNED = new Set();
 const GATEWAYS = [];
@@ -37,7 +41,9 @@ for (const gateway of catalog.gateways || []) {
 // Escape hatch for staging/rollback without editing the list: setting
 // CANONICAL_OWNED_NODES_ENABLED=false hands every node straight back to SELMOS.
 const ENABLED = !['0', 'false', 'no', 'off'].includes(
-  String(process.env.CANONICAL_OWNED_NODES_ENABLED || 'true').trim().toLowerCase()
+  String(process.env.CANONICAL_OWNED_NODES_ENABLED || 'true')
+    .trim()
+    .toLowerCase(),
 );
 
 // Nodes adopted automatically from the Kafka stream since this list was last
@@ -81,6 +87,6 @@ export function isCanonicalOwnershipEnabled() {
 }
 
 console.log(
-  `[canonical-owned] ${OWNED.size} node(s) take telemetry from the canonical stream`
-  + `${ENABLED ? '' : ' (disabled by CANONICAL_OWNED_NODES_ENABLED)'}`
+  `[canonical-owned] ${OWNED.size} node(s) take telemetry from the canonical stream` +
+    `${ENABLED ? '' : ' (disabled by CANONICAL_OWNED_NODES_ENABLED)'}`,
 );

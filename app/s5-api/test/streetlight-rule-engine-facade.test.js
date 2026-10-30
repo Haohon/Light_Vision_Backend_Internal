@@ -17,11 +17,22 @@ import { activeDecision } from '../src/services/streetlightRulePersistenceServic
  */
 const at = (myt) => new Date(`2026-10-21T${myt}:00+08:00`);
 const reading = (when, overrides = {}) => ({
-  schema_version: 'test', data_source: 'CANONICAL_HEARTBEAT_V1', node_id: 'N1',
+  schema_version: 'test',
+  data_source: 'CANONICAL_HEARTBEAT_V1',
+  node_id: 'N1',
   source_timestamp: new Date(when.getTime() - 30_000).toISOString(),
-  parse_ok: true, parse_errors: [],
-  vrms: 236, irms: 0.75, power_w: 172, zcd: 1, dc_v: 5,
-  lamp_ctrl: 1, on_ctrl: 1, dim_ctrl: 1, off_ctrl: 1, ack_code_label: 'H1',
+  parse_ok: true,
+  parse_errors: [],
+  vrms: 236,
+  irms: 0.75,
+  power_w: 172,
+  zcd: 1,
+  dc_v: 5,
+  lamp_ctrl: 1,
+  on_ctrl: 1,
+  dim_ctrl: 1,
+  off_ctrl: 1,
+  ack_code_label: 'H1',
   ...overrides,
 });
 // Device fault layers (user, 29 Oct): a powered driver with its lamp dark is
@@ -51,7 +62,10 @@ const run = (state, steps) => {
   let current = state;
   steps.forEach(([myt, overrides], index) => {
     const now = new Date(at(myt).getTime() + index * 1000);
-    const { transition, state: next } = persist(current, classifyStreetlight(reading(now, overrides), { now }));
+    const { transition, state: next } = persist(
+      current,
+      classifyStreetlight(reading(now, overrides), { now }),
+    );
     actions.push(transition.action);
     current = next;
   });
@@ -68,7 +82,11 @@ test('the system runs the workbook, with its rule numbers', () => {
 
 // User, 21 Oct: every fault raises on one reading and clears on one.
 test('a lamp fault asserts on its first reading, resumed from the stored decision', () => {
-  const { state, actions } = run({}, [['20:00', dark], ['20:01', dark], ['20:02', dark]]);
+  const { state, actions } = run({}, [
+    ['20:00', dark],
+    ['20:01', dark],
+    ['20:02', dark],
+  ]);
   assert.deepEqual(actions, ['activated', 'updated', 'updated']);
   assert.equal(state.active_rule_id, 'R08');
   assert.equal(state.status, 'ACTIVE');
@@ -85,31 +103,53 @@ test('one fault reading raises it: no candidate is left pending', () => {
 test('the lamp fault keeps the 15-20 W band: 15-20 W neither raises nor clears it', () => {
   const band = { irms: 0.1, power_w: 17 };
   assert.deepEqual(run({}, [['20:00', band]]).actions, ['normal']);
-  const { state, actions } = run({}, [['20:00', dark], ['20:01', band], ['20:02', {}]]);
+  const { state, actions } = run({}, [
+    ['20:00', dark],
+    ['20:01', band],
+    ['20:02', {}],
+  ]);
   assert.deepEqual(actions, ['activated', 'updated', 'resolved']);
   assert.equal(state.active_rule_id, null);
 });
 
 test('a fault stored before the switch carries over and clears by the workbook', () => {
-  const v2Era = { active_rule_id: 'R08', status: 'ACTIVE', last_source_timestamp: at('19:00').toISOString(), latest_decision: { primary_rule_id: 'R08' } };
-  const { state, actions } = run(v2Era, [['20:00', {}], ['20:01', {}]]);
+  const v2Era = {
+    active_rule_id: 'R08',
+    status: 'ACTIVE',
+    last_source_timestamp: at('19:00').toISOString(),
+    latest_decision: { primary_rule_id: 'R08' },
+  };
+  const { state, actions } = run(v2Era, [
+    ['20:00', {}],
+    ['20:01', {}],
+  ]);
   assert.deepEqual(actions, ['resolved', 'normal']);
   assert.equal(state.active_rule_id, null);
   assert.equal(state.status, 'NORMAL');
 });
 
 test('stuck OFF replaces a lamp fault, written to the log as a replacement', () => {
-  const { state, actions } = run({}, [['20:00', dark], ['20:01', heldOff], ['20:02', heldOff]]);
+  const { state, actions } = run({}, [
+    ['20:00', dark],
+    ['20:01', heldOff],
+    ['20:02', heldOff],
+  ]);
   assert.deepEqual(actions, ['activated', 'replaced', 'updated']);
   assert.equal(state.active_rule_id, 'R17');
   assert.deepEqual(state.latest_decision.secondary_rule_ids, []);
 });
 
 test('an unusable reading holds every latch', () => {
-  let { state } = run({}, [['20:00', dark], ['20:01', dark], ['20:02', dark]]);
+  let { state } = run({}, [
+    ['20:00', dark],
+    ['20:01', dark],
+    ['20:02', dark],
+  ]);
   // Newer than the last reading, but an hour old when it arrived.
   const now = at('21:30');
-  const stale = classifyStreetlight(reading(now, { source_timestamp: at('20:30').toISOString() }), { now });
+  const stale = classifyStreetlight(reading(now, { source_timestamp: at('20:30').toISOString() }), {
+    now,
+  });
   const { transition } = persist(state, stale);
   assert.equal(transition.action, 'quality_held');
   assert.equal(transition.active_rule_id, 'R08');
@@ -120,13 +160,19 @@ test('an unusable reading holds every latch', () => {
 // 19:27:28.6 and was held as "from the future", so No power stood all evening.
 test('a power-up stamped a moment ahead of our clock still clears the power loss', () => {
   const cutAt = at('06:53');
-  const cut = classifyStreetlight(reading(cutAt, { ack_code_label: 'E2', vrms: 0, irms: 0.006, power_w: 0, ac_status: 0 }), { now: cutAt });
+  const cut = classifyStreetlight(
+    reading(cutAt, { ack_code_label: 'E2', vrms: 0, irms: 0.006, power_w: 0, ac_status: 0 }),
+    { now: cutAt },
+  );
   const { state } = persist({}, cut);
   assert.equal(state.active_rule_id, 'R12');
 
   const arrived = new Date(at('19:27').getTime() + 28_600);
   const powerUp = reading(arrived, {
-    ack_code_label: 'E1', vrms: 244.66, irms: 0.815, power_w: 196.1,
+    ack_code_label: 'E1',
+    vrms: 244.66,
+    irms: 0.815,
+    power_w: 196.1,
     source_timestamp: new Date(at('19:27').getTime() + 30_000).toISOString(),
     transport_timestamp: arrived.toISOString(),
   });
@@ -139,7 +185,10 @@ test('a power-up stamped a moment ahead of our clock still clears the power loss
 
 test('a reading from a clock minutes ahead is still held', () => {
   const now = at('20:00');
-  const decision = classifyStreetlight(reading(now, { source_timestamp: at('20:05').toISOString() }), { now });
+  const decision = classifyStreetlight(
+    reading(now, { source_timestamp: at('20:05').toISOString() }),
+    { now },
+  );
   assert.equal(decision.quality.status, 'STALE');
 });
 

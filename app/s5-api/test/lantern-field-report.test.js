@@ -31,7 +31,13 @@ import {
 const night = Date.parse('2026-09-29T14:00:00.000Z');
 const daytime = Date.parse('2026-09-29T02:00:00.000Z');
 
-const openReport = { id: 7, identity_key: 'A61C', node_id: 'A61C', eui64: null, found_at: '2026-09-29T15:40:21.000Z' };
+const openReport = {
+  id: 7,
+  identity_key: 'A61C',
+  node_id: 'A61C',
+  eui64: null,
+  found_at: '2026-09-29T15:40:21.000Z',
+};
 
 // An R08 "lamp not lighting" latch on a lantern read at 21:55 -- what the map
 // would otherwise paint red and count as an active issue.
@@ -56,14 +62,20 @@ test('an open report is matched on the node id and stamped on the point', () => 
 test('the report type rides with the id: it decides the lifecycle row the lantern is listed under', () => {
   const removed = { ...openReport, id: 8, problem_type: 'accident' };
   const [point, other] = applyFieldReportIndex(
-    [{ node_id: 'A61C', eui64: 'A61C' }, { node_id: 'C861', eui64: 'C861' }],
+    [
+      { node_id: 'A61C', eui64: 'A61C' },
+      { node_id: 'C861', eui64: 'C861' },
+    ],
     buildOpenFieldReportIndex([removed]),
   );
   assert.equal(point.field_report_id, 8);
   assert.equal(point.field_report_type, 'accident');
   assert.equal(other.field_report_type, null);
   // A report from before types existed is the operators' Project / construction.
-  const [legacy] = applyFieldReportIndex([{ node_id: 'A61C' }], buildOpenFieldReportIndex([{ ...openReport, problem_type: null }]));
+  const [legacy] = applyFieldReportIndex(
+    [{ node_id: 'A61C' }],
+    buildOpenFieldReportIndex([{ ...openReport, problem_type: null }]),
+  );
   assert.equal(legacy.field_report_type, 'node_issue');
 });
 
@@ -72,14 +84,24 @@ test('lantern_id is never an identity: it repeats across hundreds of lanterns', 
   // report must not reach every lantern that happens to share one.
   assert.deepEqual(fieldReportIdentities({ lantern_id: '1', node_id: 'a611' }), ['A611']);
   assert.deepEqual(fieldReportIdentities({ lantern_id: 'default', node_id: 'default' }), []);
-  const index = buildOpenFieldReportIndex([{ id: 9, identity_key: 'A611', node_id: 'A611', lantern_id: '1' }]);
-  const points = [{ lantern_id: '1', node_id: 'B200' }, { lantern_id: '1', node_id: 'A611' }];
+  const index = buildOpenFieldReportIndex([
+    { id: 9, identity_key: 'A611', node_id: 'A611', lantern_id: '1' },
+  ]);
+  const points = [
+    { lantern_id: '1', node_id: 'B200' },
+    { lantern_id: '1', node_id: 'A611' },
+  ];
   applyFieldReportIndex(points, index);
-  assert.deepEqual(points.map((point) => point.field_report_id), [null, 9]);
+  assert.deepEqual(
+    points.map((point) => point.field_report_id),
+    [null, 9],
+  );
 });
 
 test('an eui64 matches too, for S3 nodes reported by their EUI', () => {
-  const index = buildOpenFieldReportIndex([{ id: 3, identity_key: '00124B0012345678', eui64: '0x00124b0012345678' }]);
+  const index = buildOpenFieldReportIndex([
+    { id: 3, identity_key: '00124B0012345678', eui64: '0x00124b0012345678' },
+  ]);
   const [point] = applyFieldReportIndex([{ node_id: 'X1', eui64: '00124B0012345678' }], index);
   assert.equal(point.field_report_id, 3);
 });
@@ -94,7 +116,10 @@ test('an out-of-service lantern is OFF even with no reading at all', () => {
   // A dead node is the one that stops reporting; without the report it
   // would be Offline.
   const silent = { lantern_id: 'A61C', node_id: 'A61C', field_report_id: 7 };
-  assert.equal(resolveOverviewLanternStatus({ ...silent, field_report_id: null }, null, night), 'offline');
+  assert.equal(
+    resolveOverviewLanternStatus({ ...silent, field_report_id: null }, null, night),
+    'offline',
+  );
   assert.equal(resolveOverviewLanternStatus(silent, null, night), 'off');
 });
 
@@ -116,7 +141,10 @@ test('out_of_service outranks a manual override', () => {
     last_seen: '2026-09-29T13:52:08.000Z',
   };
   assert.equal(overviewOffReason(heldOffByHand, night), 'manual_override');
-  assert.equal(overviewOffReason({ ...heldOffByHand, field_report_id: 7 }, night), 'out_of_service');
+  assert.equal(
+    overviewOffReason({ ...heldOffByHand, field_report_id: 7 }, night),
+    'out_of_service',
+  );
 });
 
 /*
@@ -132,7 +160,10 @@ test('the lifecycle table: Project / Construction 90 days and Accident pole 30, 
   assert.equal(currentPeriodDays('accident'), 30);
   assert.equal(currentPeriodDays('newly_installed'), 90);
   assert.equal(LIFECYCLE_PERIODS.decommissioned, undefined, 'permanent, no period');
-  assert.equal(lifecycleEndFor('2026-10-01T02:00:00.000Z', 30).toISOString(), '2026-10-31T02:00:00.000Z');
+  assert.equal(
+    lifecycleEndFor('2026-10-01T02:00:00.000Z', 30).toISOString(),
+    '2026-10-31T02:00:00.000Z',
+  );
   assert.ok(validatePeriodDays('accident', 6).error);
   assert.ok(validatePeriodDays('project', 366).error);
   assert.deepEqual(validatePeriodDays('project', 120), { days: 120 });
@@ -142,14 +173,26 @@ test('the lifecycle table: Project / Construction 90 days and Accident pole 30, 
 test('the operator assigns a start date and a duration or an expiry date; the default otherwise', () => {
   const foundAt = '2026-10-01T02:00:00.000Z';
   const range = { foundAt, defaultDays: 90, min: 7, max: 365 };
-  assert.deepEqual(chooseLifecyclePeriod(range), { days: 90, endsAt: new Date('2026-12-30T02:00:00.000Z') });
-  assert.deepEqual(chooseLifecyclePeriod({ ...range, days: 45 }), { days: 45, endsAt: new Date('2026-11-15T02:00:00.000Z') });
+  assert.deepEqual(chooseLifecyclePeriod(range), {
+    days: 90,
+    endsAt: new Date('2026-12-30T02:00:00.000Z'),
+  });
+  assert.deepEqual(chooseLifecyclePeriod({ ...range, days: 45 }), {
+    days: 45,
+    endsAt: new Date('2026-11-15T02:00:00.000Z'),
+  });
   // An expiry date wins over a duration, and gives its own day count.
   const byDate = chooseLifecyclePeriod({ ...range, days: 45, endsAt: '2026-11-30T15:59:59.000Z' });
   assert.equal(byDate.days, 61);
   assert.equal(byDate.endsAt.toISOString(), '2026-11-30T15:59:59.000Z');
-  assert.ok(chooseLifecyclePeriod({ ...range, endsAt: '2026-09-30T00:00:00.000Z' }).error, 'before the start');
-  assert.ok(chooseLifecyclePeriod({ ...range, endsAt: '2026-10-03T00:00:00.000Z' }).error, 'shorter than 7 days');
+  assert.ok(
+    chooseLifecyclePeriod({ ...range, endsAt: '2026-09-30T00:00:00.000Z' }).error,
+    'before the start',
+  );
+  assert.ok(
+    chooseLifecyclePeriod({ ...range, endsAt: '2026-10-03T00:00:00.000Z' }).error,
+    'shorter than 7 days',
+  );
   assert.ok(chooseLifecyclePeriod({ ...range, days: 400 }).error);
   assert.ok(chooseLifecyclePeriod({ ...range, days: 10.5 }).error);
 });
@@ -160,12 +203,18 @@ test('a report is due for review once its period has ended, and only while it is
   assert.equal(isFieldReportReviewDue(report, ends - 1), false);
   assert.equal(isFieldReportReviewDue(report, ends), true);
   assert.equal(isFieldReportReviewDue({ ...report, status: 'repaired' }, ends + DAY), false);
-  assert.equal(isFieldReportReviewDue({ status: 'open', lifecycle_ends_at: null }, ends + DAY), false, 'no period, never due');
+  assert.equal(
+    isFieldReportReviewDue({ status: 'open', lifecycle_ends_at: null }, ends + DAY),
+    false,
+    'no period, never due',
+  );
 });
 
 test('the review rides on the point; the marker type does not change', () => {
   const now = Date.parse('2026-11-02T00:00:00.000Z');
-  const index = buildOpenFieldReportIndex([{ ...openReport, problem_type: 'accident', lifecycle_ends_at: '2026-10-31T02:00:00.000Z' }]);
+  const index = buildOpenFieldReportIndex([
+    { ...openReport, problem_type: 'accident', lifecycle_ends_at: '2026-10-31T02:00:00.000Z' },
+  ]);
   const [point] = applyFieldReportIndex([{ node_id: 'A61C' }], index, now);
   assert.equal(point.field_report_type, 'accident');
   assert.equal(point.field_report_review_due, true);
@@ -183,11 +232,37 @@ test('an extension runs on from the end of the period, or from today once it has
 
 test('a decommissioned lantern hidden from the map is flagged on its point; no other report can be', () => {
   const index = buildOpenFieldReportIndex([
-    { ...openReport, id: 21, node_id: 'D001', identity_key: 'D001', problem_type: 'decommissioned', hidden_from_map: true },
-    { ...openReport, id: 22, node_id: 'D002', identity_key: 'D002', problem_type: 'decommissioned', hidden_from_map: false },
-    { ...openReport, id: 23, node_id: 'P001', identity_key: 'P001', problem_type: 'project', hidden_from_map: true },
+    {
+      ...openReport,
+      id: 21,
+      node_id: 'D001',
+      identity_key: 'D001',
+      problem_type: 'decommissioned',
+      hidden_from_map: true,
+    },
+    {
+      ...openReport,
+      id: 22,
+      node_id: 'D002',
+      identity_key: 'D002',
+      problem_type: 'decommissioned',
+      hidden_from_map: false,
+    },
+    {
+      ...openReport,
+      id: 23,
+      node_id: 'P001',
+      identity_key: 'P001',
+      problem_type: 'project',
+      hidden_from_map: true,
+    },
   ]);
-  const points = applyFieldReportIndex([{ node_id: 'D001' }, { node_id: 'D002' }, { node_id: 'P001' }, { node_id: 'X' }], index);
-  assert.deepEqual(points.map((point) => point.field_report_hidden), [true, false, false, false]);
+  const points = applyFieldReportIndex(
+    [{ node_id: 'D001' }, { node_id: 'D002' }, { node_id: 'P001' }, { node_id: 'X' }],
+    index,
+  );
+  assert.deepEqual(
+    points.map((point) => point.field_report_hidden),
+    [true, false, false, false],
+  );
 });
-

@@ -1,4 +1,3 @@
-
 // src/services/kafka_handler.js
 import dotenv from 'dotenv';
 import kafka from '../config/kafka.js';
@@ -31,12 +30,11 @@ const latestLocationRegistry = {}; // keyed by EUI64 only
  * - remove leading 0x
  * - uppercase
  */
-const normHex = (s) => String(s || '').trim().replace(/^0x/i, '').toUpperCase();
-
-
-
-
-
+const normHex = (s) =>
+  String(s || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 /**
  * Keep Device.otbr_id in sync using heartbeat data.
@@ -74,7 +72,7 @@ async function upsertDeviceOtbrFromHeartbeat(data) {
     }
   } catch (err) {
     console.warn(
-      `[Heartbeat] Failed to upsert Device.otbr_id from heartbeat for key=${hbKey}: ${err.message}`
+      `[Heartbeat] Failed to upsert Device.otbr_id from heartbeat for key=${hbKey}: ${err.message}`,
     );
   }
 }
@@ -140,7 +138,7 @@ async function getBestLocationFromDB(eui64Raw, nodeIdRaw) {
     return { lat: null, lon: null, source: 'db-null' };
   } catch (err) {
     console.warn(
-      `[Kafka] ⚠️ DB lookup failed for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}: ${err.message}`
+      `[Kafka] ⚠️ DB lookup failed for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}: ${err.message}`,
     );
     return { lat: null, lon: null, source: 'db-error' };
   }
@@ -164,7 +162,9 @@ async function enrichLocationFallbackFindme(data) {
 
   const loc = await getBestLocationFromDB(eui64, nodeId);
   if (loc.lat != null && loc.lon != null) {
-    console.log(`[FindMe] Using DB coordinates for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`);
+    console.log(
+      `[FindMe] Using DB coordinates for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`,
+    );
     return {
       ...data,
       eui64,
@@ -175,7 +175,9 @@ async function enrichLocationFallbackFindme(data) {
     };
   }
 
-  console.warn(`[FindMe] No coordinates in DB for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`);
+  console.warn(
+    `[FindMe] No coordinates in DB for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`,
+  );
   return { ...data, eui64, node_id: nodeId };
 }
 
@@ -253,30 +255,36 @@ const isKafkaProducerDisabled = () =>
 async function resolveLanternState(cacheKey, fkNodeId, data, ackCode) {
   const eui64 = normHex(data.eui64 || data.EUI64 || data.eui_64) || null;
   const device = eui64 ? await findDeviceByEui64(eui64) : await findDeviceByNodeId(fkNodeId);
-  const evaluated = await evaluateAndPersistStreetlightHeartbeat({
-    ...data,
-    lantern_id: device?.lantern_id || null,
-    group_id: device?.group_id || null,
-    eui64,
-    node_id: fkNodeId,
-    ack_code: ackCode,
-    isOnline: true,
-    ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
-  }, { io: socket });
-  const powerState = await evaluateAndPersistPowerLoss({
-    ...data,
-    raw_status: data.ack_code ?? data.status,
-    ack_code: ackCode,
-    availability_status: evaluated.availability_status,
-    lantern_id: device?.lantern_id || null,
-    group_id: device?.group_id || null,
-    eui64,
-    node_id: fkNodeId,
-    isOnline: true,
-    ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
-  }, { io: socket });
+  const evaluated = await evaluateAndPersistStreetlightHeartbeat(
+    {
+      ...data,
+      lantern_id: device?.lantern_id || null,
+      group_id: device?.group_id || null,
+      eui64,
+      node_id: fkNodeId,
+      ack_code: ackCode,
+      isOnline: true,
+      ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
+    },
+    { io: socket },
+  );
+  const powerState = await evaluateAndPersistPowerLoss(
+    {
+      ...data,
+      raw_status: data.ack_code ?? data.status,
+      ack_code: ackCode,
+      availability_status: evaluated.availability_status,
+      lantern_id: device?.lantern_id || null,
+      group_id: device?.group_id || null,
+      eui64,
+      node_id: fkNodeId,
+      isOnline: true,
+      ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
+    },
+    { io: socket },
+  );
   console.log(
-    `[Lantern] measured evaluate: cacheKey=${cacheKey}, ack=${ackCode}, status=${evaluated.lantern_status}, fault=${evaluated.lantern_fault}, warning=${evaluated.lantern_warning}, reason=${evaluated.lantern_fault_reason || '-'}`
+    `[Lantern] measured evaluate: cacheKey=${cacheKey}, ack=${ackCode}, status=${evaluated.lantern_status}, fault=${evaluated.lantern_fault}, warning=${evaluated.lantern_warning}, reason=${evaluated.lantern_fault_reason || '-'}`,
   );
   return {
     ...evaluated,
@@ -449,16 +457,16 @@ export async function initKafka(io) {
                 console.info(`[Kafka] 📍 Location from DB by node_id for ${nodeId}`);
               } else if (loc.source === 'db-null') {
                 console.info(
-                  `[Kafka] ℹ️ No coordinates in DB for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`
+                  `[Kafka] ℹ️ No coordinates in DB for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`,
                 );
               } else {
                 console.info(
-                  `[Kafka] ℹ️ DB lookup error for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`
+                  `[Kafka] ℹ️ DB lookup error for eui64=${eui64 || '-'} / node_id=${nodeId || '-'}`,
                 );
               }
 
               console.info(
-                `[Kafka] 💡 Lantern status for ${eui64 || nodeId}: ${lantern_status} (fault=${lantern_fault}, warning=${lantern_warning}, source=${lantern_state_source}, ack=${ackCode})`
+                `[Kafka] 💡 Lantern status for ${eui64 || nodeId}: ${lantern_status} (fault=${lantern_fault}, warning=${lantern_warning}, source=${lantern_state_source}, ack=${ackCode})`,
               );
 
               // 4) Persist full heartbeat
@@ -514,7 +522,7 @@ export async function initKafka(io) {
               } catch (summaryError) {
                 console.error(
                   `[Kafka] status summary query failed for ${cacheKey}:`,
-                  summaryError.message
+                  summaryError.message,
                 );
               }
 

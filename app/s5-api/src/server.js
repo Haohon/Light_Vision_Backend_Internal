@@ -24,11 +24,11 @@ import { startCanonicalHeartbeatConsumer } from './services/canonicalHeartbeatCo
 import { initKafka } from './services/kafka_handler.js';
 import * as mqttHandler from './services/mqttHandler.js';
 import { startScheduleCron } from './services/scheduleCron.js';
-import { generateNightOperationDaily, resolveOperationDate } from './services/nightOperationDailyService.js';
 import {
-  syncSelmosRawTelemetryBatch,
-  syncSelmosStatuses,
-} from './services/selmosSyncService.js';
+  generateNightOperationDaily,
+  resolveOperationDate,
+} from './services/nightOperationDailyService.js';
+import { syncSelmosRawTelemetryBatch, syncSelmosStatuses } from './services/selmosSyncService.js';
 import { isSelmosConfigured, isSelmosIngestEnabled } from './services/selmosService.js';
 import { prewarmBasemapTiles } from './services/basemapTileService.js';
 import { startStreetlightV2MqttObserver } from './services/streetlightV2MqttObserver.js';
@@ -41,7 +41,10 @@ import {
 import { tickBlackoutClusters } from './services/blackoutClusterService.js';
 import { resetActiveDayBurnersForOperationWindow } from './services/streetlightDayBurnerResetService.js';
 import { startOverviewWarmCron } from './services/overviewWarmCron.js';
-import { loadAdoptedCanonicalNodes, startCanonicalNodeAdoptionCron } from './services/canonicalNodeAdoptionService.js';
+import {
+  loadAdoptedCanonicalNodes,
+  startCanonicalNodeAdoptionCron,
+} from './services/canonicalNodeAdoptionService.js';
 import { startMaintenanceTicketCron } from './services/maintenanceTicketService.js';
 import { startLanternStateScheduler } from './services/lanternStateService.js';
 
@@ -50,7 +53,10 @@ import deviceRoutes from './routes/deviceRoutes.js';
 import otbrRoutes from './routes/otbrRoutes.js';
 import profileRoutes from './routes/profileRoutes.js';
 import kwhRoutes from './routes/kwhRoutes.js';
-import analyticsRoutes, { startNightSummaryWarmup, startNightTrendWarmup } from './routes/analyticsRoutes.js';
+import analyticsRoutes, {
+  startNightSummaryWarmup,
+  startNightTrendWarmup,
+} from './routes/analyticsRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
 import eventRoutes from './routes/eventRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
@@ -85,8 +91,14 @@ import {
   startHistoricalWarmup,
   startOverviewSnapshotStore,
 } from './controllers/analyticsController.js';
-import { ruleEngineGateStatus, startRuleEngineGateWatchdog } from './services/ruleEngineGateWatchdog.js';
-import { cachedRulesetStatus, startRulesetReconciliation } from './services/rulesetReconciliationService.js';
+import {
+  ruleEngineGateStatus,
+  startRuleEngineGateWatchdog,
+} from './services/ruleEngineGateWatchdog.js';
+import {
+  cachedRulesetStatus,
+  startRulesetReconciliation,
+} from './services/rulesetReconciliationService.js';
 import { heavyAnalyticsLane } from './utils/requestLane.js';
 
 // Models
@@ -147,7 +159,7 @@ function shouldSkipRequestLog(req) {
  */
 const NIGHT_DAILY_FIRST_PASS_CRON = '5 7 * * *';
 const NIGHT_DAILY_CONSOLIDATION_CRON = String(
-  process.env.NIGHT_DAILY_CONSOLIDATION_CRON || '20 9 * * *'
+  process.env.NIGHT_DAILY_CONSOLIDATION_CRON || '20 9 * * *',
 ).trim();
 
 /*
@@ -172,7 +184,8 @@ function malaysiaTimeOn(operationDate, cronExpression) {
 async function nightDailyCatchUpReason(operationDate, now = new Date()) {
   const firstPassAt = malaysiaTimeOn(operationDate, NIGHT_DAILY_FIRST_PASS_CRON);
   if (!firstPassAt || now < firstPassAt) return null;
-  const [night] = await sequelize.query(`
+  const [night] = await sequelize.query(
+    `
     SELECT
       count(*)::int AS rows,
       count(*) FILTER (
@@ -182,7 +195,9 @@ async function nightDailyCatchUpReason(operationDate, now = new Date()) {
       max(classification_replayed_at) AS replayed_at
     FROM night_operation_lantern_daily
     WHERE operation_date = :operationDate::date
-  `, { replacements: { operationDate }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { operationDate }, type: QueryTypes.SELECT },
+  );
   if (!night?.rows) return 'no rows stored';
   if (night.unreplayed) return `${night.unreplayed} rows not replayed after their last write`;
   const consolidationAt = malaysiaTimeOn(operationDate, NIGHT_DAILY_CONSOLIDATION_CRON);
@@ -228,8 +243,8 @@ function startNightOperationDailyCron() {
 
   if (!cron.validate(NIGHT_DAILY_CONSOLIDATION_CRON)) {
     console.error(
-      `[night-daily] invalid NIGHT_DAILY_CONSOLIDATION_CRON: ${NIGHT_DAILY_CONSOLIDATION_CRON}`
-      + ' — the night will not be re-stated after late telemetry arrives'
+      `[night-daily] invalid NIGHT_DAILY_CONSOLIDATION_CRON: ${NIGHT_DAILY_CONSOLIDATION_CRON}` +
+        ' — the night will not be re-stated after late telemetry arrives',
     );
     return;
   }
@@ -244,7 +259,9 @@ function startNightOperationDailyCron() {
 
 function isSelmosSyncEnabled() {
   return !['0', 'false', 'no', 'off'].includes(
-    String(process.env.SELMOS_SYNC_ENABLED || 'true').trim().toLowerCase()
+    String(process.env.SELMOS_SYNC_ENABLED || 'true')
+      .trim()
+      .toLowerCase(),
   );
 }
 
@@ -254,7 +271,9 @@ function startSelmosSyncCron(io) {
     return;
   }
   if (!isSelmosIngestEnabled()) {
-    console.log('[selmos-sync] disabled by SELMOS_INGEST_ENABLED -- no SELMOS heartbeats are pulled');
+    console.log(
+      '[selmos-sync] disabled by SELMOS_INGEST_ENABLED -- no SELMOS heartbeats are pulled',
+    );
     return;
   }
 
@@ -273,34 +292,35 @@ function startSelmosSyncCron(io) {
     try {
       const result = await syncSelmosStatuses({ source, io });
       console.log(
-        `[selmos-sync] ${source} complete: `
-        + `fetched=${result.fetched} `
-        + `valid=${result.valid} `
-        + `invalid=${result.invalid} `
-        + `latest_updated=${result.stored_latest} `
-        + `latest_unchanged=${result.unchanged_latest} `
-        + `history_attempted=${result.stored_history_attempted} `
-        + `v2_evaluated=${result.v2_evaluated} `
-        + `v2_skipped=${result.v2_skipped} `
-        + `v2_failed=${result.v2_failed} `
-        + `v2_deferred=${result.v2_deferred}`
+        `[selmos-sync] ${source} complete: ` +
+          `fetched=${result.fetched} ` +
+          `valid=${result.valid} ` +
+          `invalid=${result.invalid} ` +
+          `latest_updated=${result.stored_latest} ` +
+          `latest_unchanged=${result.unchanged_latest} ` +
+          `history_attempted=${result.stored_history_attempted} ` +
+          `v2_evaluated=${result.v2_evaluated} ` +
+          `v2_skipped=${result.v2_skipped} ` +
+          `v2_failed=${result.v2_failed} ` +
+          `v2_deferred=${result.v2_deferred}`,
       );
       if (result.invalid > 0) {
-        console.warn(
-          '[selmos-sync] invalid status samples:',
-          result.invalid_samples
-        );
+        console.warn('[selmos-sync] invalid status samples:', result.invalid_samples);
       }
     } catch (err) {
       console.error(`[selmos-sync] ${source} failed:`, err.message);
     }
   };
 
-  cron.schedule(expression, () => {
-    void runSync('scheduled');
-  }, {
-    timezone: 'Asia/Kuala_Lumpur',
-  });
+  cron.schedule(
+    expression,
+    () => {
+      void runSync('scheduled');
+    },
+    {
+      timezone: 'Asia/Kuala_Lumpur',
+    },
+  );
 
   console.log(`[selmos-sync] scheduled with ${expression} (Asia/Kuala_Lumpur)`);
   void runSync('startup');
@@ -308,7 +328,9 @@ function startSelmosSyncCron(io) {
 
 function startSelmosRawTelemetryCron(io) {
   const enabled = !['0', 'false', 'no', 'off'].includes(
-    String(process.env.SELMOS_RAW_SWEEP_ENABLED || 'true').trim().toLowerCase()
+    String(process.env.SELMOS_RAW_SWEEP_ENABLED || 'true')
+      .trim()
+      .toLowerCase(),
   );
   if (!enabled) {
     console.log('[selmos-raw-sweep] disabled by SELMOS_RAW_SWEEP_ENABLED');
@@ -330,20 +352,24 @@ function startSelmosRawTelemetryCron(io) {
     try {
       const result = await syncSelmosRawTelemetryBatch({ source, io });
       console.log(
-        `[selmos-raw-sweep] ${source}: ${result.stored_extended}/${result.attempted} extended, `
-        + `${result.stored_fallback} fallback, `
-        + `${result.failed} failed, ${result.coverage.percentage}% coverage`
+        `[selmos-raw-sweep] ${source}: ${result.stored_extended}/${result.attempted} extended, ` +
+          `${result.stored_fallback} fallback, ` +
+          `${result.failed} failed, ${result.coverage.percentage}% coverage`,
       );
     } catch (error) {
       console.error(`[selmos-raw-sweep] ${source} failed:`, error.message);
     }
   };
 
-  cron.schedule(expression, () => {
-    void runSweep('scheduled');
-  }, {
-    timezone: 'Asia/Kuala_Lumpur',
-  });
+  cron.schedule(
+    expression,
+    () => {
+      void runSweep('scheduled');
+    },
+    {
+      timezone: 'Asia/Kuala_Lumpur',
+    },
+  );
 
   console.log(`[selmos-raw-sweep] scheduled with ${expression} (Asia/Kuala_Lumpur)`);
 }
@@ -362,7 +388,9 @@ function startBlackoutFreshnessCron(io) {
       const result = await expireStaleBlackoutIncidents({ io });
       await reconcileFreshNativeBlackoutGroups({ io });
       if (result.resolved) {
-        console.log(`[blackout] resolved ${result.resolved} group(s) older than the live one-hour window`);
+        console.log(
+          `[blackout] resolved ${result.resolved} group(s) older than the live one-hour window`,
+        );
       }
     } catch (error) {
       console.error('[blackout] freshness reconciliation failed:', error.message);
@@ -379,7 +407,9 @@ function startDayBurnerResetCron(io) {
     try {
       const result = await resetActiveDayBurnersForOperationWindow({ io, now: new Date() });
       if (!result.skipped && result.resolved > 0) {
-        console.log(`[streetlight-v2][day-burner-reset] ${source}: resolved ${result.resolved} active R04 state(s)`);
+        console.log(
+          `[streetlight-v2][day-burner-reset] ${source}: resolved ${result.resolved} active R04 state(s)`,
+        );
       }
     } catch (error) {
       console.error(`[streetlight-v2][day-burner-reset] ${source} failed:`, error.message);
@@ -430,7 +460,7 @@ app.use(
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-  })
+  }),
 );
 
 app.use((req, res, next) => {
@@ -447,7 +477,7 @@ app.use(
     stream: {
       write: (message) => log.info({ source: 'morgan' }, message.trim()),
     },
-  })
+  }),
 );
 
 app.use(
@@ -457,14 +487,10 @@ app.use(
       ignore: shouldSkipRequestLog,
     },
     redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers.cookie',
-        'req.headers["x-api-key"]',
-      ],
+      paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]'],
       censor: '[redacted]',
     },
-  })
+  }),
 );
 
 /**
@@ -604,14 +630,17 @@ async function ensurePreSyncCompatibilitySchema() {
   // A lantern's own parliament (models/Device.js). Checked first because the
   // ALTER takes an exclusive lock even when the column exists, and an overview
   // query left running by the previous container would hold it up.
-  const [devicesParlimen] = await sequelize.query(`
+  const [devicesParlimen] = await sequelize.query(
+    `
     SELECT
       to_regclass('public.devices') IS NOT NULL AS has_table,
       EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'parlimen'
       ) AS has_column
-  `, { type: QueryTypes.SELECT });
+  `,
+    { type: QueryTypes.SELECT },
+  );
   if (devicesParlimen?.has_table && !devicesParlimen.has_column) {
     await startupDdl('ALTER TABLE devices ADD COLUMN IF NOT EXISTS parlimen VARCHAR(255)');
   }
@@ -807,7 +836,9 @@ async function startServer() {
       const adminUsername = normalizeUsername(process.env.ACCOUNT_ADMIN_USERNAME || 'admin');
       const adminPassword = String(process.env.ACCOUNT_ADMIN_PASSWORD || '');
       const [adminUser] = await AccountUser.findOrCreate({
-        where: { email: String(process.env.ACCOUNT_ADMIN_EMAIL || 'wan.ahmad@dbkl.gov.my').toLowerCase() },
+        where: {
+          email: String(process.env.ACCOUNT_ADMIN_EMAIL || 'wan.ahmad@dbkl.gov.my').toLowerCase(),
+        },
         defaults: {
           username: adminUsername,
           password_hash: adminPassword ? hashPassword(adminPassword) : null,
@@ -822,14 +853,15 @@ async function startServer() {
       });
       const adminChanges = {};
       if (!adminUser.username) adminChanges.username = adminUsername;
-      if (!adminUser.password_hash && adminPassword) adminChanges.password_hash = hashPassword(adminPassword);
+      if (!adminUser.password_hash && adminPassword)
+        adminChanges.password_hash = hashPassword(adminPassword);
       if (Object.keys(adminChanges).length) await adminUser.update(adminChanges);
       await startupDdl(
-        'CREATE UNIQUE INDEX IF NOT EXISTS account_users_username_unique ON account_users (username)'
+        'CREATE UNIQUE INDEX IF NOT EXISTS account_users_username_unique ON account_users (username)',
       );
       if (!adminUser.password_hash && !adminPassword) {
         console.warn(
-          '[account] Set ACCOUNT_ADMIN_PASSWORD to enable username/password sign-in for the administrator.'
+          '[account] Set ACCOUNT_ADMIN_PASSWORD to enable username/password sign-in for the administrator.',
         );
       }
       console.log('✅ Database synced');
@@ -848,7 +880,7 @@ async function startServer() {
     } catch (dbErr) {
       console.error(
         '[startup] Database initialization failed; API will still listen and /api/health will report DB status:',
-        dbErr.message
+        dbErr.message,
       );
     }
 
@@ -882,9 +914,9 @@ async function startServer() {
     server.listen(port, '0.0.0.0', () => {
       log.info(`🚀 S5 API + Socket.IO running on port ${port}`);
       void prewarmBasemapTiles()
-        .then((result) => console.log(
-          `[basemap] prewarm complete: ${result.warmed}/${result.total} tiles ready`
-        ))
+        .then((result) =>
+          console.log(`[basemap] prewarm complete: ${result.warmed}/${result.total} tiles ready`),
+        )
         .catch((error) => console.warn('[basemap] prewarm failed:', error.message));
     });
 

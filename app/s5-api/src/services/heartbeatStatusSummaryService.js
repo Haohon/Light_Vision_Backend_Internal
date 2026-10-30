@@ -2,9 +2,17 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
 export const STATUS_SUMMARY_CODES = Object.freeze([
-  'H1', 'H2', 'H3', 'H4',
-  'E1', 'E2', 'E3', 'E4',
-  'NO1', 'NO2', 'NO3',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'E1',
+  'E2',
+  'E3',
+  'E4',
+  'NO1',
+  'NO2',
+  'NO3',
 ]);
 
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -33,21 +41,41 @@ export function normalizeStatusSummaryAck(raw) {
   if (STATUS_SUMMARY_CODES.includes(text)) return text;
 
   const aliases = {
-    '0X20': 'H1', '20': 'H1',
-    '0X21': 'H2', '21': 'H2',
-    '0X40': 'H3', '40': 'H3',
-    '0X41': 'H4', '41': 'H4',
-    '0X10': 'H1', '10': 'H1',
-    '0X11': 'H2', '11': 'H2',
-    '0X12': 'H3', '12': 'H3',
-    '0X13': 'H4', '13': 'H4',
-    '0X30': 'E1', '30': 'E1', '48': 'E1',
-    '0X31': 'E2', '31': 'E2', '49': 'E2',
-    '0X32': 'E3', '32': 'E3',
-    '0X33': 'E4', '33': 'E4',
-    '0X50': 'NO1', '50': 'NO1', '80': 'NO1',
-    '0X51': 'NO2', '51': 'NO2', '81': 'NO2',
-    '0X52': 'NO3', '52': 'NO3', '82': 'NO3',
+    '0X20': 'H1',
+    20: 'H1',
+    '0X21': 'H2',
+    21: 'H2',
+    '0X40': 'H3',
+    40: 'H3',
+    '0X41': 'H4',
+    41: 'H4',
+    '0X10': 'H1',
+    10: 'H1',
+    '0X11': 'H2',
+    11: 'H2',
+    '0X12': 'H3',
+    12: 'H3',
+    '0X13': 'H4',
+    13: 'H4',
+    '0X30': 'E1',
+    30: 'E1',
+    48: 'E1',
+    '0X31': 'E2',
+    31: 'E2',
+    49: 'E2',
+    '0X32': 'E3',
+    32: 'E3',
+    '0X33': 'E4',
+    33: 'E4',
+    '0X50': 'NO1',
+    50: 'NO1',
+    80: 'NO1',
+    '0X51': 'NO2',
+    51: 'NO2',
+    81: 'NO2',
+    '0X52': 'NO3',
+    52: 'NO3',
+    82: 'NO3',
   };
 
   return aliases[text] || null;
@@ -86,12 +114,13 @@ function formatWindowLabel(windowStartMs) {
 }
 
 function buildWindowLabel(windowStartMs) {
-  const formatDate = (date) => date.toLocaleDateString('en-GB', {
-    timeZone: 'Asia/Kuala_Lumpur',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const formatDate = (date) =>
+    date.toLocaleDateString('en-GB', {
+      timeZone: 'Asia/Kuala_Lumpur',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
 
   return `${formatDate(new Date(windowStartMs))} 19:00 → ${formatDate(new Date(windowStartMs + WINDOW_MS))} 19:00`;
 }
@@ -113,7 +142,10 @@ export function makeEmptyStatusSummary(windowStartMs = getActiveStatusWindow().s
   };
 }
 
-export function aggregateStatusSummaryRows(rows = [], windowStartMs = getActiveStatusWindow().startMs) {
+export function aggregateStatusSummaryRows(
+  rows = [],
+  windowStartMs = getActiveStatusWindow().startMs,
+) {
   const summaries = new Map();
 
   for (const row of rows) {
@@ -162,7 +194,7 @@ async function queryAllNodeStatusSummaries(window) {
         end: new Date(window.endMs),
       },
       type: QueryTypes.SELECT,
-    }
+    },
   );
 
   return aggregateStatusSummaryRows(rows, window.startMs);
@@ -240,7 +272,7 @@ export async function queryStatusSummaryForAliases(aliases, { now = Date.now() }
         aliases: normalizedAliases,
       },
       type: QueryTypes.SELECT,
-    }
+    },
   );
 
   const summaries = aggregateStatusSummaryRows(rows, window.startMs);

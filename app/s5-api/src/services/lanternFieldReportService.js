@@ -17,18 +17,21 @@ const OPEN_REPORT_CACHE_TTL_MS = 15_000;
 let revision = 0;
 let cached = null;
 
-export const normalizeFieldReportIdentity = (value) => (
-  String(value ?? '').trim().replace(/^0x/i, '').toUpperCase()
-);
+export const normalizeFieldReportIdentity = (value) =>
+  String(value ?? '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 // The identities a lantern can be matched on, in the order a report's
 // identity_key is chosen from. Never lantern_id: across the 40,490 map points
 // (2026-09-30) node_id is unique and always present, while lantern_id repeats
 // -- "DEFAULT" on 1,842 SELMOS lanterns, "1" on 466 -- so matching on it would
 // mark hundreds of unrelated lanterns out of service.
-export const fieldReportIdentities = (record = {}) => [
-  record.node_id, record.eui64, record.identity_key,
-].map(normalizeFieldReportIdentity).filter((value) => value && value !== '-' && value !== 'DEFAULT' && value !== 'NULL');
+export const fieldReportIdentities = (record = {}) =>
+  [record.node_id, record.eui64, record.identity_key]
+    .map(normalizeFieldReportIdentity)
+    .filter((value) => value && value !== '-' && value !== 'DEFAULT' && value !== 'NULL');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -51,7 +54,14 @@ export function lifecycleEndFor(foundAt, days) {
  * default. Either way within the category's range. { days, endsAt } or
  * { error }.
  */
-export function chooseLifecyclePeriod({ foundAt, days = null, endsAt = null, defaultDays, min = 1, max = 365 } = {}) {
+export function chooseLifecyclePeriod({
+  foundAt,
+  days = null,
+  endsAt = null,
+  defaultDays,
+  min = 1,
+  max = 365,
+} = {}) {
   const foundMs = new Date(foundAt).getTime();
   if (!Number.isFinite(foundMs)) return { error: 'The start date is not valid' };
   const outOfRange = { error: `The period must be between ${min} and ${max} days` };
@@ -121,7 +131,17 @@ export async function loadOpenFieldReportIndex() {
   }
   const promise = LanternFieldReport.findAll({
     where: { status: 'open' },
-    attributes: ['id', 'identity_key', 'node_id', 'eui64', 'found_at', 'reported_by_name', 'problem_type', 'lifecycle_ends_at', 'hidden_from_map'],
+    attributes: [
+      'id',
+      'identity_key',
+      'node_id',
+      'eui64',
+      'found_at',
+      'reported_by_name',
+      'problem_type',
+      'lifecycle_ends_at',
+      'hidden_from_map',
+    ],
     raw: true,
   }).then(buildOpenFieldReportIndex);
   const entry = { at: now, revision, promise };
@@ -141,7 +161,11 @@ export async function loadOpenFieldReportIndex() {
 let replacedCache = null;
 export async function loadRecentReplacements({ withinDays = 180 } = {}) {
   const now = Date.now();
-  if (replacedCache && replacedCache.revision === revision && now - replacedCache.at < OPEN_REPORT_CACHE_TTL_MS) {
+  if (
+    replacedCache &&
+    replacedCache.revision === revision &&
+    now - replacedCache.at < OPEN_REPORT_CACHE_TTL_MS
+  ) {
     return replacedCache.promise;
   }
   const promise = LanternFieldReport.findAll({
@@ -153,9 +177,13 @@ export async function loadRecentReplacements({ withinDays = 180 } = {}) {
     for (const row of rows) {
       const closedMs = new Date(row.closed_at).getTime();
       if (!Number.isFinite(closedMs) || now - closedMs > withinDays * 24 * 60 * 60 * 1000) continue;
-      const identities = [...fieldReportIdentities(row), normalizeFieldReportIdentity(row.replacement_node_id)].filter(Boolean);
+      const identities = [
+        ...fieldReportIdentities(row),
+        normalizeFieldReportIdentity(row.replacement_node_id),
+      ].filter(Boolean);
       for (const identity of identities) {
-        if (!byIdentity.has(identity) || byIdentity.get(identity) < closedMs) byIdentity.set(identity, closedMs);
+        if (!byIdentity.has(identity) || byIdentity.get(identity) < closedMs)
+          byIdentity.set(identity, closedMs);
       }
     }
     return byIdentity;
@@ -190,7 +218,7 @@ export function applyFieldReportIndex(points, index, nowMs = Date.now()) {
     point.field_report_id = report ? report.id : null;
     // Which lifecycle exception it is (FIELD_REPORT_PROBLEM_TYPES). A scalar,
     // like the id.
-    point.field_report_type = report ? (report.problem_type || 'node_issue') : null;
+    point.field_report_type = report ? report.problem_type || 'node_issue' : null;
     // Its lifecycle period has ended: the operator is asked to extend it or
     // decommission the lantern. The marker itself does not change.
     point.field_report_review_due = report ? isFieldReportReviewDue(report, nowMs) : false;

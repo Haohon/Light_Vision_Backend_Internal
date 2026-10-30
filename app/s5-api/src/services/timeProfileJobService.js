@@ -21,12 +21,14 @@ const normEui64 = (value) => norm(value).replace(/^0x/i, '').toUpperCase();
 const groupProfileOwnerKey = (groupId) => `__GROUP__:${normUpper(groupId)}`;
 const PROFILE_STAGE_KEYS = ['t_on', 't1', 't2', 't3', 't4', 't5', 't_off'];
 const ENABLE_STAGE_KEYS = new Set(['t1', 't2', 't3', 't4', 't5']);
-export const FTD_TIME_PROFILE_PUSH_ENABLED = String(
-  process.env.FTD_TIME_PROFILE_PUSH_ENABLED || 'false'
-).trim().toLowerCase() === 'true';
+export const FTD_TIME_PROFILE_PUSH_ENABLED =
+  String(process.env.FTD_TIME_PROFILE_PUSH_ENABLED || 'false')
+    .trim()
+    .toLowerCase() === 'true';
 export const FTD_TIME_PROFILE_BLOCK_REASON =
   'Node-FTD firmware 1.0.1 crashes on /snode/time_profile. Profile saved in server DB only. Use set_active_profile for existing device profiles.';
-const UNSAFE_TIME_PROFILE_DETAIL = 'Node-FTD firmware currently cannot safely accept /snode/time_profile.';
+const UNSAFE_TIME_PROFILE_DETAIL =
+  'Node-FTD firmware currently cannot safely accept /snode/time_profile.';
 
 function parseStageInt(value, min, max, path, errors) {
   if (value === undefined || value === null || value === '') {
@@ -50,7 +52,9 @@ function parseStageInt(value, min, max, path, errors) {
 
 function stageFromLegacyTime(stage = {}) {
   if (!stage.time) return stage;
-  const [h = 0, m = 0] = String(stage.time || '00:00').split(':').map(Number);
+  const [h = 0, m = 0] = String(stage.time || '00:00')
+    .split(':')
+    .map(Number);
   return {
     ...stage,
     h: Number.isFinite(h) ? h : stage.h,
@@ -89,7 +93,9 @@ function validateAndNormalizeFirmwareProfile(profile = {}, fallbackId = 0, label
     errors.push(`${label}.p_id must be between 0 and 5`);
   }
 
-  const out = { p_id: Number.isInteger(profileId) ? Math.max(0, Math.min(5, profileId)) : fallbackId };
+  const out = {
+    p_id: Number.isInteger(profileId) ? Math.max(0, Math.min(5, profileId)) : fallbackId,
+  };
 
   if (Array.isArray(profile)) {
     if (profile.length !== PROFILE_STAGE_KEYS.length) {
@@ -142,7 +148,11 @@ function normalizeProfileSet(profiles, label = 'profiles') {
   }
 
   const normalized = Array.from({ length: 6 }, (_, index) => {
-    const result = validateAndNormalizeFirmwareProfile(profiles[index] || {}, index, `${label}[${index}]`);
+    const result = validateAndNormalizeFirmwareProfile(
+      profiles[index] || {},
+      index,
+      `${label}[${index}]`,
+    );
     errors.push(...result.errors);
     return result.profile;
   });
@@ -295,10 +305,7 @@ async function resolveSingleTarget(targetType, targetValue) {
 }
 
 export function buildTimeProfileGroupTargets(devices = [], otbrs = []) {
-  return validTargets([
-    ...devices.map(deviceTarget),
-    ...otbrs.map(otbrTarget),
-  ]);
+  return validTargets([...devices.map(deviceTarget), ...otbrs.map(otbrTarget)]);
 }
 
 export async function resolveTimeProfileTargets(targetType, targetValue) {
@@ -334,16 +341,16 @@ export async function createTimeProfileJob(input = {}) {
   const scheduledTime = parseScheduleTime(input.scheduled_time || input.scheduledTime);
   const gapSeconds = Math.max(0, Number(input.gap_seconds ?? input.gapSeconds ?? 2));
   const profileIndex = normalizeProfileIndex(
-    input.index
-      ?? input.profile_index
-      ?? input.profileId
-      ?? input.p_id
-      ?? input.profile?.p_id
-      ?? input.ftd_payload?.index
+    input.index ??
+      input.profile_index ??
+      input.profileId ??
+      input.p_id ??
+      input.profile?.p_id ??
+      input.ftd_payload?.index,
   );
 
   console.log(
-    `TIME_PROFILE_JOB|event=normalize_index raw_index=${input.index ?? '-'} raw_profile_index=${input.profile_index ?? '-'} raw_p_id=${input.p_id ?? '-'} normalized=${profileIndex ?? '-'}`
+    `TIME_PROFILE_JOB|event=normalize_index raw_index=${input.index ?? '-'} raw_profile_index=${input.profile_index ?? '-'} raw_p_id=${input.p_id ?? '-'} normalized=${profileIndex ?? '-'}`,
   );
 
   if (!['lantern_id', 'group_id', 'eui64', 'node_id'].includes(targetType)) {
@@ -357,16 +364,16 @@ export async function createTimeProfileJob(input = {}) {
   if (!targets.length) throw new Error(`No targets found for ${targetType}:${targetValue}`);
   if (!FTD_TIME_PROFILE_PUSH_ENABLED) {
     console.log(
-      `TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=${targetType} target_value=${norm(targetValue)}`
+      `TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=${targetType} target_value=${norm(targetValue)}`,
     );
     console.log(
-      `TIME_PROFILE_JOB|event=db_saved_only profile_index=${profileIndex ?? '-'} scope=${scope} target=${norm(targetValue)}`
+      `TIME_PROFILE_JOB|event=db_saved_only profile_index=${profileIndex ?? '-'} scope=${scope} target=${norm(targetValue)}`,
     );
   }
   if (targetType === 'group_id') {
     const skippedCount = targets.filter((target) => !target.eui64 || !target.otbr_id).length;
     console.log(
-      `TIME_PROFILE_JOB|event=resolve_group group_id=${normUpper(targetValue)} total=${targets.length} valid=${targets.length - skippedCount} skipped=${skippedCount}`
+      `TIME_PROFILE_JOB|event=resolve_group group_id=${normUpper(targetValue)} total=${targets.length} valid=${targets.length - skippedCount} skipped=${skippedCount}`,
     );
   }
 
@@ -377,7 +384,7 @@ export async function createTimeProfileJob(input = {}) {
     if (!input.profile) throw new Error('profile is required for single profile jobs');
     singleProfile = assertNormalizedProfile(
       { ...(input.profile || {}), p_id: profileIndex },
-      `profile[${profileIndex}]`
+      `profile[${profileIndex}]`,
     );
   }
 
@@ -386,7 +393,10 @@ export async function createTimeProfileJob(input = {}) {
     // 1) full profile set sent by frontend for the current target
     // 2) saved DB profile bundle owned by the target/group
     // 3) global config.json fallback
-    configProfiles = normalizeProfileSet(input.profiles || input.profile_set || [], 'input.profiles');
+    configProfiles = normalizeProfileSet(
+      input.profiles || input.profile_set || [],
+      'input.profiles',
+    );
     if (!configProfiles.length) {
       configProfiles = await readSavedProfilesForTarget(targetType, targetValue, targets);
     }
@@ -396,9 +406,10 @@ export async function createTimeProfileJob(input = {}) {
     if (!configProfiles.length) throw new Error('No profiles available for full_set job');
   }
 
-  const indexes = scope === 'full_set'
-    ? Array.from({ length: Math.min(configProfiles.length, 6) }, (_, index) => index)
-    : [profileIndex];
+  const indexes =
+    scope === 'full_set'
+      ? Array.from({ length: Math.min(configProfiles.length, 6) }, (_, index) => index)
+      : [profileIndex];
 
   const job = await TimeProfileJob.create({
     target_mode: targetType === 'group_id' ? 'group' : 'single',
@@ -427,17 +438,24 @@ export async function createTimeProfileJob(input = {}) {
         node_class: target.node_class,
         group_id: target.group_id,
         payload_snapshot: profile || null,
-        status: !FTD_TIME_PROFILE_PUSH_ENABLED || !target.eui64 || !target.otbr_id ? 'skipped' : 'pending',
+        status:
+          !FTD_TIME_PROFILE_PUSH_ENABLED || !target.eui64 || !target.otbr_id
+            ? 'skipped'
+            : 'pending',
         detail: !FTD_TIME_PROFILE_PUSH_ENABLED
           ? UNSAFE_TIME_PROFILE_DETAIL
-          : (target.eui64 && target.otbr_id ? null : 'missing eui64 or otbr_id'),
+          : target.eui64 && target.otbr_id
+            ? null
+            : 'missing eui64 or otbr_id',
       });
       if (!FTD_TIME_PROFILE_PUSH_ENABLED || !target.eui64 || !target.otbr_id) {
         const reason = !FTD_TIME_PROFILE_PUSH_ENABLED
           ? 'unsafe_ftd_time_profile_push'
-          : (!target.eui64 ? 'missing_eui64' : 'missing_otbr_id');
+          : !target.eui64
+            ? 'missing_eui64'
+            : 'missing_otbr_id';
         console.log(
-          `TIME_PROFILE_JOB|event=skip_device reason=${reason} lantern_id=${target.lantern_id || '-'} eui64=${target.eui64 || '-'} otbr_id=${target.otbr_id || '-'}`
+          `TIME_PROFILE_JOB|event=skip_device reason=${reason} lantern_id=${target.lantern_id || '-'} eui64=${target.eui64 || '-'} otbr_id=${target.otbr_id || '-'}`,
         );
       }
     }
@@ -448,7 +466,8 @@ export async function createTimeProfileJob(input = {}) {
 
 export async function executeTimeProfileJob(jobId) {
   const job = await TimeProfileJob.findByPk(jobId);
-  if (!job || ['completed', 'partial', 'failed', 'cancelled', 'running'].includes(job.status)) return job;
+  if (!job || ['completed', 'partial', 'failed', 'cancelled', 'running'].includes(job.status))
+    return job;
 
   job.status = 'running';
   job.started_at = job.started_at || new Date();
@@ -468,18 +487,22 @@ export async function executeTimeProfileJob(jobId) {
       attempt.detail = UNSAFE_TIME_PROFILE_DETAIL;
       await attempt.save();
       console.log(
-        `TIME_PROFILE_JOB|event=skip_device reason=unsafe_ftd_time_profile_push eui64=${attempt.eui64 || '-'} otbr_id=${attempt.otbr_id || '-'}`
+        `TIME_PROFILE_JOB|event=skip_device reason=unsafe_ftd_time_profile_push eui64=${attempt.eui64 || '-'} otbr_id=${attempt.otbr_id || '-'}`,
       );
     }
-    const skipped = await TimeProfileAttempt.count({ where: { job_id: job.id, status: 'skipped' } });
+    const skipped = await TimeProfileAttempt.count({
+      where: { job_id: job.id, status: 'skipped' },
+    });
     job.completed_at = new Date();
     job.status = 'partial';
     job.detail = `blocked=true reason=${FTD_TIME_PROFILE_BLOCK_REASON} sent=0 failed=0 skipped=${skipped} per_otbr={}`;
     await job.save();
     console.log(
-      `TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=${job.target_type} target_value=${job.target_value}`
+      `TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=${job.target_type} target_value=${job.target_value}`,
     );
-    console.log(`TIME_PROFILE_JOB|event=complete job_id=${job.id} sent=0 skipped=${skipped} failed=0`);
+    console.log(
+      `TIME_PROFILE_JOB|event=complete job_id=${job.id} sent=0 skipped=${skipped} failed=0`,
+    );
     return job;
   }
 
@@ -492,7 +515,7 @@ export async function executeTimeProfileJob(jobId) {
         profile: attempt.payload_snapshot || job.profile_snapshot,
       });
       console.log(
-        `TIME_PROFILE_JOB|event=build_ftd_payload target=${attempt.eui64} index=${ftdPayload.index} payload=${JSON.stringify(ftdPayload)}`
+        `TIME_PROFILE_JOB|event=build_ftd_payload target=${attempt.eui64} index=${ftdPayload.index} payload=${JSON.stringify(ftdPayload)}`,
       );
       const payload = {
         ...ftdPayload,
@@ -505,7 +528,7 @@ export async function executeTimeProfileJob(jobId) {
         node_class: attempt.node_class,
       };
       console.log(
-        `TIME_PROFILE_JOB|event=publish_device otbr_id=${attempt.otbr_id} eui64=${attempt.eui64} index=${ftdPayload.index}`
+        `TIME_PROFILE_JOB|event=publish_device otbr_id=${attempt.otbr_id} eui64=${attempt.eui64} index=${ftdPayload.index}`,
       );
       await publishTimeProfile(attempt.otbr_id, payload);
       attempt.status = 'sent';
@@ -527,7 +550,9 @@ export async function executeTimeProfileJob(jobId) {
   job.status = failed > 0 || skipped > 0 ? (sent > 0 ? 'partial' : 'failed') : 'completed';
   job.detail = `sent=${sent} failed=${failed} skipped=${skipped} per_otbr=${JSON.stringify(perOtbr)}`;
   await job.save();
-  console.log(`TIME_PROFILE_JOB|event=complete job_id=${job.id} sent=${sent} skipped=${skipped} failed=${failed}`);
+  console.log(
+    `TIME_PROFILE_JOB|event=complete job_id=${job.id} sent=${sent} skipped=${skipped} failed=${failed}`,
+  );
   return job;
 }
 
@@ -536,7 +561,7 @@ export async function createActiveProfileJob(input = {}) {
   const targetValue = input.target_value || input.targetId || input.targetValue;
   const activeProfile = normalizeProfileIndex(input.active_profile ?? input.activeProfile);
   console.log(
-    `ACTIVE_PROFILE_JOB|event=normalize_active_profile raw_active_profile=${input.active_profile ?? '-'} raw_activeProfile=${input.activeProfile ?? '-'} normalized=${activeProfile ?? '-'}`
+    `ACTIVE_PROFILE_JOB|event=normalize_active_profile raw_active_profile=${input.active_profile ?? '-'} raw_activeProfile=${input.activeProfile ?? '-'} normalized=${activeProfile ?? '-'}`,
   );
   const scheduledTime = parseScheduleTime(input.scheduled_time || input.scheduledTime);
   const gapSeconds = Math.max(0, Number(input.gap_seconds ?? input.gapSeconds ?? 2));
@@ -552,7 +577,7 @@ export async function createActiveProfileJob(input = {}) {
   if (targetType === 'group_id') {
     const skippedCount = targets.filter((target) => !target.eui64 || !target.otbr_id).length;
     console.log(
-      `ACTIVE_PROFILE_JOB|event=resolve_group group_id=${normUpper(targetValue)} total=${targets.length} valid=${targets.length - skippedCount} skipped=${skippedCount}`
+      `ACTIVE_PROFILE_JOB|event=resolve_group group_id=${normUpper(targetValue)} total=${targets.length} valid=${targets.length - skippedCount} skipped=${skippedCount}`,
     );
   }
 
@@ -568,33 +593,36 @@ export async function createActiveProfileJob(input = {}) {
     status: scheduledTime ? 'scheduled' : 'created',
   });
 
-  await ActiveProfileAttempt.bulkCreate(targets.map((target) => {
-    if (!target.eui64 || !target.otbr_id) {
-      const reason = !target.eui64 ? 'missing_eui64' : 'missing_otbr_id';
-      console.log(
-        `ACTIVE_PROFILE_JOB|event=skip_device reason=${reason} lantern_id=${target.lantern_id || '-'} eui64=${target.eui64 || '-'} otbr_id=${target.otbr_id || '-'}`
-      );
-    }
-    return {
-      job_id: job.id,
-      active_profile: activeProfile,
-      lantern_id: target.lantern_id,
-      eui64: target.eui64,
-      otbr_id: target.otbr_id,
-      node_id: target.node_id,
-      node_class: target.node_class,
-      group_id: target.group_id,
-      status: target.eui64 && target.otbr_id ? 'pending' : 'skipped',
-      detail: target.eui64 && target.otbr_id ? null : 'missing eui64 or otbr_id',
-    };
-  }));
+  await ActiveProfileAttempt.bulkCreate(
+    targets.map((target) => {
+      if (!target.eui64 || !target.otbr_id) {
+        const reason = !target.eui64 ? 'missing_eui64' : 'missing_otbr_id';
+        console.log(
+          `ACTIVE_PROFILE_JOB|event=skip_device reason=${reason} lantern_id=${target.lantern_id || '-'} eui64=${target.eui64 || '-'} otbr_id=${target.otbr_id || '-'}`,
+        );
+      }
+      return {
+        job_id: job.id,
+        active_profile: activeProfile,
+        lantern_id: target.lantern_id,
+        eui64: target.eui64,
+        otbr_id: target.otbr_id,
+        node_id: target.node_id,
+        node_class: target.node_class,
+        group_id: target.group_id,
+        status: target.eui64 && target.otbr_id ? 'pending' : 'skipped',
+        detail: target.eui64 && target.otbr_id ? null : 'missing eui64 or otbr_id',
+      };
+    }),
+  );
 
   return job;
 }
 
 export async function executeActiveProfileJob(jobId) {
   const job = await ActiveProfileJob.findByPk(jobId);
-  if (!job || ['completed', 'partial', 'failed', 'cancelled', 'running'].includes(job.status)) return job;
+  if (!job || ['completed', 'partial', 'failed', 'cancelled', 'running'].includes(job.status))
+    return job;
 
   job.status = 'running';
   job.started_at = job.started_at || new Date();
@@ -613,9 +641,14 @@ export async function executeActiveProfileJob(jobId) {
       attempt.status = 'sending';
       await attempt.save();
       console.log(
-        `ACTIVE_PROFILE_JOB|event=publish_device otbr_id=${attempt.otbr_id} eui64=${attempt.eui64} active_profile=${attempt.active_profile}`
+        `ACTIVE_PROFILE_JOB|event=publish_device otbr_id=${attempt.otbr_id} eui64=${attempt.eui64} active_profile=${attempt.active_profile}`,
       );
-      await publishSetActiveProfile(attempt.otbr_id, 'eui64', attempt.eui64, attempt.active_profile);
+      await publishSetActiveProfile(
+        attempt.otbr_id,
+        'eui64',
+        attempt.eui64,
+        attempt.active_profile,
+      );
       attempt.status = 'sent';
       attempt.sent_at = new Date();
       attempt.detail = null;
@@ -630,12 +663,16 @@ export async function executeActiveProfileJob(jobId) {
     if (Number(job.gap_seconds) > 0) await sleep(Number(job.gap_seconds) * 1000);
   }
 
-  const skipped = await ActiveProfileAttempt.count({ where: { job_id: job.id, status: 'skipped' } });
+  const skipped = await ActiveProfileAttempt.count({
+    where: { job_id: job.id, status: 'skipped' },
+  });
   job.completed_at = new Date();
   job.status = failed > 0 || skipped > 0 ? (sent > 0 ? 'partial' : 'failed') : 'completed';
   job.detail = `sent=${sent} failed=${failed} skipped=${skipped} per_otbr=${JSON.stringify(perOtbr)}`;
   await job.save();
-  console.log(`ACTIVE_PROFILE_JOB|event=complete job_id=${job.id} sent=${sent} skipped=${skipped} failed=${failed}`);
+  console.log(
+    `ACTIVE_PROFILE_JOB|event=complete job_id=${job.id} sent=${sent} skipped=${skipped} failed=${failed}`,
+  );
   return job;
 }
 
@@ -710,12 +747,16 @@ export function expectedBrightnessFromProfile(profile, at = new Date()) {
     };
   }
 
-  const stages = PROFILE_STAGE_KEYS
-    .map((key) => {
-      let stageAt = stageMinute(normalized[key]);
-      if (wrapsMidnight && stageAt < onMinute) stageAt += 1440;
-      return { key, minute: stageAt, dim: Number(normalized[key]?.d || 0), enabled: isStageEnabled(key, normalized[key]) };
-    })
+  const stages = PROFILE_STAGE_KEYS.map((key) => {
+    let stageAt = stageMinute(normalized[key]);
+    if (wrapsMidnight && stageAt < onMinute) stageAt += 1440;
+    return {
+      key,
+      minute: stageAt,
+      dim: Number(normalized[key]?.d || 0),
+      enabled: isStageEnabled(key, normalized[key]),
+    };
+  })
     .filter((stage) => stage.enabled)
     .sort((a, b) => a.minute - b.minute);
 
@@ -793,27 +834,32 @@ async function findProfileBundleForTarget(target) {
 // getExpectedProfileState and getProfileSwitchOnWindow so both read the same one.
 async function resolveActiveProfile(input = {}, at = new Date()) {
   const target = await resolveExpectedTarget(input);
-  const activeAttempt = target.eui64 ? await ActiveProfileAttempt.findOne({
-    where: {
-      eui64: target.eui64,
-      status: 'sent',
-      sent_at: { [Op.lte]: at },
-    },
-    order: [['sent_at', 'DESC']],
-  }) : null;
+  const activeAttempt = target.eui64
+    ? await ActiveProfileAttempt.findOne({
+        where: {
+          eui64: target.eui64,
+          status: 'sent',
+          sent_at: { [Op.lte]: at },
+        },
+        order: [['sent_at', 'DESC']],
+      })
+    : null;
 
   const bundle = await findProfileBundleForTarget(target);
-  const activeIndex = normalizeProfileIndex(activeAttempt?.active_profile) ?? bundle.active_profile ?? 0;
+  const activeIndex =
+    normalizeProfileIndex(activeAttempt?.active_profile) ?? bundle.active_profile ?? 0;
 
-  const profileAttempt = target.eui64 ? await TimeProfileAttempt.findOne({
-    where: {
-      eui64: target.eui64,
-      profile_index: activeIndex,
-      status: 'sent',
-      sent_at: { [Op.lte]: at },
-    },
-    order: [['sent_at', 'DESC']],
-  }) : null;
+  const profileAttempt = target.eui64
+    ? await TimeProfileAttempt.findOne({
+        where: {
+          eui64: target.eui64,
+          profile_index: activeIndex,
+          status: 'sent',
+          sent_at: { [Op.lte]: at },
+        },
+        order: [['sent_at', 'DESC']],
+      })
+    : null;
 
   const profile = profileAttempt?.payload_snapshot || bundle.profiles[activeIndex];
   if (!profile) throw new Error(`No profile ${activeIndex} found for target`);
@@ -831,12 +877,16 @@ export function profileSwitchOnMinute(profile) {
   const onMinute = stageMinute(normalized.t_on);
   const offMinute = stageMinute(normalized.t_off);
   const wrapsMidnight = onMinute > offMinute;
-  const lit = PROFILE_STAGE_KEYS
-    .filter((key) => key !== 't_off')
+  const lit = PROFILE_STAGE_KEYS.filter((key) => key !== 't_off')
     .map((key) => {
       let minute = stageMinute(normalized[key]);
       if (wrapsMidnight && minute < onMinute) minute += 1440;
-      return { key, minute, dim: Number(normalized[key]?.d || 0), enabled: isStageEnabled(key, normalized[key]) };
+      return {
+        key,
+        minute,
+        dim: Number(normalized[key]?.d || 0),
+        enabled: isStageEnabled(key, normalized[key]),
+      };
     })
     .filter((stage) => stage.enabled && stage.minute >= onMinute && stage.dim > 0)
     .sort((a, b) => a.minute - b.minute)[0];
@@ -862,7 +912,8 @@ export async function getExpectedProfileState(input = {}) {
   const at = input.at ? new Date(input.at) : new Date();
   if (Number.isNaN(at.getTime())) throw new Error('at must be a valid date');
 
-  const { target, profile, activeIndex, activeAttempt, profileAttempt, bundle } = await resolveActiveProfile(input, at);
+  const { target, profile, activeIndex, activeAttempt, profileAttempt, bundle } =
+    await resolveActiveProfile(input, at);
 
   const expected = expectedBrightnessFromProfile(profile, at);
   return {

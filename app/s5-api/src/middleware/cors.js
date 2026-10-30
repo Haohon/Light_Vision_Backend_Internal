@@ -7,5 +7,5 @@ export default cors({
     if (!origin || allow.includes(origin)) return cb(null, true);
     return cb(new Error('Not allowed by CORS'));
   },
-  credentials: true
+  credentials: true,
 });

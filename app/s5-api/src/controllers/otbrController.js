@@ -69,9 +69,7 @@ function parseNullableFloat(value) {
 }
 
 function compactObject(obj) {
-  return Object.fromEntries(
-    Object.entries(obj).filter(([, value]) => value !== undefined)
-  );
+  return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined));
 }
 
 function resolveStatus(row) {
@@ -89,7 +87,7 @@ function isFreshLastSeen(value) {
   if (!value) return false;
 
   const lastSeenMs = new Date(value).getTime();
-  return Number.isFinite(lastSeenMs) && (Date.now() - lastSeenMs) <= OFFLINE_TIMEOUT_MS;
+  return Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs <= OFFLINE_TIMEOUT_MS;
 }
 
 function withStatus(row) {
@@ -122,7 +120,8 @@ async function enrichOtbrRowsWithInventory(rows = []) {
     };
     const lanternKey = asset.lantern_id ? String(asset.lantern_id).trim().toUpperCase() : '';
     const euiKey = asset.eui64 ? normalizeEui64(asset.eui64) : '';
-    if (lanternKey && asset.pole_id && !byLantern.has(lanternKey)) byLantern.set(lanternKey, binding);
+    if (lanternKey && asset.pole_id && !byLantern.has(lanternKey))
+      byLantern.set(lanternKey, binding);
     if (euiKey && asset.pole_id && !byEui64.has(euiKey)) byEui64.set(euiKey, binding);
   });
 
@@ -204,17 +203,19 @@ function validateRegisterPayload(body) {
 async function refreshOnlineStateForRows(rows) {
   const now = Date.now();
 
-  await Promise.all(rows.map(async (row) => {
-    if (!row.last_seen_at || row.online !== true) return;
+  await Promise.all(
+    rows.map(async (row) => {
+      if (!row.last_seen_at || row.online !== true) return;
 
-    const lastSeenMs = new Date(row.last_seen_at).getTime();
+      const lastSeenMs = new Date(row.last_seen_at).getTime();
 
-    if (!Number.isFinite(lastSeenMs)) return;
+      if (!Number.isFinite(lastSeenMs)) return;
 
-    if ((now - lastSeenMs) > OFFLINE_TIMEOUT_MS) {
-      await row.update({ online: false });
-    }
-  }));
+      if (now - lastSeenMs > OFFLINE_TIMEOUT_MS) {
+        await row.update({ online: false });
+      }
+    }),
+  );
 }
 
 export async function listOTBR(req, res) {
@@ -291,7 +292,7 @@ export async function registerOTBR(req, res) {
           lon: payload.lon,
         },
       },
-      { returning: true }
+      { returning: true },
     );
 
     return res.json({
@@ -337,27 +338,29 @@ export async function updateOTBR(req, res) {
 
     const payload = validation.value;
 
-    await existing.update(compactObject({
-      otbr_type: payload.otbr_type,
-      otbr_id: payload.otbr_id,
-      eui64: payload.eui64,
-      ip: payload.ip,
-      hostname: payload.hostname,
-      lat: payload.lat,
-      lon: payload.lon,
-      parlimen: payload.parlimen,
-      group_id: payload.group_id,
-      dataset: {
-        ...(existing.dataset || {}),
-        ...(req.body?.dataset || {}),
+    await existing.update(
+      compactObject({
         otbr_type: payload.otbr_type,
+        otbr_id: payload.otbr_id,
         eui64: payload.eui64,
-        parlimen: payload.parlimen,
-        group_id: payload.group_id,
+        ip: payload.ip,
+        hostname: payload.hostname,
         lat: payload.lat,
         lon: payload.lon,
-      },
-    }));
+        parlimen: payload.parlimen,
+        group_id: payload.group_id,
+        dataset: {
+          ...(existing.dataset || {}),
+          ...(req.body?.dataset || {}),
+          otbr_type: payload.otbr_type,
+          eui64: payload.eui64,
+          parlimen: payload.parlimen,
+          group_id: payload.group_id,
+          lat: payload.lat,
+          lon: payload.lon,
+        },
+      }),
+    );
 
     await existing.reload();
 
@@ -467,9 +470,7 @@ export async function updateRuntimeStatus(req, res) {
     }
 
     const status = normalizeString(body.status)?.toLowerCase();
-    const online = body.online !== undefined
-      ? Boolean(body.online)
-      : status === 'online';
+    const online = body.online !== undefined ? Boolean(body.online) : status === 'online';
 
     const dataset = {
       ...(otbr.dataset || {}),
@@ -481,7 +482,8 @@ export async function updateRuntimeStatus(req, res) {
     const updatePayload = compactObject({
       online,
       last_seen_at: new Date(),
-      nat64_prefix: body.nat64_prefix !== undefined ? normalizeString(body.nat64_prefix) : undefined,
+      nat64_prefix:
+        body.nat64_prefix !== undefined ? normalizeString(body.nat64_prefix) : undefined,
       uptime_s: body.uptime_s !== undefined ? Number(body.uptime_s) : undefined,
       dataset,
     });
@@ -527,7 +529,6 @@ export async function updateRuntimeStatus(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
-
 
 export async function pollOtbrHeartbeat(req, res, next) {
   try {

@@ -1,4 +1,3 @@
-
 const OPTIONAL_STAGE_KEYS = ['t1', 't2', 't3', 't4', 't5'];
 const ROUTING_FIELDS = [
   'target_type',
@@ -57,9 +56,7 @@ function cleanFtdOffStage(stage) {
   return {
     h: requireStageNumber(source, 'h', 't_off'),
     m: requireStageNumber(source, 'm', 't_off'),
-    d: source.d === undefined || source.d === null
-      ? 0
-      : requireStageNumber(source, 'd', 't_off'),
+    d: source.d === undefined || source.d === null ? 0 : requireStageNumber(source, 'd', 't_off'),
   };
 }
 
@@ -82,12 +79,14 @@ function cleanOptionalStage(stage, stageKey) {
 }
 
 function profileInput(input = {}) {
-  const ftdPayload = input.ftd_payload && typeof input.ftd_payload === 'object' && !Array.isArray(input.ftd_payload)
-    ? input.ftd_payload
-    : {};
-  const nested = input.profile && typeof input.profile === 'object' && !Array.isArray(input.profile)
-    ? input.profile
-    : {};
+  const ftdPayload =
+    input.ftd_payload && typeof input.ftd_payload === 'object' && !Array.isArray(input.ftd_payload)
+      ? input.ftd_payload
+      : {};
+  const nested =
+    input.profile && typeof input.profile === 'object' && !Array.isArray(input.profile)
+      ? input.profile
+      : {};
 
   return { ...input, ...nested, ...ftdPayload };
 }
@@ -100,11 +99,11 @@ export function normalizeTimeProfileForFtd(input = {}) {
       input.profile_index,
       input.p_id,
       input.profile?.p_id,
-      input.ftd_payload?.index
+      input.ftd_payload?.index,
     ),
     0,
     5,
-    'index'
+    'index',
   );
 
   const ftdPayload = {
@@ -139,7 +138,7 @@ function inferTargetValue(payload = {}, targetType) {
     targetType === 'group_id' ? payload.group_id : undefined,
     targetType === 'node_id' ? payload.node_id : undefined,
     targetType === 'lantern_id' ? payload.lantern_id : undefined,
-    payload.eui64
+    payload.eui64,
   );
 }
 

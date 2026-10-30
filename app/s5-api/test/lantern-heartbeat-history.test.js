@@ -5,15 +5,16 @@ import { lanternHeartbeatHistory } from '../src/controllers/analyticsController.
 import sequelize from '../src/config/db.js';
 import { databaseTest } from './helpers/databaseTests.js';
 
-const run = (query) => new Promise((resolve, reject) => {
-  const res = {
-    json: (body) => resolve({ status: 200, body }),
-    status(code) {
-      return { json: (body) => resolve({ status: code, body }) };
-    },
-  };
-  lanternHeartbeatHistory({ query }, res, reject);
-});
+const run = (query) =>
+  new Promise((resolve, reject) => {
+    const res = {
+      json: (body) => resolve({ status: 200, body }),
+      status(code) {
+        return { json: (body) => resolve({ status: code, body }) };
+      },
+    };
+    lanternHeartbeatHistory({ query }, res, reject);
+  });
 
 test('identities is required', async () => {
   const { status, body } = await run({});
@@ -44,7 +45,7 @@ databaseTest('returns bounded, newest-first rows for a known lantern', async () 
   for (let i = 1; i < body.rows.length; i += 1) {
     assert.ok(
       Date.parse(body.rows[i - 1].timestamp) >= Date.parse(body.rows[i].timestamp),
-      'rows must be ordered newest-first'
+      'rows must be ordered newest-first',
     );
   }
 

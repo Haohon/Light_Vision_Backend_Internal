@@ -5,22 +5,32 @@ import { sharedJsonResponse } from '../src/utils/sharedJsonResponse.js';
 
 const response = () => {
   const res = { statusCode: null, body: null };
-  res.status = (code) => { res.statusCode = code; return res; };
-  res.json = (body) => { res.body = body; return res; };
+  res.status = (code) => {
+    res.statusCode = code;
+    return res;
+  };
+  res.json = (body) => {
+    res.body = body;
+    return res;
+  };
   return res;
 };
 
 const call = async (handler, url) => {
   const res = response();
   let error = null;
-  await handler({ originalUrl: url }, res, (err) => { error = err; });
+  await handler({ originalUrl: url }, res, (err) => {
+    error = err;
+  });
   return { res, error };
 };
 
 test('identical requests share one computation while it runs', async () => {
   let runs = 0;
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
   const handler = sharedJsonResponse(async (req, res) => {
     runs += 1;
     await gate;
@@ -38,7 +48,13 @@ test('identical requests share one computation while it runs', async () => {
 test('an answer is reused until it expires; other URLs are separate', async () => {
   let clock = 0;
   let runs = 0;
-  const handler = sharedJsonResponse((req, res) => { runs += 1; res.json({ runs }); }, { ttlMs: 1000, now: () => clock });
+  const handler = sharedJsonResponse(
+    (req, res) => {
+      runs += 1;
+      res.json({ runs });
+    },
+    { ttlMs: 1000, now: () => clock },
+  );
   await call(handler, '/a');
   await call(handler, '/a');
   assert.equal(runs, 1);
@@ -52,14 +68,20 @@ test('an answer is reused until it expires; other URLs are separate', async () =
 
 test('errors and non-2xx answers are passed on and never cached', async () => {
   let runs = 0;
-  const failing = sharedJsonResponse((req, res, next) => { runs += 1; next(new Error('db down')); });
+  const failing = sharedJsonResponse((req, res, next) => {
+    runs += 1;
+    next(new Error('db down'));
+  });
   const { error } = await call(failing, '/x');
   assert.equal(error.message, 'db down');
   await call(failing, '/x');
   assert.equal(runs, 2);
 
   let badRuns = 0;
-  const bad = sharedJsonResponse((req, res) => { badRuns += 1; res.status(400).json({ error: 'bad' }); });
+  const bad = sharedJsonResponse((req, res) => {
+    badRuns += 1;
+    res.status(400).json({ error: 'bad' });
+  });
   const { res } = await call(bad, '/y');
   assert.equal(res.statusCode, 400);
   await call(bad, '/y');
@@ -67,7 +89,9 @@ test('errors and non-2xx answers are passed on and never cached', async () => {
 });
 
 test('a thrown error reaches next()', async () => {
-  const handler = sharedJsonResponse(async () => { throw new Error('boom'); });
+  const handler = sharedJsonResponse(async () => {
+    throw new Error('boom');
+  });
   const { error } = await call(handler, '/z');
   assert.equal(error.message, 'boom');
 });
@@ -76,11 +100,21 @@ test('within its stale window an answer is served at once and recomputed behind 
   let clock = 0;
   let runs = 0;
   let release = null;
-  const handler = sharedJsonResponse(async (req, res) => {
-    runs += 1;
-    if (runs > 1) await new Promise((resolve) => { release = resolve; });
-    res.json({ runs });
-  }, { ttlMs: 1000, staleMs: (req) => (req.originalUrl.includes('lanterns=0') ? 10_000 : 0), now: () => clock });
+  const handler = sharedJsonResponse(
+    async (req, res) => {
+      runs += 1;
+      if (runs > 1)
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+      res.json({ runs });
+    },
+    {
+      ttlMs: 1000,
+      staleMs: (req) => (req.originalUrl.includes('lanterns=0') ? 10_000 : 0),
+      now: () => clock,
+    },
+  );
   await call(handler, '/n?lanterns=0');
   clock = 5000;
   // Stale: the old answer straight away, one recompute started.
@@ -107,11 +141,14 @@ test('a URL with no stale window expires as before, and a failed recompute keeps
   let clock = 0;
   let runs = 0;
   let fail = false;
-  const handler = sharedJsonResponse((req, res, next) => {
-    runs += 1;
-    if (fail) return next(new Error('db busy'));
-    return res.json({ runs });
-  }, { ttlMs: 1000, staleMs: (req) => (req.originalUrl === '/keep' ? 10_000 : 0), now: () => clock });
+  const handler = sharedJsonResponse(
+    (req, res, next) => {
+      runs += 1;
+      if (fail) return next(new Error('db busy'));
+      return res.json({ runs });
+    },
+    { ttlMs: 1000, staleMs: (req) => (req.originalUrl === '/keep' ? 10_000 : 0), now: () => clock },
+  );
   await call(handler, '/full');
   clock = 1500;
   assert.deepEqual((await call(handler, '/full')).res.body, { runs: 2 });

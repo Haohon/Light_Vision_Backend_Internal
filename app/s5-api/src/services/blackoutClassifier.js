@@ -13,7 +13,7 @@ export const BLACKOUT_CONFIG = Object.freeze({
   activationReadings: Math.max(1, envNumber('POWER_LOSS_ACTIVATION_READINGS', 1)),
   resolutionReadings: Math.max(1, envNumber('POWER_LOSS_RESOLUTION_READINGS', 1)),
   blackoutMinAffected: Math.max(1, envNumber('BLACKOUT_MIN_AFFECTED', 3)),
-  blackoutMinRatio: envNumber('BLACKOUT_MIN_RATIO', 0.30),
+  blackoutMinRatio: envNumber('BLACKOUT_MIN_RATIO', 0.3),
   // Same rule for a group blackout: 1 evaluation raises it, 1 clears it (were
   // 2 and 3).
   blackoutActivationEvaluations: Math.max(1, envNumber('BLACKOUT_ACTIVATION_EVALUATIONS', 1)),
@@ -26,10 +26,12 @@ export const BLACKOUT_CONFIG = Object.freeze({
 export function isWithinBlackoutActiveWindow(value, now = new Date(), config = BLACKOUT_CONFIG) {
   const observedMs = new Date(value || 0).getTime();
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  return Number.isFinite(observedMs)
-    && Number.isFinite(nowMs)
-    && observedMs <= nowMs
-    && nowMs - observedMs < config.blackoutActiveWindowSeconds * 1000;
+  return (
+    Number.isFinite(observedMs) &&
+    Number.isFinite(nowMs) &&
+    observedMs <= nowMs &&
+    nowMs - observedMs < config.blackoutActiveWindowSeconds * 1000
+  );
 }
 
 const finite = (value) => {
@@ -39,7 +41,11 @@ const finite = (value) => {
 };
 
 const explicitPowerCut = (value) =>
-  ['E2', 'POWER_CUT', 'POWERCUT', 'AC_LOSS', 'AC_MISSING'].includes(String(value || '').trim().toUpperCase());
+  ['E2', 'POWER_CUT', 'POWERCUT', 'AC_LOSS', 'AC_MISSING'].includes(
+    String(value || '')
+      .trim()
+      .toUpperCase(),
+  );
 
 export function classifyPowerLoss(input = {}, config = BLACKOUT_CONFIG) {
   const availability = String(input.availability_status || 'ONLINE').toUpperCase();
@@ -50,24 +56,36 @@ export function classifyPowerLoss(input = {}, config = BLACKOUT_CONFIG) {
   const lowVoltageEvidence = vrms !== null && vrms <= config.powerLossVoltage;
   const restored = acStatus === 1 && vrms !== null && vrms >= config.voltageNormalMin;
   const hold = availability !== 'ONLINE' || vrms === null || (acStatus === null && !codeEvidence);
-  const mainsStatus = hold ? 'UNKNOWN'
-    : restored ? 'AVAILABLE'
-      : acLossEvidence && lowVoltageEvidence ? 'UNAVAILABLE' : 'UNKNOWN';
+  const mainsStatus = hold
+    ? 'UNKNOWN'
+    : restored
+      ? 'AVAILABLE'
+      : acLossEvidence && lowVoltageEvidence
+        ? 'UNAVAILABLE'
+        : 'UNKNOWN';
 
   return {
     evidence: !hold && acLossEvidence && lowVoltageEvidence,
     restored: !hold && restored,
     hold,
     mains_status: mainsStatus,
-    reason: hold ? 'availability_or_measurement_unknown'
-      : acLossEvidence && lowVoltageEvidence ? 'explicit_ac_loss_with_low_voltage'
-        : restored ? 'ac_restored' : 'unconfirmed_power_loss',
+    reason: hold
+      ? 'availability_or_measurement_unknown'
+      : acLossEvidence && lowVoltageEvidence
+        ? 'explicit_ac_loss_with_low_voltage'
+        : restored
+          ? 'ac_restored'
+          : 'unconfirmed_power_loss',
     vrms,
     ac_status: acStatus,
   };
 }
 
-export function nextPowerLossLifecycle(current = {}, classification = {}, config = BLACKOUT_CONFIG) {
+export function nextPowerLossLifecycle(
+  current = {},
+  classification = {},
+  config = BLACKOUT_CONFIG,
+) {
   if (classification.hold) return { ...current, action: 'held' };
   let status = current.status || 'NORMAL';
   let evidenceCount = Number(current.evidence_count || 0);

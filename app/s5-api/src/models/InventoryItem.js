@@ -2,45 +2,49 @@
 import { DataTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
-const InventoryItem = sequelize.define('InventoryItem', {
-  id: {
-    type: DataTypes.INTEGER,
-    primaryKey: true,
-    autoIncrement: true,
+const InventoryItem = sequelize.define(
+  'InventoryItem',
+  {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
+    type: {
+      type: DataTypes.ENUM('FTD', 'OTBR', 'Sensor', 'Driver', 'Other'),
+      defaultValue: 'FTD',
+    },
+    model: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    sn: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      unique: true, // replaces index in Mongo
+    },
+    status: {
+      type: DataTypes.ENUM('spare', 'installed', 'faulty', 'retired'),
+      defaultValue: 'spare',
+    },
+    site: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    cost: {
+      type: DataTypes.FLOAT, // use FLOAT or DECIMAL
+      allowNull: true,
+    },
+    installed_at: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
   },
-  type: {
-    type: DataTypes.ENUM('FTD','OTBR','Sensor','Driver','Other'),
-    defaultValue: 'FTD',
+  {
+    tableName: 'inventory_items', // optional, default: pluralized model name
+    timestamps: true, // adds createdAt & updatedAt
   },
-  model: {
-    type: DataTypes.STRING,
-    allowNull: true,
-  },
-  sn: {
-    type: DataTypes.STRING,
-    allowNull: true,
-    unique: true, // replaces index in Mongo
-  },
-  status: {
-    type: DataTypes.ENUM('spare','installed','faulty','retired'),
-    defaultValue: 'spare',
-  },
-  site: {
-    type: DataTypes.STRING,
-    allowNull: true,
-  },
-  cost: {
-    type: DataTypes.FLOAT, // use FLOAT or DECIMAL
-    allowNull: true,
-  },
-  installed_at: {
-    type: DataTypes.DATE,
-    allowNull: true,
-  }
-}, {
-  tableName: 'inventory_items', // optional, default: pluralized model name
-  timestamps: true, // adds createdAt & updatedAt
-});
+);
 
 export default InventoryItem;
 

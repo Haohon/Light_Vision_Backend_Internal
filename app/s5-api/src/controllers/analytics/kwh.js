@@ -49,7 +49,8 @@ function makeKwhQueryParts(query = {}, { paged = false, from: fromOverride, to: 
     ${validGroupSql('o_parent.group_id')}
   )`;
 
-  const resolvedParlimenSql = "coalesce(nullif(btrim(d.parlimen), ''), o_parent.parlimen, o_self.parlimen, '')";
+  const resolvedParlimenSql =
+    "coalesce(nullif(btrim(d.parlimen), ''), o_parent.parlimen, o_self.parlimen, '')";
   const resolvedNodeClassSql = `CASE
     WHEN lower(coalesce(k.node_class, '')) IN ('node-otbr', 'otbr') THEN 'node-otbr'
     WHEN lower(coalesce(k.node_class, '')) IN ('node-ftd', 'ftd') THEN 'node-ftd'
@@ -199,10 +200,10 @@ function makeKwhQueryParts(query = {}, { paged = false, from: fromOverride, to: 
   return { baseCte, replacements };
 }
 
-
 async function getKwhByParlimen(query = {}, from = null, to = null) {
   const { baseCte, replacements } = makeKwhQueryParts(query, { from, to });
-  const rows = await sequelize.query(`${baseCte}
+  const rows = await sequelize.query(
+    `${baseCte}
     SELECT
       coalesce(parlimen, '') AS parlimen,
       coalesce(sum(period_kwh), 0)::float AS kwh,
@@ -220,7 +221,9 @@ async function getKwhByParlimen(query = {}, from = null, to = null) {
       )::int AS missing_reports
     FROM grouped
     GROUP BY coalesce(parlimen, '')
-  `, { replacements, type: QueryTypes.SELECT });
+  `,
+    { replacements, type: QueryTypes.SELECT },
+  );
 
   return rows;
 }
@@ -228,7 +231,8 @@ async function getKwhByParlimen(query = {}, from = null, to = null) {
 async function getKwhGlobalSummary(query = {}, from = null, to = null) {
   const { baseCte, replacements } = makeKwhQueryParts(query, { from, to });
 
-  const summaryRows = await sequelize.query(`${baseCte}
+  const summaryRows = await sequelize.query(
+    `${baseCte}
     SELECT
       coalesce(sum(total_kwh), 0)::float AS total_energy,
       coalesce(sum(period_kwh), 0)::float AS period_energy,
@@ -238,9 +242,12 @@ async function getKwhGlobalSummary(query = {}, from = null, to = null) {
       count(*) FILTER (WHERE zero_usage IS TRUE)::int AS zero_usage_count,
       count(*) FILTER (WHERE abnormal_usage IS TRUE)::int AS abnormal_usage_count
     FROM grouped
-  `, { replacements, type: QueryTypes.SELECT });
+  `,
+    { replacements, type: QueryTypes.SELECT },
+  );
 
-  const topRows = await sequelize.query(`${baseCte}
+  const topRows = await sequelize.query(
+    `${baseCte}
     SELECT
       lantern_id,
       eui64,
@@ -256,7 +263,9 @@ async function getKwhGlobalSummary(query = {}, from = null, to = null) {
     FROM grouped
     ORDER BY period_kwh DESC NULLS LAST, latest_update_at DESC NULLS LAST
     LIMIT 1
-  `, { replacements, type: QueryTypes.SELECT });
+  `,
+    { replacements, type: QueryTypes.SELECT },
+  );
 
   const summary = summaryRows[0] || {};
   return {
@@ -272,13 +281,9 @@ async function getKwhGlobalSummary(query = {}, from = null, to = null) {
 }
 
 function identityKeysForRow(row = {}) {
-  return [
-    row.lantern_id,
-    row.identity_key,
-    row.eui64,
-    row.node_id,
-    row.otbr_id,
-  ].map((value) => normalizeText(value)).filter(Boolean);
+  return [row.lantern_id, row.identity_key, row.eui64, row.node_id, row.otbr_id]
+    .map((value) => normalizeText(value))
+    .filter(Boolean);
 }
 
 function mapKwhRowsByIdentity(rows = []) {

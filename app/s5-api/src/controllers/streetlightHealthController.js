@@ -2,13 +2,10 @@ import { Op, fn, col } from 'sequelize';
 import CanonicalNodeObservation from '../models/CanonicalNodeObservation.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import {
-  classifyStreetlight,
-} from '../services/streetlightRuleEngine.js';
+import { classifyStreetlight } from '../services/streetlightRuleEngine.js';
 
 const limitFor = (value, fallback = 100) => Math.max(1, Math.min(500, Number(value) || fallback));
 const offsetFor = (value) => Math.max(0, Number(value) || 0);
-
 
 export async function findStreetlightStateByIdentifier(rawKey) {
   const key = String(rawKey || '').trim();
@@ -49,16 +46,16 @@ export async function listStreetlightHealth(req, res, next) {
     if (req.query.source) where.data_source = String(req.query.source).trim().toUpperCase();
     if (req.query.q) {
       const query = `%${String(req.query.q).trim()}%`;
-      where[Op.or] = [
-        { identity_key: { [Op.iLike]: query } },
-        { node_id: { [Op.iLike]: query } },
-      ];
+      where[Op.or] = [{ identity_key: { [Op.iLike]: query } }, { node_id: { [Op.iLike]: query } }];
     }
     const result = await StreetlightRuleState.findAndCountAll({
       where,
       limit: limitFor(req.query.limit),
       offset: offsetFor(req.query.offset),
-      order: [['last_evaluated_at', 'DESC'], ['identity_key', 'ASC']],
+      order: [
+        ['last_evaluated_at', 'DESC'],
+        ['identity_key', 'ASC'],
+      ],
       raw: true,
     });
     return res.json({ count: result.count, rows: result.rows });
@@ -79,7 +76,7 @@ export async function getStreetlightHealth(req, res, next) {
 
     const upperKey = rawKey.toUpperCase();
     const candidateKeys = Array.from(
-      new Set([rawKey, upperKey, state?.identity_key, state?.node_id].filter(Boolean))
+      new Set([rawKey, upperKey, state?.identity_key, state?.node_id].filter(Boolean)),
     );
 
     const [observations, events] = await Promise.all([
@@ -91,7 +88,10 @@ export async function getStreetlightHealth(req, res, next) {
           ],
         },
         limit: 25,
-        order: [['source_timestamp', 'DESC'], ['id', 'DESC']],
+        order: [
+          ['source_timestamp', 'DESC'],
+          ['id', 'DESC'],
+        ],
         raw: true,
       }),
       StreetlightRuleEvent.findAll({
@@ -99,7 +99,10 @@ export async function getStreetlightHealth(req, res, next) {
           identity_key: { [Op.in]: candidateKeys },
         },
         limit: 50,
-        order: [['occurred_at', 'DESC'], ['id', 'DESC']],
+        order: [
+          ['occurred_at', 'DESC'],
+          ['id', 'DESC'],
+        ],
         raw: true,
       }),
     ]);
@@ -121,7 +124,7 @@ export async function listStreetlightRuleEvents(req, res, next) {
       const upperKey = rawKey.toUpperCase();
       const state = await findStreetlightStateByIdentifier(rawKey);
       const candidateKeys = Array.from(
-        new Set([rawKey, upperKey, state?.identity_key, state?.node_id].filter(Boolean))
+        new Set([rawKey, upperKey, state?.identity_key, state?.node_id].filter(Boolean)),
       );
       where.identity_key = { [Op.in]: candidateKeys };
     }
@@ -130,7 +133,10 @@ export async function listStreetlightRuleEvents(req, res, next) {
       where,
       limit: limitFor(req.query.limit),
       offset: offsetFor(req.query.offset),
-      order: [['occurred_at', 'DESC'], ['id', 'DESC']],
+      order: [
+        ['occurred_at', 'DESC'],
+        ['id', 'DESC'],
+      ],
       raw: true,
     });
     return res.json({ count: result.count, rows: result.rows });
@@ -146,7 +152,10 @@ export async function listStreetlightAreaEpisodes(req, res, next) {
     const scopeKey = `v2:group:${groupId.toUpperCase()}`;
     const events = await StreetlightRuleEvent.findAll({
       where: { identity_key: scopeKey, rule_id: 'R13' },
-      order: [['occurred_at', 'ASC'], ['id', 'ASC']],
+      order: [
+        ['occurred_at', 'ASC'],
+        ['id', 'ASC'],
+      ],
       raw: true,
     });
     const episodes = [];
@@ -191,17 +200,21 @@ export async function streetlightHealthSummary(req, res, next) {
     const [statusRows, ruleRows] = await Promise.all([
       StreetlightRuleState.findAll({
         attributes: ['status', [fn('COUNT', col('identity_key')), 'count']],
-        group: ['status'], raw: true,
+        group: ['status'],
+        raw: true,
       }),
       StreetlightRuleState.findAll({
         attributes: ['active_rule_id', [fn('COUNT', col('identity_key')), 'count']],
         where: { active_rule_id: { [Op.ne]: null } },
-        group: ['active_rule_id'], raw: true,
+        group: ['active_rule_id'],
+        raw: true,
       }),
     ]);
     return res.json({
       by_status: Object.fromEntries(statusRows.map((row) => [row.status, Number(row.count)])),
-      by_active_rule: Object.fromEntries(ruleRows.map((row) => [row.active_rule_id, Number(row.count)])),
+      by_active_rule: Object.fromEntries(
+        ruleRows.map((row) => [row.active_rule_id, Number(row.count)]),
+      ),
     });
   } catch (error) {
     return next(error);
@@ -215,8 +228,13 @@ export async function replayStreetlightDecision(req, res, next) {
       ? await CanonicalNodeObservation.findByPk(observationId, { raw: true })
       : null;
     const observation = stored?.canonical_payload || req.body?.observation;
-    if (!observation) return res.status(400).json({ error: 'observation_id or canonical observation is required' });
-    const decision = classifyStreetlight(observation, req.body?.context || {}, req.body?.config || {});
+    if (!observation)
+      return res.status(400).json({ error: 'observation_id or canonical observation is required' });
+    const decision = classifyStreetlight(
+      observation,
+      req.body?.context || {},
+      req.body?.config || {},
+    );
     return res.json({ persisted: false, observation_id: stored?.id || null, decision });
   } catch (error) {
     return next(error);

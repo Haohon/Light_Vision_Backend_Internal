@@ -27,9 +27,13 @@ const poleCreateSchema = z.object({
   area: z.string().trim().optional().nullable(),
   lat: z.coerce.number().optional().nullable(),
   lon: z.coerce.number().optional().nullable(),
-  arm_count: z.coerce.number().int().refine((value) => poleArmValues.includes(value), {
-    message: 'arm_count must be 1, 2, 3, or 4',
-  }).optional(),
+  arm_count: z.coerce
+    .number()
+    .int()
+    .refine((value) => poleArmValues.includes(value), {
+      message: 'arm_count must be 1, 2, 3, or 4',
+    })
+    .optional(),
   status: z.enum(poleStatusValues).optional(),
   notes: z.string().trim().optional().nullable(),
 });
@@ -42,12 +46,21 @@ const assetCreateSchema = z.object({
   model: z.string().trim().optional().nullable(),
   brand: z.string().trim().optional().nullable(),
   serial_number: z.string().trim().optional().nullable(),
-  rated_power_w: z.coerce.number().positive('rated_power_w must be greater than 0').optional().nullable(),
+  rated_power_w: z.coerce
+    .number()
+    .positive('rated_power_w must be greater than 0')
+    .optional()
+    .nullable(),
   status: z.enum(assetStatusValues).optional(),
   pole_id: z.string().trim().optional().nullable(),
-  arm_slot: z.coerce.number().int().refine((value) => poleArmValues.includes(value), {
-    message: 'arm_slot must be 1, 2, 3, or 4',
-  }).optional().nullable(),
+  arm_slot: z.coerce
+    .number()
+    .int()
+    .refine((value) => poleArmValues.includes(value), {
+      message: 'arm_slot must be 1, 2, 3, or 4',
+    })
+    .optional()
+    .nullable(),
   lantern_id: z.string().trim().optional().nullable(),
   eui64: z.string().trim().optional().nullable(),
   cost: z.coerce.number().optional().nullable(),
@@ -59,14 +72,21 @@ const assetUpdateSchema = assetCreateSchema.partial();
 
 const bindLanternSchema = z.object({
   lantern_id: z.string().trim().min(1, 'lantern_id is required'),
-  arm_slot: z.coerce.number().int().refine((value) => poleArmValues.includes(value), {
-    message: 'arm_slot must be 1, 2, 3, or 4',
-  }),
+  arm_slot: z.coerce
+    .number()
+    .int()
+    .refine((value) => poleArmValues.includes(value), {
+      message: 'arm_slot must be 1, 2, 3, or 4',
+    }),
   lantern_model_id: z.coerce.number().int().positive().optional().nullable(),
   model: z.string().trim().optional().nullable(),
   brand: z.string().trim().optional().nullable(),
   serial_number: z.string().trim().optional().nullable(),
-  rated_power_w: z.coerce.number().positive('rated_power_w must be greater than 0').optional().nullable(),
+  rated_power_w: z.coerce
+    .number()
+    .positive('rated_power_w must be greater than 0')
+    .optional()
+    .nullable(),
   installed_at: z.coerce.date().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
 });
@@ -90,8 +110,16 @@ const bindNodeSchema = z.object({
 
 const norm = (value) => String(value || '').trim();
 const normUpper = (value) => norm(value).toUpperCase();
-const normHex = (value) => norm(value).replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
-const compactId = (value) => norm(value).replace(/^0x/i, '').replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
+const normHex = (value) =>
+  norm(value)
+    .replace(/^0x/i, '')
+    .replace(/[^0-9a-fA-F]/g, '')
+    .toUpperCase();
+const compactId = (value) =>
+  norm(value)
+    .replace(/^0x/i, '')
+    .replace(/[^0-9a-zA-Z]/g, '')
+    .toUpperCase();
 
 function plain(record) {
   return typeof record?.toJSON === 'function' ? record.toJSON() : record;
@@ -138,7 +166,9 @@ function desiredPoleQrId(poleId) {
 }
 
 function desiredAssetQrId(payload = {}) {
-  const identity = compactId(payload.lantern_id || payload.eui64 || payload.serial_number || randomQrSuffix());
+  const identity = compactId(
+    payload.lantern_id || payload.eui64 || payload.serial_number || randomQrSuffix(),
+  );
   return `${assetQrPrefix(payload.asset_type)}-${identity}`;
 }
 
@@ -210,7 +240,11 @@ function otbrHealth(otbr) {
 function bestLocation({ pole, device, otbr, heartbeat }) {
   const lat = pole?.lat ?? device?.lat ?? otbr?.lat ?? heartbeat?.lat ?? null;
   const lon = pole?.lon ?? device?.lon ?? otbr?.lon ?? heartbeat?.lon ?? null;
-  return { lat, lon, missing: lat === null || lat === undefined || lon === null || lon === undefined };
+  return {
+    lat,
+    lon,
+    missing: lat === null || lat === undefined || lon === null || lon === undefined,
+  };
 }
 
 function latestSeenFor({ heartbeat, otbr, device }) {
@@ -335,7 +369,13 @@ function applyDashboardFilters(rows, query = {}) {
 
   return rows.filter((row) => {
     if (assetType && row.asset_type !== assetType && row.node_class !== assetType) return false;
-    if (status && row.asset_status !== status && row.health !== status && row.pole_status !== status) return false;
+    if (
+      status &&
+      row.asset_status !== status &&
+      row.health !== status &&
+      row.pole_status !== status
+    )
+      return false;
     if (group && normUpper(row.group_id) !== group) return false;
     if (otbr && row.otbr_id !== otbr) return false;
     if (parlimen && normUpper(row.parlimen) !== parlimen) return false;
@@ -353,7 +393,9 @@ function applyDashboardFilters(rows, query = {}) {
       row.group_id,
       row.site,
       row.area,
-    ].map(normUpper).join(' ');
+    ]
+      .map(normUpper)
+      .join(' ');
 
     return haystack.includes(q);
   });
@@ -364,12 +406,16 @@ function summarize(rows, poles, assets, devices, nodeOtbrs) {
   return {
     total_poles: poles.length,
     installed_lanterns: unique([
-      ...assets.filter((a) => a.asset_type === 'lantern' && a.status === 'installed').map((a) => a.lantern_id || a.serial_number),
+      ...assets
+        .filter((a) => a.asset_type === 'lantern' && a.status === 'installed')
+        .map((a) => a.lantern_id || a.serial_number),
       ...devices.map((d) => d.lantern_id),
       ...nodeOtbrs.map((o) => o.lantern_id),
     ]),
     installed_nodes: unique([
-      ...assets.filter((a) => ['node', 'otbr'].includes(a.asset_type) && a.status === 'installed').map((a) => a.eui64 || a.serial_number),
+      ...assets
+        .filter((a) => ['node', 'otbr'].includes(a.asset_type) && a.status === 'installed')
+        .map((a) => a.eui64 || a.serial_number),
       ...devices.map((d) => d.eui64),
       ...nodeOtbrs.map((o) => o.eui64 || o.otbr_id),
     ]),
@@ -387,14 +433,20 @@ function summarize(rows, poles, assets, devices, nodeOtbrs) {
 
 function buildArmSlots(pole, assets, devices, nodeOtbrs) {
   const armCount = Number(pole?.arm_count || 1);
-  const lanternAssets = assets
-    .filter((asset) =>
+  const lanternAssets = assets.filter(
+    (asset) =>
       asset.asset_type === 'lantern' &&
       asset.status === 'installed' &&
-      normUpper(asset.pole_id) === normUpper(pole.pole_id)
-    );
-  const deviceByLantern = new Map(devices.filter((device) => device.lantern_id).map((device) => [normUpper(device.lantern_id), device]));
-  const otbrByLantern = new Map(nodeOtbrs.filter((otbr) => otbr.lantern_id).map((otbr) => [normUpper(otbr.lantern_id), otbr]));
+      normUpper(asset.pole_id) === normUpper(pole.pole_id),
+  );
+  const deviceByLantern = new Map(
+    devices
+      .filter((device) => device.lantern_id)
+      .map((device) => [normUpper(device.lantern_id), device]),
+  );
+  const otbrByLantern = new Map(
+    nodeOtbrs.filter((otbr) => otbr.lantern_id).map((otbr) => [normUpper(otbr.lantern_id), otbr]),
+  );
   const slots = [];
 
   for (let slot = 1; slot <= armCount; slot += 1) {
@@ -411,7 +463,7 @@ function buildArmSlots(pole, assets, devices, nodeOtbrs) {
       node: node || null,
       node_id: device?.node_id || otbr?.otbr_id || null,
       eui64: device?.eui64 || otbr?.eui64 || null,
-      node_class: device ? 'NODE_FTD' : (otbr?.otbr_type || null),
+      node_class: device ? 'NODE_FTD' : otbr?.otbr_type || null,
       otbr_id: device?.otbr_id || otbr?.otbr_id || null,
       group_id: device?.group_id || otbr?.group_id || null,
       occupied: Boolean(lantern),
@@ -423,7 +475,9 @@ function buildArmSlots(pole, assets, devices, nodeOtbrs) {
 
 function filterOptions(rows, assets) {
   return {
-    asset_types: [...new Set([...assetTypeValues, ...rows.map((r) => r.asset_type).filter(Boolean)])],
+    asset_types: [
+      ...new Set([...assetTypeValues, ...rows.map((r) => r.asset_type).filter(Boolean)]),
+    ],
     statuses: [...new Set([...assetStatusValues, ...rows.map((r) => r.health).filter(Boolean)])],
     parlimens: [...new Set(rows.map((r) => r.parlimen).filter(Boolean))].sort(),
     poles: [...new Set(rows.map((r) => r.pole_id).filter(Boolean))].sort(),
@@ -441,11 +495,15 @@ function qrPayloadsForRow(row) {
   else if (row.pole_id) payloads.pole = `#/inventory?pole_id=${encodeURIComponent(row.pole_id)}`;
 
   if (row.asset?.qr_payload_url) payloads.asset = row.asset.qr_payload_url;
-  if (row.asset_type === 'lantern' && row.asset?.qr_payload_url) payloads.lantern = row.asset.qr_payload_url;
-  if (['node', 'otbr'].includes(row.asset_type) && row.asset?.qr_payload_url) payloads.node = row.asset.qr_payload_url;
+  if (row.asset_type === 'lantern' && row.asset?.qr_payload_url)
+    payloads.lantern = row.asset.qr_payload_url;
+  if (['node', 'otbr'].includes(row.asset_type) && row.asset?.qr_payload_url)
+    payloads.node = row.asset.qr_payload_url;
 
-  if (!payloads.lantern && row.lantern_id) payloads.lantern = `#/inventory?lantern_id=${encodeURIComponent(row.lantern_id)}`;
-  if (!payloads.node && row.eui64) payloads.node = `#/inventory?eui64=${encodeURIComponent(row.eui64)}`;
+  if (!payloads.lantern && row.lantern_id)
+    payloads.lantern = `#/inventory?lantern_id=${encodeURIComponent(row.lantern_id)}`;
+  if (!payloads.node && row.eui64)
+    payloads.node = `#/inventory?eui64=${encodeURIComponent(row.eui64)}`;
   return payloads;
 }
 
@@ -472,24 +530,40 @@ function annotateInventoryRows(rows) {
   const lanternCounts = countBy(rows.map((row) => row.lantern_id));
   const euiCounts = countBy(rows.map((row) => row.eui64));
   const serialCounts = countBy(rows.map((row) => row.asset?.serial_number));
-  const armCounts = countBy(rows
-    .filter((row) => row.asset_type === 'lantern' && row.asset_status === 'installed')
-    .map((row) => row.pole_id && row.arm_slot ? `${row.pole_id}:${row.arm_slot}` : null));
+  const armCounts = countBy(
+    rows
+      .filter((row) => row.asset_type === 'lantern' && row.asset_status === 'installed')
+      .map((row) => (row.pole_id && row.arm_slot ? `${row.pole_id}:${row.arm_slot}` : null)),
+  );
 
   rows.forEach((row) => {
     const flags = new Set();
 
     if (row.pole_id && row.missing_location) flags.add('pole_missing_location');
-    if (row.asset_type === 'lantern' && row.asset_status === 'installed' && (!row.pole_id || !row.arm_slot)) {
+    if (
+      row.asset_type === 'lantern' &&
+      row.asset_status === 'installed' &&
+      (!row.pole_id || !row.arm_slot)
+    ) {
       flags.add('lantern_missing_pole_arm');
     }
-    if (['node', 'otbr'].includes(row.asset_type) && row.asset_status === 'installed' && !row.lantern_id) {
+    if (
+      ['node', 'otbr'].includes(row.asset_type) &&
+      row.asset_status === 'installed' &&
+      !row.lantern_id
+    ) {
       flags.add('node_missing_lantern');
     }
-    if (row.lantern_id && (lanternCounts.get(normUpper(row.lantern_id)) || 0) > 1) flags.add('duplicate_lantern');
+    if (row.lantern_id && (lanternCounts.get(normUpper(row.lantern_id)) || 0) > 1)
+      flags.add('duplicate_lantern');
     if (row.eui64 && (euiCounts.get(normUpper(row.eui64)) || 0) > 1) flags.add('duplicate_eui64');
-    if (row.asset?.serial_number && (serialCounts.get(normUpper(row.asset.serial_number)) || 0) > 1) flags.add('duplicate_serial');
-    if (row.pole_id && row.arm_slot && (armCounts.get(normUpper(`${row.pole_id}:${row.arm_slot}`)) || 0) > 1) {
+    if (row.asset?.serial_number && (serialCounts.get(normUpper(row.asset.serial_number)) || 0) > 1)
+      flags.add('duplicate_serial');
+    if (
+      row.pole_id &&
+      row.arm_slot &&
+      (armCounts.get(normUpper(`${row.pole_id}:${row.arm_slot}`)) || 0) > 1
+    ) {
       flags.add('pole_arm_conflict');
     }
 
@@ -525,7 +599,8 @@ function normalizePolePayload(payload) {
 
 function normalizeAssetPayload(payload) {
   const out = { ...payload };
-  if ('lantern_model_id' in out) out.lantern_model_id = out.lantern_model_id == null ? null : Number(out.lantern_model_id);
+  if ('lantern_model_id' in out)
+    out.lantern_model_id = out.lantern_model_id == null ? null : Number(out.lantern_model_id);
   if ('pole_id' in out) out.pole_id = out.pole_id ? normUpper(out.pole_id) : null;
   if ('arm_slot' in out) out.arm_slot = out.arm_slot == null ? null : Number(out.arm_slot);
   if ('lantern_id' in out) out.lantern_id = out.lantern_id ? normUpper(out.lantern_id) : null;
@@ -533,7 +608,8 @@ function normalizeAssetPayload(payload) {
   if ('model' in out) out.model = norm(out.model) || null;
   if ('brand' in out) out.brand = norm(out.brand) || null;
   if ('serial_number' in out) out.serial_number = norm(out.serial_number) || null;
-  if ('rated_power_w' in out) out.rated_power_w = out.rated_power_w == null ? null : Number(out.rated_power_w);
+  if ('rated_power_w' in out)
+    out.rated_power_w = out.rated_power_w == null ? null : Number(out.rated_power_w);
   if ('notes' in out) out.notes = norm(out.notes) || null;
   return out;
 }
@@ -619,7 +695,9 @@ async function validateLanternPlacement({ pole, lantern_id, arm_slot, excludeAss
 
   const lanternClash = await InventoryAsset.findOne({ where: { [Op.and]: lanternConditions } });
   if (lanternClash && normUpper(lanternClash.pole_id) !== normUpper(pole.pole_id)) {
-    const err = new Error(`Lantern ${lantern_id} is already installed on pole ${lanternClash.pole_id}`);
+    const err = new Error(
+      `Lantern ${lantern_id} is already installed on pole ${lanternClash.pole_id}`,
+    );
     err.statusCode = 409;
     throw err;
   }
@@ -648,7 +726,15 @@ export async function listLanternModels(req, res, next) {
         }
       : {};
 
-    res.json(await LanternModel.findAll({ where, order: [['brand', 'ASC'], ['model_code', 'ASC']] }));
+    res.json(
+      await LanternModel.findAll({
+        where,
+        order: [
+          ['brand', 'ASC'],
+          ['model_code', 'ASC'],
+        ],
+      }),
+    );
   } catch (e) {
     next(e);
   }
@@ -669,8 +755,10 @@ export async function createLanternModel(req, res, next) {
 
     res.status(201).json(model);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Lantern model already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Lantern model already exists' });
     next(e);
   }
 }
@@ -683,8 +771,10 @@ export async function updateLanternModel(req, res, next) {
     await model.update(payload);
     res.json(model);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Lantern model already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Lantern model already exists' });
     next(e);
   }
 }
@@ -709,9 +799,13 @@ export async function getInventoryDashboard(req, res, next) {
     const poleById = new Map(poles.map((p) => [normUpper(p.pole_id), p]));
     const hbByNode = new Map(heartbeats.map((h) => [normUpper(h.node_id), h]));
     const deviceByEui = new Map(devices.map((d) => [normHex(d.eui64), d]));
-    const deviceByLantern = new Map(devices.filter((d) => d.lantern_id).map((d) => [normUpper(d.lantern_id), d]));
+    const deviceByLantern = new Map(
+      devices.filter((d) => d.lantern_id).map((d) => [normUpper(d.lantern_id), d]),
+    );
     const otbrByEui = new Map(nodeOtbrs.filter((o) => o.eui64).map((o) => [normHex(o.eui64), o]));
-    const otbrByLantern = new Map(nodeOtbrs.filter((o) => o.lantern_id).map((o) => [normUpper(o.lantern_id), o]));
+    const otbrByLantern = new Map(
+      nodeOtbrs.filter((o) => o.lantern_id).map((o) => [normUpper(o.lantern_id), o]),
+    );
     const otbrById = new Map(otbrs.map((o) => [o.otbr_id, o]));
     const usedDevices = new Set();
     const usedOtbrs = new Set();
@@ -719,18 +813,26 @@ export async function getInventoryDashboard(req, res, next) {
 
     assets.forEach((asset) => {
       const pole = asset.pole_id ? poleById.get(normUpper(asset.pole_id)) || null : null;
-      const device = (asset.eui64 && deviceByEui.get(normHex(asset.eui64))) ||
+      const device =
+        (asset.eui64 && deviceByEui.get(normHex(asset.eui64))) ||
         (asset.lantern_id && deviceByLantern.get(normUpper(asset.lantern_id))) ||
         null;
       if (device) {
         usedDevices.add(normHex(device.eui64));
-        rows.push(makeDeviceRow({
-          pole, asset, device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null, gateway: otbrById.get(device.otbr_id),
-        }));
+        rows.push(
+          makeDeviceRow({
+            pole,
+            asset,
+            device,
+            heartbeat: hbByNode.get(normUpper(device.node_id)) || null,
+            gateway: otbrById.get(device.otbr_id),
+          }),
+        );
         return;
       }
 
-      const otbr = (asset.eui64 && otbrByEui.get(normHex(asset.eui64))) ||
+      const otbr =
+        (asset.eui64 && otbrByEui.get(normHex(asset.eui64))) ||
         (asset.lantern_id && otbrByLantern.get(normUpper(asset.lantern_id))) ||
         null;
       if (otbr) {
@@ -745,9 +847,13 @@ export async function getInventoryDashboard(req, res, next) {
     devices.forEach((device) => {
       const key = normHex(device.eui64);
       if (usedDevices.has(key)) return;
-      rows.push(makeDeviceRow({
-        device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null, gateway: otbrById.get(device.otbr_id),
-      }));
+      rows.push(
+        makeDeviceRow({
+          device,
+          heartbeat: hbByNode.get(normUpper(device.node_id)) || null,
+          gateway: otbrById.get(device.otbr_id),
+        }),
+      );
     });
 
     nodeOtbrs.forEach((otbr) => {
@@ -797,7 +903,9 @@ export async function getInventoryDashboard(req, res, next) {
     });
 
     const sortedRows = rows.sort((a, b) =>
-      norm(a.pole_id || a.lantern_id || a.node_id || a.eui64).localeCompare(norm(b.pole_id || b.lantern_id || b.node_id || b.eui64))
+      norm(a.pole_id || a.lantern_id || a.node_id || a.eui64).localeCompare(
+        norm(b.pole_id || b.lantern_id || b.node_id || b.eui64),
+      ),
     );
     annotateInventoryRows(sortedRows);
     const filteredRows = applyDashboardFilters(sortedRows, req.query);
@@ -844,7 +952,8 @@ export async function createPole(req, res, next) {
     const pole = await InventoryPole.create(payload);
     res.status(201).json(pole);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
     next(e);
   }
 }
@@ -859,7 +968,8 @@ export async function updatePole(req, res, next) {
     await pole.update(payload);
     res.json(pole);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
     next(e);
   }
 }
@@ -885,8 +995,10 @@ export async function createAsset(req, res, next) {
     const asset = await InventoryAsset.create(payload);
     res.status(201).json(asset);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Asset serial_number already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Asset serial_number already exists' });
     if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
     next(e);
   }
@@ -897,9 +1009,14 @@ export async function updateAsset(req, res, next) {
     const asset = await InventoryAsset.findByPk(req.params.id);
     if (!asset) return res.status(404).json({ error: `Asset ${req.params.id} not found` });
     let payload = normalizeAssetPayload(assetUpdateSchema.parse(req.body));
-    if ((payload.asset_type || asset.asset_type) === 'lantern') payload = await applyLanternModelCatalog(payload);
+    if ((payload.asset_type || asset.asset_type) === 'lantern')
+      payload = await applyLanternModelCatalog(payload);
     const nextAsset = { ...plain(asset), ...payload };
-    if (nextAsset.asset_type === 'lantern' && nextAsset.status === 'installed' && !nextAsset.pole_id) {
+    if (
+      nextAsset.asset_type === 'lantern' &&
+      nextAsset.status === 'installed' &&
+      !nextAsset.pole_id
+    ) {
       return res.status(400).json({ error: 'pole_id is required for installed lantern assets' });
     }
     if (nextAsset.pole_id) {
@@ -916,8 +1033,10 @@ export async function updateAsset(req, res, next) {
     await asset.update(payload);
     res.json(asset);
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Asset serial_number already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Asset serial_number already exists' });
     if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
     next(e);
   }
@@ -933,10 +1052,7 @@ export async function bindLanternToPole(req, res, next) {
     const lantern_id = normUpper(payload.lantern_id);
     const existing = await InventoryAsset.findOne({
       where: {
-        [Op.and]: [
-          { asset_type: 'lantern' },
-          ciEquals('lantern_id', lantern_id),
-        ],
+        [Op.and]: [{ asset_type: 'lantern' }, ciEquals('lantern_id', lantern_id)],
       },
     });
     if (
@@ -945,7 +1061,9 @@ export async function bindLanternToPole(req, res, next) {
       existing.pole_id &&
       normUpper(existing.pole_id) !== normUpper(pole.pole_id)
     ) {
-      return res.status(409).json({ error: `Lantern ${lantern_id} is already installed on pole ${existing.pole_id}` });
+      return res
+        .status(409)
+        .json({ error: `Lantern ${lantern_id} is already installed on pole ${existing.pole_id}` });
     }
 
     const arm_slot = await validateLanternPlacement({
@@ -978,8 +1096,10 @@ export async function bindLanternToPole(req, res, next) {
 
     res.status(existing ? 200 : 201).json({ ok: true, pole, asset });
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Asset serial_number already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Asset serial_number already exists' });
     if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
     next(e);
   }
@@ -1016,10 +1136,7 @@ export async function bindNodeToLantern(req, res, next) {
     const asset_type = liveBinding.node_class === 'NODE_OTBR' ? 'otbr' : 'node';
     const existing = await InventoryAsset.findOne({
       where: {
-        [Op.and]: [
-          { asset_type },
-          ciEquals('eui64', eui64),
-        ],
+        [Op.and]: [{ asset_type }, ciEquals('eui64', eui64)],
       },
     });
 
@@ -1041,8 +1158,10 @@ export async function bindNodeToLantern(req, res, next) {
 
     res.status(existing ? 200 : 201).json({ ok: true, live: liveBinding, asset });
   } catch (e) {
-    if (e instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', issues: e.issues });
-    if (e.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'Asset serial_number already exists' });
+    if (e instanceof z.ZodError)
+      return res.status(400).json({ error: 'Validation failed', issues: e.issues });
+    if (e.name === 'SequelizeUniqueConstraintError')
+      return res.status(409).json({ error: 'Asset serial_number already exists' });
     if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
     next(e);
   }
@@ -1059,9 +1178,7 @@ async function resolveQrRecord(qrCodeId) {
   if (!asset) return null;
 
   const assetPlain = plain(asset);
-  const polePlain = assetPlain.pole_id
-    ? plain(await findPoleById(assetPlain.pole_id))
-    : null;
+  const polePlain = assetPlain.pole_id ? plain(await findPoleById(assetPlain.pole_id)) : null;
   return { kind: 'asset', pole: polePlain, asset: assetPlain };
 }
 
@@ -1088,7 +1205,8 @@ function identityForQr(record) {
   if (record.kind === 'pole') return { pole_id: record.pole?.pole_id || null };
   const asset = record.asset || {};
   if (asset.asset_type === 'lantern') return { lantern_id: asset.lantern_id || null };
-  if (asset.asset_type === 'node' || asset.asset_type === 'otbr') return { eui64: asset.eui64 || null };
+  if (asset.asset_type === 'node' || asset.asset_type === 'otbr')
+    return { eui64: asset.eui64 || null };
   return {
     pole_id: asset.pole_id || null,
     lantern_id: asset.lantern_id || null,
@@ -1136,23 +1254,22 @@ async function buildQrResolutionPayload(record, req) {
   const pole = record.pole || null;
   const armSlots = pole ? buildArmSlots(pole, assets, devices, nodeOtbrs) : [];
 
-  const row = record.kind === 'pole'
-    ? {
-        parlimen: pole?.parlimen || null,
-        pole_id: pole?.pole_id || null,
-        arm_slot: null,
-        lantern_id: null,
-        eui64: null,
-        node_id: null,
-        otbr_id: null,
-      }
-    : makeAssetOnlyRow({ pole, asset: record.asset });
+  const row =
+    record.kind === 'pole'
+      ? {
+          parlimen: pole?.parlimen || null,
+          pole_id: pole?.pole_id || null,
+          arm_slot: null,
+          lantern_id: null,
+          eui64: null,
+          node_id: null,
+          otbr_id: null,
+        }
+      : makeAssetOnlyRow({ pole, asset: record.asset });
 
   row.asset_chain = assetChainForRow(row);
 
-  const qr_code_id = record.kind === 'pole'
-    ? record.pole.qr_code_id
-    : record.asset.qr_code_id;
+  const qr_code_id = record.kind === 'pole' ? record.pole.qr_code_id : record.asset.qr_code_id;
 
   return {
     ok: true,
@@ -1228,7 +1345,9 @@ export async function listSelmosInventory(req, res, next) {
       ];
     }
 
-    const status = String(req.query.status || '').trim().toLowerCase();
+    const status = String(req.query.status || '')
+      .trim()
+      .toLowerCase();
     if (status && status !== 'all') {
       where.status = status;
     }
@@ -1254,28 +1373,39 @@ export async function listSelmosInventory(req, res, next) {
     // history read ~5.4 GB of pages on every page load -- the page timed out
     // at 30 s whenever the disk was busy, and slowed everything else while it
     // ran -- to produce numbers this response never sent.
-    const [{ count: total, rows }, totalAll, latestSyncedAt, parlimensRaw, statusesRaw] = await Promise.all([
-      SelmosNodeStatus.findAndCountAll({
-        where,
-        limit,
-        offset,
-        order: [['parliament', 'ASC'], ['lantern_id', 'ASC'], ['node_id', 'ASC']],
-        raw: true,
-      }),
-      SelmosNodeStatus.count(),
-      SelmosNodeStatus.max('last_synced_at').catch(() => null),
-      SelmosNodeStatus.findAll({
-        attributes: [[fn('DISTINCT', col('parliament')), 'parliament']],
-        raw: true,
-      }),
-      SelmosNodeStatus.findAll({
-        attributes: [[fn('DISTINCT', col('status')), 'status']],
-        raw: true,
-      }),
-    ]);
+    const [{ count: total, rows }, totalAll, latestSyncedAt, parlimensRaw, statusesRaw] =
+      await Promise.all([
+        SelmosNodeStatus.findAndCountAll({
+          where,
+          limit,
+          offset,
+          order: [
+            ['parliament', 'ASC'],
+            ['lantern_id', 'ASC'],
+            ['node_id', 'ASC'],
+          ],
+          raw: true,
+        }),
+        SelmosNodeStatus.count(),
+        SelmosNodeStatus.max('last_synced_at').catch(() => null),
+        SelmosNodeStatus.findAll({
+          attributes: [[fn('DISTINCT', col('parliament')), 'parliament']],
+          raw: true,
+        }),
+        SelmosNodeStatus.findAll({
+          attributes: [[fn('DISTINCT', col('status')), 'status']],
+          raw: true,
+        }),
+      ]);
 
-    const parlimens = parlimensRaw.map((r) => r.parliament).filter(Boolean).sort();
-    const statuses = statusesRaw.map((r) => r.status).filter(Boolean).sort();
+    const parlimens = parlimensRaw
+      .map((r) => r.parliament)
+      .filter(Boolean)
+      .sort();
+    const statuses = statusesRaw
+      .map((r) => r.status)
+      .filter(Boolean)
+      .sort();
 
     res.json({
       rows,

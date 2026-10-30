@@ -1,8 +1,5 @@
 import { Router } from 'express';
-import {
-  getKwh,
-  getNodeKwhReports,
-} from '../controllers/kwhController.js';
+import { getKwh, getNodeKwhReports } from '../controllers/kwhController.js';
 
 const r = Router();
 

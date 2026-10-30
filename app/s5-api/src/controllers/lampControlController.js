@@ -25,13 +25,10 @@ function pickFirstValue(obj, keys) {
 }
 
 function buildFtdTarget(device) {
-  const eui64 = normalizeText(pickFirstValue(device, [
-    'eui64',
-    'EUI64',
-    'ftd_eui64',
-    'extaddr',
-    'extended_address'
-  ]), { upper: true });
+  const eui64 = normalizeText(
+    pickFirstValue(device, ['eui64', 'EUI64', 'ftd_eui64', 'extaddr', 'extended_address']),
+    { upper: true },
+  );
 
   const ipv6 = pickFirstValue(device, [
     'target_ipv6',
@@ -41,19 +38,14 @@ function buildFtdTarget(device) {
     'ipv6',
     'ip6',
     'ip_address',
-    'last_ipv6'
+    'last_ipv6',
   ]);
 
-  const nodeId = normalizeText(pickFirstValue(device, [
-    'node_id',
-    'nodeId',
-    'snode_id'
-  ]), { upper: true });
+  const nodeId = normalizeText(pickFirstValue(device, ['node_id', 'nodeId', 'snode_id']), {
+    upper: true,
+  });
 
-  const groupId = normalizeText(pickFirstValue(device, [
-    'group_id',
-    'groupId'
-  ]), { upper: true });
+  const groupId = normalizeText(pickFirstValue(device, ['group_id', 'groupId']), { upper: true });
 
   const target = { eui64 };
 
@@ -68,12 +60,7 @@ function buildFtdTarget(device) {
 }
 
 function getDeviceOtbrId(device) {
-  return normalizeText(pickFirstValue(device, [
-    'otbr_id',
-    'otbrId',
-    'gateway_id',
-    'gatewayId'
-  ]));
+  return normalizeText(pickFirstValue(device, ['otbr_id', 'otbrId', 'gateway_id', 'gatewayId']));
 }
 
 async function verifyOtbrExists(otbrId) {
@@ -84,19 +71,17 @@ async function verifyOtbrExists(otbrId) {
 async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command, dim }) {
   const devices = await Device.findAll({
     where: { group_id },
-    raw: true
+    raw: true,
   });
 
   if (!devices || devices.length === 0) {
     return {
       statusCode: 404,
-      body: { error: `No devices found for group_id=${group_id}` }
+      body: { error: `No devices found for group_id=${group_id}` },
     };
   }
 
-  const filteredDevices = otbr_id
-    ? devices.filter(d => getDeviceOtbrId(d) === otbr_id)
-    : devices;
+  const filteredDevices = otbr_id ? devices.filter((d) => getDeviceOtbrId(d) === otbr_id) : devices;
 
   if (filteredDevices.length === 0) {
     return {
@@ -104,8 +89,8 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
       body: {
         error: otbr_id
           ? `No devices found for group_id=${group_id} under otbr_id=${otbr_id}`
-          : `No valid devices found for group_id=${group_id}`
-      }
+          : `No valid devices found for group_id=${group_id}`,
+      },
     };
   }
 
@@ -138,8 +123,8 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
       statusCode: 400,
       body: {
         error: `No publishable devices found for group_id=${group_id}`,
-        skipped_count: skipped.length
-      }
+        skipped_count: skipped.length,
+      },
     };
   }
 
@@ -148,7 +133,11 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
   for (const [deviceOtbrId, targets] of groupedByOtbr.entries()) {
     const otbrExists = await verifyOtbrExists(deviceOtbrId);
     if (!otbrExists) {
-      skipped.push({ reason: 'otbr_not_found', otbr_id: deviceOtbrId, target_count: targets.length });
+      skipped.push({
+        reason: 'otbr_not_found',
+        otbr_id: deviceOtbrId,
+        target_count: targets.length,
+      });
       continue;
     }
 
@@ -157,7 +146,7 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
       target_value: group_id,
       command,
       targets,
-      target_count: targets.length
+      target_count: targets.length,
     };
 
     if (dim !== undefined) {
@@ -169,7 +158,7 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
     published.push({
       otbr_id: deviceOtbrId,
       target_count: targets.length,
-      targets
+      targets,
     });
   }
 
@@ -179,13 +168,15 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
       body: {
         error: `No valid OTBR found for group_id=${group_id}`,
         skipped_count: skipped.length,
-        skipped
-      }
+        skipped,
+      },
     };
   }
 
   const totalTargets = published.reduce((sum, item) => sum + item.target_count, 0);
-  await Promise.all(filteredDevices.map((device) => persistManualLanternExpectation(device, command, dim)));
+  await Promise.all(
+    filteredDevices.map((device) => persistManualLanternExpectation(device, command, dim)),
+  );
 
   return {
     statusCode: 200,
@@ -198,8 +189,8 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
       target_count: totalTargets,
       published,
       skipped_count: skipped.length,
-      skipped
-    }
+      skipped,
+    },
   };
 }
 
@@ -229,13 +220,7 @@ async function publishGroupControlByUnicastTargets({ otbr_id, group_id, command,
  */
 export async function sendLampControl(req, res) {
   try {
-    let {
-      otbr_id,
-      target_type,
-      target_value,
-      command,
-      dim,
-    } = req.body || {};
+    let { otbr_id, target_type, target_value, command, dim } = req.body || {};
 
     if (!target_type) {
       return res.status(400).json({ error: 'target_type is required' });
@@ -310,7 +295,9 @@ export async function sendLampControl(req, res) {
       }
 
       if (!resolvedDevice.otbr_id) {
-        return res.status(400).json({ error: `Device ${target_value} has no otbr_id mapped in DB` });
+        return res
+          .status(400)
+          .json({ error: `Device ${target_value} has no otbr_id mapped in DB` });
       }
 
       if (!resolvedDevice.eui64) {
@@ -323,9 +310,7 @@ export async function sendLampControl(req, res) {
       target_type = 'eui64';
       target_value = normalizeText(resolvedDevice.eui64, { upper: true });
 
-      console.log(
-        `[LampControl] Resolved node_id to eui64=${target_value}, otbr_id=${otbr_id}`
-      );
+      console.log(`[LampControl] Resolved node_id to eui64=${target_value}, otbr_id=${otbr_id}`);
     }
 
     if (!otbr_id && target_type === 'eui64') {
@@ -336,7 +321,9 @@ export async function sendLampControl(req, res) {
       }
 
       if (!device.otbr_id) {
-        return res.status(400).json({ error: `Device with eui64=${target_value} has no otbr_id mapped in DB` });
+        return res
+          .status(400)
+          .json({ error: `Device with eui64=${target_value} has no otbr_id mapped in DB` });
       }
 
       otbr_id = device.otbr_id;

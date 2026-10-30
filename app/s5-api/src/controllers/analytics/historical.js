@@ -7,10 +7,21 @@
  */
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';
-import { isFieldReportReviewDue, loadRecentReplacements } from '../../services/lanternFieldReportService.js';
-import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from '../../services/lampFaultNodeOutputs.js';
+import {
+  isFieldReportReviewDue,
+  loadRecentReplacements,
+} from '../../services/lanternFieldReportService.js';
+import {
+  controllerOutputsAt,
+  controllerOutputsKey,
+  isControllerHoldingLampOff,
+} from '../../services/lampFaultNodeOutputs.js';
 import { latePowerOnVerdictsFor } from '../../services/latePowerOnService.js';
-import { installationOf, loadInstalledAssets, loadLanternStates } from '../../services/lanternStateService.js';
+import {
+  installationOf,
+  loadInstalledAssets,
+  loadLanternStates,
+} from '../../services/lanternStateService.js';
 import {
   classifyHistoricalLantern,
   countHistoricalLanterns,
@@ -28,9 +39,20 @@ import {
   underVoltageEventsForNight,
 } from '../../services/historicalAreaStateService.js';
 import { historicalWindowOf } from '../../utils/historicalWindow.js';
-import { controlTargetAt, profileFor, loadControlProfiles } from '../../services/controlProfileService.js';
-import { currentNewlyInstalledDays, loadAssetLifecycleSettings } from '../../services/assetLifecycleSettingsService.js';
-import { blackoutMembersBetween, groupRecord, loadBlackoutGroupsBetween } from '../../services/blackoutClusterService.js';
+import {
+  controlTargetAt,
+  profileFor,
+  loadControlProfiles,
+} from '../../services/controlProfileService.js';
+import {
+  currentNewlyInstalledDays,
+  loadAssetLifecycleSettings,
+} from '../../services/assetLifecycleSettingsService.js';
+import {
+  blackoutMembersBetween,
+  groupRecord,
+  loadBlackoutGroupsBetween,
+} from '../../services/blackoutClusterService.js';
 import { optionalAccountUser } from '../../middleware/accountAccess.js';
 import { seesMapDiagnostics } from '../../config/accountPermissions.js';
 import {
@@ -56,19 +78,35 @@ const HISTORICAL_STATUS_COLORS = {
   OFFLINE: '#64748b',
 };
 
-
 export const HISTORICAL_V2_HOURS = Object.freeze([
-  7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
-  19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6,
+  7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6,
 ]);
 export const HISTORICAL_V2_NIGHT_HOURS = HISTORICAL_V2_HOURS;
 const HISTORICAL_V2_FAULT_RULES = Object.freeze([
-  'R04', 'R05', 'R06', 'R07', 'R08', 'R09',
-  'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22',
+  'R04',
+  'R05',
+  'R06',
+  'R07',
+  'R08',
+  'R09',
+  'R11',
+  'R12',
+  'R13',
+  'R14',
+  'R15',
+  'R16',
+  'R17',
+  'R18',
+  'R19',
+  'R20',
+  'R21',
+  'R22',
 ]);
 
 function historicalV2StatusForRule(ruleId) {
-  const id = String(ruleId || '').trim().toUpperCase();
+  const id = String(ruleId || '')
+    .trim()
+    .toUpperCase();
   if (id === 'R04') return 'DAY_BURNER';
   if (['R05', 'R07', 'R19'].includes(id)) return 'SENSOR_FAULT';
   if (id === 'R16') return 'INCOMPLETE_TELEMETRY';
@@ -99,11 +137,13 @@ function historicalV2StatusForRule(ruleId) {
  * counts those critical faults. Neither is part of all_faults. Matched on the
  * event's identity_key alone, in the map and the trend alike.
  */
-const historicalIdentity = (value) => String(value ?? '').trim().toUpperCase();
+const historicalIdentity = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 
-const isGroupedPowerLoss = (identityKey, ruleId, members) => (
-  historicalIdentity(ruleId) === 'R12' && Boolean(members?.has(historicalIdentity(identityKey)))
-);
+const isGroupedPowerLoss = (identityKey, ruleId, members) =>
+  historicalIdentity(ruleId) === 'R12' && Boolean(members?.has(historicalIdentity(identityKey)));
 
 // Marks the hour's power losses that were a group's with that group. New
 // objects: an hour's rows are cached and shared between requests.
@@ -130,9 +170,17 @@ function historicalHourBlackoutGroups(groups = [], rows = []) {
     .filter((group) => lanternsByGroup.has(group.id))
     .map((group) => {
       const lanterns = [...lanternsByGroup.get(group.id)].sort();
-      return { ...groupRecord(group), critical_count: lanterns.length, critical_lanterns: lanterns };
+      return {
+        ...groupRecord(group),
+        critical_count: lanterns.length,
+        critical_lanterns: lanterns,
+      };
     })
-    .sort((a, b) => b.critical_count - a.critical_count || String(a.started_at).localeCompare(String(b.started_at)));
+    .sort(
+      (a, b) =>
+        b.critical_count - a.critical_count ||
+        String(a.started_at).localeCompare(String(b.started_at)),
+    );
 }
 
 // A failed lookup leaves the hour as it was before groups were recorded.
@@ -152,12 +200,17 @@ async function historicalBlackoutGroups(from, to) {
  * `node_outputs` is stamped by withHistoricalControllerOutputs.
  */
 function historicalV2StatusForRow(row = {}) {
-  const ruleId = String(row.night_outcome_rule_id || row.rule_id || '').trim().toUpperCase();
+  const ruleId = String(row.night_outcome_rule_id || row.rule_id || '')
+    .trim()
+    .toUpperCase();
   if (ruleId === 'R08' && isControllerHoldingLampOff(row.node_outputs)) return 'NODE_FAULT';
   return historicalV2StatusForRule(ruleId);
 }
 
-const isR08Row = (row) => String(row?.night_outcome_rule_id || row?.rule_id || '').trim().toUpperCase() === 'R08';
+const isR08Row = (row) =>
+  String(row?.night_outcome_rule_id || row?.rule_id || '')
+    .trim()
+    .toUpperCase() === 'R08';
 
 // Copies of the R08 rows carrying the controller's outputs as of `at`; the
 // others untouched. Rows are often a cache's, so they are never mutated.
@@ -172,9 +225,11 @@ async function withHistoricalControllerOutputs(rows = [], at) {
     console.warn('[historical] controller outputs unavailable:', error.message);
     return rows;
   }
-  return rows.map((row) => (isR08Row(row) && row.identity_key
-    ? { ...row, node_outputs: outputs.get(controllerOutputsKey(row.identity_key, atMs)) ?? null }
-    : row));
+  return rows.map((row) =>
+    isR08Row(row) && row.identity_key
+      ? { ...row, node_outputs: outputs.get(controllerOutputsKey(row.identity_key, atMs)) ?? null }
+      : row,
+  );
 }
 
 function emptyHistoricalV2Counts() {
@@ -247,14 +302,21 @@ function historicalV2ConfirmedAt(row = {}, fallback = null) {
 // `minute` / `span`: a 15- or 30-minute window inside the hour
 // (utils/historicalWindow.js); `hourStart` and `snapshotAt` are then that
 // window's start and end, and everything judged on them follows.
-export function getHistoricalV2HourContext(calendarDate, hour, now = new Date(), { minute = 0, span = 60 } = {}) {
+export function getHistoricalV2HourContext(
+  calendarDate,
+  hour,
+  now = new Date(),
+  { minute = 0, span = 60 } = {},
+) {
   const numericHour = Number(hour);
   if (!Number.isFinite(numericHour) || numericHour < 0 || numericHour > 23) return null;
   const hourInt = Math.floor(numericHour);
   const nextDate = addDaysToMalaysiaDate(calendarDate, 1);
   const hourDate = hourInt >= 7 ? calendarDate : nextDate;
   const windowMinute = span < 60 ? minute : 0;
-  const hourStart = new Date(`${hourDate}T${String(hourInt).padStart(2, '0')}:${String(windowMinute).padStart(2, '0')}:00.000+08:00`);
+  const hourStart = new Date(
+    `${hourDate}T${String(hourInt).padStart(2, '0')}:${String(windowMinute).padStart(2, '0')}:00.000+08:00`,
+  );
   const snapshotAt = new Date(hourStart.getTime() + span * 60_000 - 1);
 
   if (!Number.isFinite(hourStart.getTime())) return null;
@@ -307,7 +369,6 @@ export function getHistoricalV2HourContext(calendarDate, hour, now = new Date(),
   };
 }
 
-
 /*
  * Per-operation-date cache for the V2 outcome rows.
  *
@@ -326,19 +387,17 @@ export function getHistoricalV2HourContext(calendarDate, hour, now = new Date(),
 const HISTORICAL_V2_ROWS_TTL_MS = 10 * 60_000;
 const HISTORICAL_V2_ROWS_TTL_TODAY_MS = 30_000;
 
-
-
-
-
-
 function historicalV2Feature(row) {
   const status = historicalV2StatusForRow(row);
   const lat = Number(row.lat);
   const lon = Number(row.lon);
-  if (!status || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return null;
+  if (!status || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0))
+    return null;
   const confirmedAt = historicalV2ConfirmedAt(row, row.window_to);
-  const activeAtNightEnd = String(row.lifecycle_status || '').toUpperCase() === 'ACTIVE'
-    && String(row.active_rule_id || '').toUpperCase() === String(row.night_outcome_rule_id || '').toUpperCase();
+  const activeAtNightEnd =
+    String(row.lifecycle_status || '').toUpperCase() === 'ACTIVE' &&
+    String(row.active_rule_id || '').toUpperCase() ===
+      String(row.night_outcome_rule_id || '').toUpperCase();
   return {
     type: 'Feature',
     geometry: { type: 'Point', coordinates: [lon, lat] },
@@ -404,7 +463,7 @@ function historicalV2Feature(row) {
 // event log grows rather than walking all history on every hour scrub.
 const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
   1,
-  Number(process.env.HISTORICAL_V2_STANDING_LOOKBACK_DAYS || 30) || 30
+  Number(process.env.HISTORICAL_V2_STANDING_LOOKBACK_DAYS || 30) || 30,
 );
 
 /*
@@ -459,30 +518,35 @@ const HISTORICAL_V2_MAP_COUNT_SEMANTICS = 'hourly_v2_standing_or_activated_fault
  * intervals are built from survives intact, and `source_timestamp` is never
  * null on this table.
  */
-const HISTORICAL_V2_OBSERVED_AT = "coalesce(e.source_timestamp, e.occurred_at)";
+const HISTORICAL_V2_OBSERVED_AT = 'coalesce(e.source_timestamp, e.occurred_at)';
 
-async function historicalV2EventsOutcomeRows(from, to, {
-  includeLocations = false,
-  dedupe = true,
-  // Include faults that were already standing when the window opened and had
-  // not been resolved when it closed, on lanterns that reported inside it.
-  // See HISTORICAL_V2_MAP_COUNT_SEMANTICS for why an hour needs these.
-  carryStanding = true,
-  // When set, each row is marked with whether the lantern actually reported
-  // telemetry within this many seconds before `to`, as `telemetry_fresh`.
-  //
-  // This used to be a filter that DROPPED stale rows, on the same
-  // "stale heartbeat outranks fault severity" rule the live overview applied.
-  // Both are gone: a latched fault on a lantern that has stopped reporting is
-  // still the last thing known about that lantern, so the reviewed hour keeps
-  // showing it and reports the silence as staleness instead. The probe is
-  // retained as a projected flag so the map can mark those rows.
-  freshTelemetrySeconds = null,
-} = {}) {
+async function historicalV2EventsOutcomeRows(
+  from,
+  to,
+  {
+    includeLocations = false,
+    dedupe = true,
+    // Include faults that were already standing when the window opened and had
+    // not been resolved when it closed, on lanterns that reported inside it.
+    // See HISTORICAL_V2_MAP_COUNT_SEMANTICS for why an hour needs these.
+    carryStanding = true,
+    // When set, each row is marked with whether the lantern actually reported
+    // telemetry within this many seconds before `to`, as `telemetry_fresh`.
+    //
+    // This used to be a filter that DROPPED stale rows, on the same
+    // "stale heartbeat outranks fault severity" rule the live overview applied.
+    // Both are gone: a latched fault on a lantern that has stopped reporting is
+    // still the last thing known about that lantern, so the reviewed hour keeps
+    // showing it and reports the silence as staleness instead. The probe is
+    // retained as a projected flag so the map can mark those rows.
+    freshTelemetrySeconds = null,
+  } = {},
+) {
   const locationSelect = includeLocations
     ? ', coalesce(device_location.lat, otbr_location.lat, selmos_location.lat, f.lat) AS lat, coalesce(device_location.lon, otbr_location.lon, selmos_location.lon, f.lon) AS lon'
     : '';
-  const locationJoin = includeLocations ? `
+  const locationJoin = includeLocations
+    ? `
     LEFT JOIN LATERAL (
       SELECT d.lat, d.lon
       FROM devices d
@@ -506,7 +570,8 @@ async function historicalV2EventsOutcomeRows(from, to, {
          OR s.lantern_id IN (f.identity_key, f.lantern_id, f.node_id)
       LIMIT 1
     ) selmos_location ON true
-  ` : '';
+  `
+    : '';
 
   // Runs before the identity/location enrichment below, so it may only
   // reference columns that exist on streetlight_rule_events itself. For
@@ -575,7 +640,8 @@ async function historicalV2EventsOutcomeRows(from, to, {
   // which is what saturated the disk and froze the VM. Narrow, the same sort
   // fits in work_mem. Verified identical output (2026-09-24 hour 19: 1,742
   // rows, EXCEPT ALL empty both ways).
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     WITH window_events AS (
       SELECT e.id,
              e.identity_key,
@@ -613,12 +679,16 @@ async function historicalV2EventsOutcomeRows(from, to, {
           e.observed_at >= :from
           ${carriedStanding}
         )
-      ${dedupe ? `
+      ${
+        dedupe
+          ? `
       -- Keep one V2 activation per lantern and rule in the requested window.
       -- The id column breaks same-timestamp ties deterministically; it must
       -- not be reduced to one row per lantern because two V2 fault types are
       -- two legitimate hourly issues.
-      ORDER BY e.identity_key, e.rule_id, e.observed_at DESC, e.id DESC` : ''}
+      ORDER BY e.identity_key, e.rule_id, e.observed_at DESC, e.id DESC`
+          : ''
+      }
     ),
     latest_raw AS (
       SELECT e.*, s.observed_at, s.superseded_at
@@ -670,17 +740,19 @@ async function historicalV2EventsOutcomeRows(from, to, {
     FROM latest_events f
     ${locationJoin}
     ORDER BY f.parlimen NULLS LAST, f.group_id NULLS LAST, f.identity_key
-  `, {
-    replacements: {
-      from,
-      to,
-      eventsFrom,
-      ...(freshTelemetrySeconds
-        ? { freshFrom: new Date(new Date(to).getTime() - freshTelemetrySeconds * 1000) }
-        : {}),
+  `,
+    {
+      replacements: {
+        from,
+        to,
+        eventsFrom,
+        ...(freshTelemetrySeconds
+          ? { freshFrom: new Date(new Date(to).getTime() - freshTelemetrySeconds * 1000) }
+          : {}),
+      },
+      type: QueryTypes.SELECT,
     },
-    type: QueryTypes.SELECT,
-  });
+  );
 
   if (!dedupe) return rows;
 
@@ -722,8 +794,12 @@ const historicalV2HourRowsInFlight = new Map();
 // warm-up keeps.
 const HISTORICAL_V2_SUB_HOUR_ROWS_CACHE_MAX = 32;
 const historicalV2SubHourRowsCache = new Map();
-const hourRowsCacheOf = (ctx) => (ctx?.span && ctx.span < 60 ? historicalV2SubHourRowsCache : historicalV2HourRowsCache);
-const hourRowsCacheMaxOf = (ctx) => (ctx?.span && ctx.span < 60 ? HISTORICAL_V2_SUB_HOUR_ROWS_CACHE_MAX : HISTORICAL_V2_HOUR_ROWS_CACHE_MAX);
+const hourRowsCacheOf = (ctx) =>
+  ctx?.span && ctx.span < 60 ? historicalV2SubHourRowsCache : historicalV2HourRowsCache;
+const hourRowsCacheMaxOf = (ctx) =>
+  ctx?.span && ctx.span < 60
+    ? HISTORICAL_V2_SUB_HOUR_ROWS_CACHE_MAX
+    : HISTORICAL_V2_HOUR_ROWS_CACHE_MAX;
 
 const slimHourRow = ({ evidence, ...row }) => row;
 
@@ -740,15 +816,21 @@ function refreshHistoricalV2HourRows(ctx, snapshotAsOf, cacheKey) {
   const build = historicalV2EventsOutcomeRows(ctx.hourStart, snapshotAsOf, {
     includeLocations: true,
     carryStanding: true,
-  }).then((rows) => {
-    const slim = rows.map(slimHourRow);
-    const ttl = historicalV2HourRowsTtlMs(ctx, snapshotAsOf);
-    const cache = hourRowsCacheOf(ctx);
-    cache.delete(cacheKey);
-    cache.set(cacheKey, { rows: slim, expiresAt: Date.now() + ttl, staleUntil: Date.now() + 6 * ttl });
-    while (cache.size > hourRowsCacheMaxOf(ctx)) cache.delete(cache.keys().next().value);
-    return slim;
-  }).finally(() => historicalV2HourRowsInFlight.delete(cacheKey));
+  })
+    .then((rows) => {
+      const slim = rows.map(slimHourRow);
+      const ttl = historicalV2HourRowsTtlMs(ctx, snapshotAsOf);
+      const cache = hourRowsCacheOf(ctx);
+      cache.delete(cacheKey);
+      cache.set(cacheKey, {
+        rows: slim,
+        expiresAt: Date.now() + ttl,
+        staleUntil: Date.now() + 6 * ttl,
+      });
+      while (cache.size > hourRowsCacheMaxOf(ctx)) cache.delete(cache.keys().next().value);
+      return slim;
+    })
+    .finally(() => historicalV2HourRowsInFlight.delete(cacheKey));
   historicalV2HourRowsInFlight.set(cacheKey, build);
   return build;
 }
@@ -774,26 +856,35 @@ async function sendHistoricalV2IssueMap(res, calendarDate, hour, query = {}) {
   const { minute, span } = historicalWindowOf(query);
   const ctx = getHistoricalV2HourContext(calendarDate, hour, now, { minute, span });
 
-  const emptyResponse = (modeText) => res.json({
-    date: calendarDate,
-    operation_date: calendarDate,
-    hour,
-    minute,
-    span,
-    mode: modeText,
-    classification_authority: 'streetlight_rule_engine_v2',
-    count_semantics: HISTORICAL_V2_MAP_COUNT_SEMANTICS,
-    window: {
-      from: ctx?.hourStart ? ctx.hourStart.toISOString() : new Date(`${calendarDate}T${String(hour).padStart(2, '0')}:00:00.000+08:00`).toISOString(),
-      to: ctx?.snapshotAt ? ctx.snapshotAt.toISOString() : new Date(`${calendarDate}T${String(hour).padStart(2, '0')}:59:59.999+08:00`).toISOString(),
-    },
-    snapshot_at: ctx?.snapshotAt ? ctx.snapshotAt.toISOString() : null,
-    available_hours: HISTORICAL_V2_HOURS,
-    total_features: 0,
-    total_aggregates: 0,
-    summary: emptyHistoricalV2Counts(),
-    data: { type: 'FeatureCollection', features: [] },
-  });
+  const emptyResponse = (modeText) =>
+    res.json({
+      date: calendarDate,
+      operation_date: calendarDate,
+      hour,
+      minute,
+      span,
+      mode: modeText,
+      classification_authority: 'streetlight_rule_engine_v2',
+      count_semantics: HISTORICAL_V2_MAP_COUNT_SEMANTICS,
+      window: {
+        from: ctx?.hourStart
+          ? ctx.hourStart.toISOString()
+          : new Date(
+              `${calendarDate}T${String(hour).padStart(2, '0')}:00:00.000+08:00`,
+            ).toISOString(),
+        to: ctx?.snapshotAt
+          ? ctx.snapshotAt.toISOString()
+          : new Date(
+              `${calendarDate}T${String(hour).padStart(2, '0')}:59:59.999+08:00`,
+            ).toISOString(),
+      },
+      snapshot_at: ctx?.snapshotAt ? ctx.snapshotAt.toISOString() : null,
+      available_hours: HISTORICAL_V2_HOURS,
+      total_features: 0,
+      total_aggregates: 0,
+      summary: emptyHistoricalV2Counts(),
+      data: { type: 'FeatureCollection', features: [] },
+    });
 
   if (!ctx || ctx.isFuture) {
     return emptyResponse('Rule Engine V2 outcome (future window)');
@@ -805,13 +896,20 @@ async function sendHistoricalV2IssueMap(res, calendarDate, hour, query = {}) {
   const snapshotAsOf = ctx.snapshotAt.getTime() > now.getTime() ? now : ctx.snapshotAt;
   const eventRows = await historicalV2HourRows(ctx, snapshotAsOf);
   const hourGroups = await historicalBlackoutGroups(ctx.hourStart, snapshotAsOf);
-  const allCandidateRows = await withHistoricalControllerOutputs(markHistoricalBlackoutRows(
-    eventRows,
-    blackoutMembersBetween(hourGroups, ctx.hourStart.getTime(), snapshotAsOf.getTime())
-  ), snapshotAsOf);
+  const allCandidateRows = await withHistoricalControllerOutputs(
+    markHistoricalBlackoutRows(
+      eventRows,
+      blackoutMembersBetween(hourGroups, ctx.hourStart.getTime(), snapshotAsOf.getTime()),
+    ),
+    snapshotAsOf,
+  );
 
   const snapshotRows = allCandidateRows.filter((row) => {
-    if (query.parlimen && normalizeParlimenFilter(row.parlimen) !== normalizeParlimenFilter(query.parlimen)) return false;
+    if (
+      query.parlimen &&
+      normalizeParlimenFilter(row.parlimen) !== normalizeParlimenFilter(query.parlimen)
+    )
+      return false;
     const lat = Number(row.lat);
     const lon = Number(row.lon);
     const bounds = [query.north, query.south, query.east, query.west].map(Number);
@@ -887,10 +985,13 @@ const historicalIdentityAreaCache = new Map();
 
 async function historicalIdentityAreas(identities = []) {
   const now = Date.now();
-  const missing = [...new Set(identities)].filter((id) => !(historicalIdentityAreaCache.get(id)?.expiresAt > now));
+  const missing = [...new Set(identities)].filter(
+    (id) => !(historicalIdentityAreaCache.get(id)?.expiresAt > now),
+  );
   for (let index = 0; index < missing.length; index += 2000) {
     const batch = missing.slice(index, index + 2000);
-    const rows = await sequelize.query(`
+    const rows = await sequelize.query(
+      `
       WITH ids AS (SELECT DISTINCT unnest(ARRAY[:ids]::text[]) AS identity_key)
       SELECT i.identity_key,
              upper(regexp_replace(coalesce(nullif(btrim(d.parlimen), ''), o.parlimen, s.parliament, ''), '^PARLIMEN\\s+', '', 'i')) AS area
@@ -898,13 +999,21 @@ async function historicalIdentityAreas(identities = []) {
       LEFT JOIN selmos_node_statuses s ON s.node_id = i.identity_key OR s.lantern_id = i.identity_key
       LEFT JOIN devices d ON d.node_id = i.identity_key OR d.lantern_id = i.identity_key OR d.eui64 = i.identity_key
       LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
-    `, { replacements: { ids: batch }, type: QueryTypes.SELECT });
+    `,
+      { replacements: { ids: batch }, type: QueryTypes.SELECT },
+    );
     const areas = new Map(batch.map((id) => [id, new Set()]));
     rows.forEach((row) => areas.get(row.identity_key)?.add(row.area));
-    areas.forEach((set, id) => historicalIdentityAreaCache.set(id, { areas: set, expiresAt: now + HISTORICAL_IDENTITY_AREA_TTL_MS }));
+    areas.forEach((set, id) =>
+      historicalIdentityAreaCache.set(id, {
+        areas: set,
+        expiresAt: now + HISTORICAL_IDENTITY_AREA_TTL_MS,
+      }),
+    );
   }
   if (historicalIdentityAreaCache.size > 60_000) {
-    for (const [id, entry] of historicalIdentityAreaCache) if (entry.expiresAt <= now) historicalIdentityAreaCache.delete(id);
+    for (const [id, entry] of historicalIdentityAreaCache)
+      if (entry.expiresAt <= now) historicalIdentityAreaCache.delete(id);
   }
   return historicalIdentityAreaCache;
 }
@@ -921,13 +1030,16 @@ async function historicalV2IssuesByHourCached(hourWindows = [], { parlimen = nul
   if (scopeKey) {
     const city = await historicalV2IssuesByHourCached(hourWindows);
     const identities = [];
-    city.forEach((issues) => issues.forEach((_, key) => identities.push(key.slice(0, key.lastIndexOf('|')))));
+    city.forEach((issues) =>
+      issues.forEach((_, key) => identities.push(key.slice(0, key.lastIndexOf('|')))),
+    );
     const areas = await historicalIdentityAreas(identities);
     const scoped = new Map();
     city.forEach((issues, hourMs) => {
       const inArea = new Map();
       issues.forEach((ruleId, key) => {
-        if (areas.get(key.slice(0, key.lastIndexOf('|')))?.areas.has(scopeKey)) inArea.set(key, ruleId);
+        if (areas.get(key.slice(0, key.lastIndexOf('|')))?.areas.has(scopeKey))
+          inArea.set(key, ruleId);
       });
       scoped.set(hourMs, inArea);
     });
@@ -941,11 +1053,15 @@ async function historicalV2IssuesByHourCached(hourWindows = [], { parlimen = nul
   for (const window of hourWindows) {
     const key = `${scope}|${window.hourStart.toISOString()}|${window.snapshotAt.toISOString()}`;
     const hit = historicalHourIssuesCache.get(key);
-    if (hit && hit.expiresAt > nowMs) pending.push(hit.promise.then((issues) => result.set(window.hourStart.getTime(), issues)));
+    if (hit && hit.expiresAt > nowMs)
+      pending.push(hit.promise.then((issues) => result.set(window.hourStart.getTime(), issues)));
     else missing.push({ window, key });
   }
   if (missing.length) {
-    const batch = historicalV2IssuesByHour(missing.map((entry) => entry.window), { parlimen });
+    const batch = historicalV2IssuesByHour(
+      missing.map((entry) => entry.window),
+      { parlimen },
+    );
     for (const { window, key } of missing) {
       const finished = window.snapshotAt.getTime() < nowMs - 60_000;
       const settled = window.snapshotAt.getTime() < nowMs - HISTORICAL_SETTLED_AFTER_MS;
@@ -953,7 +1069,8 @@ async function historicalV2IssuesByHourCached(hourWindows = [], { parlimen = nul
       historicalHourIssuesCache.delete(key);
       historicalHourIssuesCache.set(key, {
         promise,
-        expiresAt: nowMs + (settled ? HISTORICAL_V2_ROWS_TTL_SETTLED_MS : finished ? 30 * 60_000 : 60_000),
+        expiresAt:
+          nowMs + (settled ? HISTORICAL_V2_ROWS_TTL_SETTLED_MS : finished ? 30 * 60_000 : 60_000),
       });
       promise.catch(() => historicalHourIssuesCache.delete(key));
       pending.push(promise.then((issues) => result.set(window.hourStart.getTime(), issues)));
@@ -967,20 +1084,20 @@ async function historicalV2IssuesByHourCached(hourWindows = [], { parlimen = nul
 }
 
 async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = {}) {
-  const windows = hourWindows.filter((entry) => (
-    entry?.hourStart instanceof Date
-    && entry?.snapshotAt instanceof Date
-    && Number.isFinite(entry.hourStart.getTime())
-    && Number.isFinite(entry.snapshotAt.getTime())
-    && entry.snapshotAt >= entry.hourStart
-  ));
+  const windows = hourWindows.filter(
+    (entry) =>
+      entry?.hourStart instanceof Date &&
+      entry?.snapshotAt instanceof Date &&
+      Number.isFinite(entry.hourStart.getTime()) &&
+      Number.isFinite(entry.snapshotAt.getTime()) &&
+      entry.snapshotAt >= entry.hourStart,
+  );
   if (!windows.length) return new Map();
 
   const dayEnd = new Date(Math.max(...windows.map((entry) => entry.snapshotAt.getTime())));
   const dayStart = new Date(Math.min(...windows.map((entry) => entry.hourStart.getTime())));
   const eventsFrom = new Date(
-    dayStart.getTime()
-    - HISTORICAL_V2_STANDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+    dayStart.getTime() - HISTORICAL_V2_STANDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
   );
 
   // The identity -> parliament resolution costs a scan apiece on OR-ed id
@@ -1002,7 +1119,8 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
     ? `WHERE upper(regexp_replace(coalesce(loc.parlimen, ''), '^PARLIMEN\\s+', '', 'i')) = :parlimen`
     : '';
 
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     -- ARRAY[...] rather than CAST(:hourStarts AS timestamptz[]): Sequelize
     -- expands an array replacement into a bare comma-separated list, which
     -- only parses inside an ARRAY constructor. The two arrays are unnested
@@ -1090,18 +1208,20 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
     FROM issues i
     ${locationJoin}
     ${locationFilter}
-  `, {
-    replacements: {
-      eventsFrom,
-      dayStart,
-      dayEnd,
-      hourStarts: windows.map((entry) => entry.hourStart.toISOString()),
-      hourEnds: windows.map((entry) => entry.snapshotAt.toISOString()),
-      lookbackDays: HISTORICAL_V2_STANDING_LOOKBACK_DAYS,
-      ...(scoped ? { parlimen: normalizeParlimenFilter(parlimen) } : {}),
+  `,
+    {
+      replacements: {
+        eventsFrom,
+        dayStart,
+        dayEnd,
+        hourStarts: windows.map((entry) => entry.hourStart.toISOString()),
+        hourEnds: windows.map((entry) => entry.snapshotAt.toISOString()),
+        lookbackDays: HISTORICAL_V2_STANDING_LOOKBACK_DAYS,
+        ...(scoped ? { parlimen: normalizeParlimenFilter(parlimen) } : {}),
+      },
+      type: QueryTypes.SELECT,
     },
-    type: QueryTypes.SELECT,
-  });
+  );
 
   const byHour = new Map();
   for (const row of rows) {
@@ -1113,7 +1233,10 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
     }
     // Keyed by lantern AND rule: two V2 fault types on one lantern are two
     // legitimate issues, exactly as the map counts them.
-    issues.set(`${String(row.identity_key).toUpperCase()}|${String(row.rule_id).toUpperCase()}`, row.rule_id);
+    issues.set(
+      `${String(row.identity_key).toUpperCase()}|${String(row.rule_id).toUpperCase()}`,
+      row.rule_id,
+    );
   }
   return byHour;
 }
@@ -1129,7 +1252,9 @@ function countHistoricalV2RuleIds(ruleIdsByIssue, groupOf = null, statusOf = nul
   if (!ruleIdsByIssue) return counts;
   const groups = new Set();
   for (const [issueKey, ruleId] of ruleIdsByIssue) {
-    const key = historicalV2CountKey(statusOf ? statusOf(issueKey, ruleId) : historicalV2StatusForRule(ruleId));
+    const key = historicalV2CountKey(
+      statusOf ? statusOf(issueKey, ruleId) : historicalV2StatusForRule(ruleId),
+    );
     if (!key) continue;
     counts[key] += 1;
     counts.all_faults += 1;
@@ -1161,20 +1286,30 @@ const historicalV2TrendInFlight = new Map();
 function refreshHistoricalV2Trend(calendarDate, query, cacheKey) {
   let build = historicalV2TrendInFlight.get(cacheKey);
   if (build) return build;
-  build = buildHistoricalV2IssueTrend(calendarDate, query).then((result) => {
-    const dayEndMs = new Date(`${addDaysToMalaysiaDate(calendarDate, 1)}T06:59:59.999+08:00`).getTime();
-    const ttl = !result.dayFinished ? HISTORICAL_V2_ROWS_TTL_TODAY_MS
-      : Date.now() - dayEndMs > HISTORICAL_SETTLED_AFTER_MS ? HISTORICAL_V2_ROWS_TTL_SETTLED_MS
-        : HISTORICAL_V2_ROWS_TTL_MS;
-    historicalV2TrendCache.delete(cacheKey);
-    historicalV2TrendCache.set(cacheKey, { payload: result.payload, expiresAt: Date.now() + ttl, staleUntil: Date.now() + 6 * ttl });
-    if (historicalV2TrendCache.size > HISTORICAL_V2_TREND_CACHE_MAX) {
-      historicalV2TrendCache.delete(historicalV2TrendCache.keys().next().value);
-    }
-    return result;
-  }).finally(() => {
-    historicalV2TrendInFlight.delete(cacheKey);
-  });
+  build = buildHistoricalV2IssueTrend(calendarDate, query)
+    .then((result) => {
+      const dayEndMs = new Date(
+        `${addDaysToMalaysiaDate(calendarDate, 1)}T06:59:59.999+08:00`,
+      ).getTime();
+      const ttl = !result.dayFinished
+        ? HISTORICAL_V2_ROWS_TTL_TODAY_MS
+        : Date.now() - dayEndMs > HISTORICAL_SETTLED_AFTER_MS
+          ? HISTORICAL_V2_ROWS_TTL_SETTLED_MS
+          : HISTORICAL_V2_ROWS_TTL_MS;
+      historicalV2TrendCache.delete(cacheKey);
+      historicalV2TrendCache.set(cacheKey, {
+        payload: result.payload,
+        expiresAt: Date.now() + ttl,
+        staleUntil: Date.now() + 6 * ttl,
+      });
+      if (historicalV2TrendCache.size > HISTORICAL_V2_TREND_CACHE_MAX) {
+        historicalV2TrendCache.delete(historicalV2TrendCache.keys().next().value);
+      }
+      return result;
+    })
+    .finally(() => {
+      historicalV2TrendInFlight.delete(cacheKey);
+    });
   historicalV2TrendInFlight.set(cacheKey, build);
   return build;
 }
@@ -1234,7 +1369,8 @@ async function buildHistoricalV2IssueTrend(calendarDate, query = {}) {
   const r08Pairs = [];
   for (const entry of windows) {
     (issuesByHour.get(entry.hourStart.getTime()) || new Map()).forEach((ruleId, issueKey) => {
-      if (String(ruleId).toUpperCase() === 'R08') r08Pairs.push({ identity: identityOfIssue(issueKey), atMs: hourEndMs(entry) });
+      if (String(ruleId).toUpperCase() === 'R08')
+        r08Pairs.push({ identity: identityOfIssue(issueKey), atMs: hourEndMs(entry) });
     });
   }
   let outputsAt = new Map();
@@ -1245,10 +1381,11 @@ async function buildHistoricalV2IssueTrend(calendarDate, query = {}) {
       console.warn('[historical-trend] controller outputs unavailable:', error.message);
     }
   }
-  const statusAt = (atMs) => (issueKey, ruleId) => historicalV2StatusForRow({
-    rule_id: ruleId,
-    node_outputs: outputsAt.get(controllerOutputsKey(identityOfIssue(issueKey), atMs)) ?? null,
-  });
+  const statusAt = (atMs) => (issueKey, ruleId) =>
+    historicalV2StatusForRow({
+      rule_id: ruleId,
+      node_outputs: outputsAt.get(controllerOutputsKey(identityOfIssue(issueKey), atMs)) ?? null,
+    });
   // The day headline takes each issue's status from the last hour it stood in.
   const dayStatus = new Map();
 
@@ -1368,10 +1505,26 @@ async function buildHistoricalV2IssueTrend(calendarDate, query = {}) {
  * view and for hex bars built from one panel row.
  */
 const HISTORICAL_AREA_POINT_FIELDS = [
-  'identity_key', 'lantern_id', 'node_id', 'eui64', 'group_id', 'lat', 'lng',
-  'operating', 'inferred', 'device', 'site', 'lifecycle', 'newly_installed',
-  'control_target', 'control_source', 'rule_id', 'fresh', 'late_power_on_min',
-  'field_report_type', 'blackout_group_id',
+  'identity_key',
+  'lantern_id',
+  'node_id',
+  'eui64',
+  'group_id',
+  'lat',
+  'lng',
+  'operating',
+  'inferred',
+  'device',
+  'site',
+  'lifecycle',
+  'newly_installed',
+  'control_target',
+  'control_source',
+  'rule_id',
+  'fresh',
+  'late_power_on_min',
+  'field_report_type',
+  'blackout_group_id',
   // The lantern's last reading inside the hour, for the drawer's Last
   // Heartbeat; null when it sent none.
   'last_heartbeat_at',
@@ -1385,8 +1538,11 @@ const HISTORICAL_PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2', '
  * that hour (user, 2026-10-20). The faults are the hourly V2 issues the trend
  * plots (historicalV2IssuesByHour, the map's own standing-or-activated rule).
  */
-const HISTORICAL_NIGHT_HOURS = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
-const historicalOperationDateOf = (date, hour) => (hour >= 7 && hour <= 17 ? addDaysToMalaysiaDate(date, -1) : date);
+const HISTORICAL_NIGHT_HOURS = [
+  18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+];
+const historicalOperationDateOf = (date, hour) =>
+  hour >= 7 && hour <= 17 ? addDaysToMalaysiaDate(date, -1) : date;
 const HISTORICAL_NIGHT_CACHE_MAX = 6;
 const historicalNightCache = new Map();
 
@@ -1403,26 +1559,49 @@ async function loadHistoricalNight(opDate) {
   if (!windows.length) return { opDate, windows, finished: false };
   const fromMs = windows[0].ctx.hourStart.getTime();
   const toMs = Math.min(windows[windows.length - 1].ctx.snapshotAt.getTime(), now.getTime());
-  const settled = (promise, fallback, label) => promise.catch((error) => {
-    console.warn(`[historical-night] ${label} unavailable:`, error.message);
-    return fallback;
-  });
+  const settled = (promise, fallback, label) =>
+    promise.catch((error) => {
+      console.warn(`[historical-night] ${label} unavailable:`, error.message);
+      return fallback;
+    });
   const evenings = [addDaysToMalaysiaDate(opDate, -1), opDate];
-  const [lanterns, heardHours, readingsByHour, underEvents, transitions, reports, issuesByHour, groups, profiles, states, assets, settings, replacements, ...lateLists] = await Promise.all([
+  const [
+    lanterns,
+    heardHours,
+    readingsByHour,
+    underEvents,
+    transitions,
+    reports,
+    issuesByHour,
+    groups,
+    profiles,
+    states,
+    assets,
+    settings,
+    replacements,
+    ...lateLists
+  ] = await Promise.all([
     loadAreaLanterns({}),
     readingHoursForNight(fromMs, toMs),
     hourlyReadingsForNight(fromMs, toMs),
     settled(underVoltageEventsForNight(fromMs, toMs), new Map(), 'under-voltage'),
     settled(operatingTransitionsForNight(toMs), new Map(), 'operating states'),
     settled(fieldReportsForNight(fromMs, toMs), new Map(), 'field reports'),
-    historicalV2IssuesByHourCached(windows.map(({ ctx }) => ({ hourStart: ctx.hourStart, snapshotAt: new Date(Math.min(ctx.snapshotAt.getTime(), now.getTime())) }))),
+    historicalV2IssuesByHourCached(
+      windows.map(({ ctx }) => ({
+        hourStart: ctx.hourStart,
+        snapshotAt: new Date(Math.min(ctx.snapshotAt.getTime(), now.getTime())),
+      })),
+    ),
     settled(historicalBlackoutGroups(new Date(fromMs), new Date(toMs)), [], 'blackout groups'),
     settled(loadControlProfiles(), null, 'control profiles'),
     settled(loadLanternStates(), new Map(), 'lantern states'),
     settled(loadInstalledAssets(), new Map(), 'installed assets'),
     settled(loadAssetLifecycleSettings(), null, 'lifecycle settings'),
     settled(loadRecentReplacements(), new Map(), 'replacements'),
-    ...evenings.map((evening) => settled(latePowerOnVerdictsFor(evening), new Map(), 'late power ON')),
+    ...evenings.map((evening) =>
+      settled(latePowerOnVerdictsFor(evening), new Map(), 'late power ON'),
+    ),
   ]);
   // The controller outputs behind each hour's lamp-not-lighting faults, in one
   // lookup for the night.
@@ -1430,17 +1609,26 @@ async function loadHistoricalNight(opDate) {
   for (const { ctx } of windows) {
     const atMs = Math.min(ctx.snapshotAt.getTime(), now.getTime());
     for (const [key, ruleId] of issuesByHour.get(ctx.hourStart.getTime()) || []) {
-      if (String(ruleId).toUpperCase() === 'R08') r08Pairs.push({ identity: key.slice(0, key.lastIndexOf('|')), atMs });
+      if (String(ruleId).toUpperCase() === 'R08')
+        r08Pairs.push({ identity: key.slice(0, key.lastIndexOf('|')), atMs });
     }
   }
-  const outputs = r08Pairs.length ? await settled(controllerOutputsAt(r08Pairs), new Map(), 'controller outputs') : new Map();
-  const lateByEvening = new Map(evenings.map((evening, index) => {
-    const minutes = new Map();
-    for (const [identity, verdict] of lateLists[index] || []) {
-      if (verdict?.status === 'late') minutes.set(String(identity).toUpperCase(), Math.round(Number(verdict.delayMinutes) || 0));
-    }
-    return [evening, minutes];
-  }));
+  const outputs = r08Pairs.length
+    ? await settled(controllerOutputsAt(r08Pairs), new Map(), 'controller outputs')
+    : new Map();
+  const lateByEvening = new Map(
+    evenings.map((evening, index) => {
+      const minutes = new Map();
+      for (const [identity, verdict] of lateLists[index] || []) {
+        if (verdict?.status === 'late')
+          minutes.set(
+            String(identity).toUpperCase(),
+            Math.round(Number(verdict.delayMinutes) || 0),
+          );
+      }
+      return [evening, minutes];
+    }),
+  );
   // Everything about a lantern that does not change from hour to hour, found
   // once for the night: its keys, its histories and when it was installed.
   const days = Number(settings?.newly_installed?.days) || currentNewlyInstalledDays();
@@ -1450,14 +1638,20 @@ async function loadHistoricalNight(opDate) {
   };
   const entries = lanterns.map((lantern) => {
     const keys = [lantern.identity_key, lantern.node_id, lantern.eui64]
-      .map((value) => String(value ?? '').trim().toUpperCase())
+      .map((value) =>
+        String(value ?? '')
+          .trim()
+          .toUpperCase(),
+      )
       .filter((key) => !HISTORICAL_PLACEHOLDER_KEYS.has(key));
     const installation = installationOf(firstOf(states, keys), firstOf(assets, keys), {
       nowMs: toMs,
       days,
       replacedAt: firstOf(replacements, keys),
     });
-    const installedMs = installation?.installedAt ? new Date(installation.installedAt).getTime() : NaN;
+    const installedMs = installation?.installedAt
+      ? new Date(installation.installedAt).getTime()
+      : NaN;
     return {
       lantern,
       keys,
@@ -1474,7 +1668,9 @@ async function loadHistoricalNight(opDate) {
     newlyInstalledMs: days * 86400000,
     opDate,
     windows,
-    finished: windows.length === HISTORICAL_NIGHT_HOURS.length && toMs >= windows[windows.length - 1].ctx.snapshotAt.getTime(),
+    finished:
+      windows.length === HISTORICAL_NIGHT_HOURS.length &&
+      toMs >= windows[windows.length - 1].ctx.snapshotAt.getTime(),
     lanterns,
     heardHours,
     readingsByHour,
@@ -1501,24 +1697,27 @@ async function loadHistoricalNight(opDate) {
 function buildHistoricalNight(opDate) {
   const promise = loadHistoricalNight(opDate);
   const entry = { promise, night: null, expiresAt: Date.now() + 60_000, staleUntil: 0 };
-  promise.then((night) => {
-    const finished = night.finished === true;
-    Object.assign(entry, {
-      night,
-      expiresAt: Date.now() + (finished ? 2 * 60 * 60_000 : 60_000),
-      staleUntil: Date.now() + (finished ? 6 * 60 * 60_000 : 10 * 60_000),
-    });
-    const current = historicalNightCache.get(opDate);
-    // A rebuild replaces the night it refreshes only once it has landed.
-    if (current !== entry && (!current?.night || current.rebuild === entry)) {
-      historicalNightCache.delete(opDate);
-      historicalNightCache.set(opDate, entry);
-    }
-  }, () => {
-    const current = historicalNightCache.get(opDate);
-    if (current === entry) historicalNightCache.delete(opDate);
-    else if (current?.rebuild === entry) current.rebuild = null;
-  });
+  promise.then(
+    (night) => {
+      const finished = night.finished === true;
+      Object.assign(entry, {
+        night,
+        expiresAt: Date.now() + (finished ? 2 * 60 * 60_000 : 60_000),
+        staleUntil: Date.now() + (finished ? 6 * 60 * 60_000 : 10 * 60_000),
+      });
+      const current = historicalNightCache.get(opDate);
+      // A rebuild replaces the night it refreshes only once it has landed.
+      if (current !== entry && (!current?.night || current.rebuild === entry)) {
+        historicalNightCache.delete(opDate);
+        historicalNightCache.set(opDate, entry);
+      }
+    },
+    () => {
+      const current = historicalNightCache.get(opDate);
+      if (current === entry) historicalNightCache.delete(opDate);
+      else if (current?.rebuild === entry) current.rebuild = null;
+    },
+  );
   return entry;
 }
 
@@ -1534,7 +1733,8 @@ async function historicalNight(opDate, { awaitRefresh = false } = {}) {
   const entry = buildHistoricalNight(opDate);
   historicalNightCache.delete(opDate);
   historicalNightCache.set(opDate, entry);
-  while (historicalNightCache.size > HISTORICAL_NIGHT_CACHE_MAX) historicalNightCache.delete(historicalNightCache.keys().next().value);
+  while (historicalNightCache.size > HISTORICAL_NIGHT_CACHE_MAX)
+    historicalNightCache.delete(historicalNightCache.keys().next().value);
   return entry.promise;
 }
 
@@ -1566,7 +1766,11 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
     // The trend days the tab asks for on opening (the night's date, the day
     // before and the day after), and one area's, which resolves every
     // lantern's area for the area trends.
-    for (const date of [addDaysToMalaysiaDate(latest, -1), latest, addDaysToMalaysiaDate(latest, 1)]) {
+    for (const date of [
+      addDaysToMalaysiaDate(latest, -1),
+      latest,
+      addDaysToMalaysiaDate(latest, 1),
+    ]) {
       await historicalV2TrendPayload(date, {}, { awaitRefresh: true });
     }
     await historicalV2TrendPayload(latest, { parlimen: 'SEPUTEH' }, { awaitRefresh: true });
@@ -1580,20 +1784,29 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
 }
 
 export function startHistoricalWarmup({ firstDelayMs = 3 * 60_000, everyMs = 10 * 60_000 } = {}) {
-  const run = () => warmHistoricalNights().then((result) => {
-    if (result?.ms > 5000) console.log(`[historical-warm] ${result.hours} hours warm in ${result.ms} ms`);
-  });
+  const run = () =>
+    warmHistoricalNights().then((result) => {
+      if (result?.ms > 5000)
+        console.log(`[historical-warm] ${result.hours} hours warm in ${result.ms} ms`);
+    });
   const first = setTimeout(run, firstDelayMs);
   const timer = setInterval(run, everyMs);
   first.unref?.();
   timer.unref?.();
-  return () => { clearTimeout(first); clearInterval(timer); };
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
 }
 
 // One hour of a night, for the scope: counts, and each lantern when asked.
 // A 15- or 30-minute window (historicalSubHourWindow) brings its own faults,
 // readings and controller outputs; an hour reads the night's.
-function classifyHistoricalNightHour(night, window, { parlimen = null, group = null, hideDiagnostics = false, withPoints = false }) {
+function classifyHistoricalNightHour(
+  night,
+  window,
+  { parlimen = null, group = null, hideDiagnostics = false, withPoints = false },
+) {
   // A street inside the area, as the panel scopes it (the chart of a picked
   // row then follows the same street).
   const groupKey = group ? String(group).trim().toUpperCase() : null;
@@ -1611,13 +1824,16 @@ function classifyHistoricalNightHour(night, window, { parlimen = null, group = n
   };
   const members = blackoutMembersBetween(night.groups, hourStartMs, atMs);
   const rulesByKey = new Map();
-  for (const [issueKey, rawRule] of (window.issues || night.issuesByHour.get(hourStartMs)) || []) {
+  for (const [issueKey, rawRule] of window.issues || night.issuesByHour.get(hourStartMs) || []) {
     const identity = issueKey.slice(0, issueKey.lastIndexOf('|'));
     const ruleId = String(rawRule).toUpperCase();
     const grouped = isGroupedPowerLoss(identity, ruleId, members);
     const entry = {
       rule_id: ruleId,
-      node_outputs: ruleId === 'R08' ? ((window.outputs || night.outputs).get(controllerOutputsKey(identity, atMs)) ?? null) : undefined,
+      node_outputs:
+        ruleId === 'R08'
+          ? ((window.outputs || night.outputs).get(controllerOutputsKey(identity, atMs)) ?? null)
+          : undefined,
       blackout_group_id: grouped ? members.get(historicalIdentity(identity)).group.id : null,
     };
     const list = rulesByKey.get(identity) || [];
@@ -1626,13 +1842,16 @@ function classifyHistoricalNightHour(night, window, { parlimen = null, group = n
   }
   const readings = window.readings || night.readingsByHour.get(hourStartMs) || new Map();
   const hourDate = new Date(hourStartMs + 8 * 3600000).toISOString().slice(0, 10);
-  const lateMinutes = night.lateByEvening.get(window.hour >= 19 ? hourDate : addDaysToMalaysiaDate(hourDate, -1)) || new Map();
+  const lateMinutes =
+    night.lateByEvening.get(window.hour >= 19 ? hourDate : addDaysToMalaysiaDate(hourDate, -1)) ||
+    new Map();
   const timetableByProfile = new Map();
   const timetableOf = (lantern) => {
     if (!night.profiles) return null;
     const { profile } = profileFor(lantern, night.profiles);
     if (!profile) return null;
-    if (!timetableByProfile.has(profile)) timetableByProfile.set(profile, controlTargetAt(profile, atMs).target);
+    if (!timetableByProfile.has(profile))
+      timetableByProfile.set(profile, controlTargetAt(profile, atMs).target);
     return timetableByProfile.get(profile);
   };
   const scope = parlimen ? normalizeParlimenFilter(parlimen) : null;
@@ -1640,7 +1859,14 @@ function classifyHistoricalNightHour(night, window, { parlimen = null, group = n
   const silentVerdicts = new Map();
   const silentVerdict = (target) => {
     if (!silentVerdicts.has(target)) {
-      silentVerdicts.set(target, classifyHistoricalLantern({}, { heardWithin48h: false, timetableTarget: target }, { hideDiagnostics, atMs }));
+      silentVerdicts.set(
+        target,
+        classifyHistoricalLantern(
+          {},
+          { heardWithin48h: false, timetableTarget: target },
+          { hideDiagnostics, atMs },
+        ),
+      );
     }
     return silentVerdicts.get(target);
   };
@@ -1650,7 +1876,13 @@ function classifyHistoricalNightHour(night, window, { parlimen = null, group = n
   for (const entry of night.entries) {
     if (scope && entry.parlimenKey !== scope) continue;
     const { lantern, keys } = entry;
-    if (groupKey && String(lantern.group_id || '').trim().toUpperCase() !== groupKey) continue;
+    if (
+      groupKey &&
+      String(lantern.group_id || '')
+        .trim()
+        .toUpperCase() !== groupKey
+    )
+      continue;
     let report = null;
     for (const spans of entry.reports) {
       report = reportOpenAt(spans, atMs);
@@ -1670,41 +1902,81 @@ function classifyHistoricalNightHour(night, window, { parlimen = null, group = n
     // UNKNOWN on its timetable target, with nothing else to look up.
     if (!heard && !entry.reports.length && !withPoints) {
       const target = timetableOf(lantern);
-      entries.push({ lantern, verdict: silentVerdict(target), reviewDue: false, blackoutGroupId: null });
+      entries.push({
+        lantern,
+        verdict: silentVerdict(target),
+        reviewDue: false,
+        blackoutGroupId: null,
+      });
       continue;
     }
     const stored = entry.transitions ? lastAtOrBefore(entry.transitions, atMs) : null;
     const under = entry.under.some((list) => lastAtOrBefore(list, atMs)?.active);
     const reading = first(readings, keys);
-    const verdict = classifyHistoricalLantern(lantern, {
-      lifecycle: report ? (LIFECYCLE_OF_REPORT[report.problem_type] || 'PROJECT') : null,
-      heardWithin48h: heard,
-      reading,
-      stored,
-      rules,
-      underVoltage: under,
-      lateMinutes: first(lateMinutes, keys),
-      newlyInstalled: entry.installedMs !== null && entry.installedMs <= atMs && atMs - entry.installedMs < night.newlyInstalledMs,
-      timetableTarget: timetableOf(lantern),
-    }, { hideDiagnostics, atMs });
+    const verdict = classifyHistoricalLantern(
+      lantern,
+      {
+        lifecycle: report ? LIFECYCLE_OF_REPORT[report.problem_type] || 'PROJECT' : null,
+        heardWithin48h: heard,
+        reading,
+        stored,
+        rules,
+        underVoltage: under,
+        lateMinutes: first(lateMinutes, keys),
+        newlyInstalled:
+          entry.installedMs !== null &&
+          entry.installedMs <= atMs &&
+          atMs - entry.installedMs < night.newlyInstalledMs,
+        timetableTarget: timetableOf(lantern),
+      },
+      { hideDiagnostics, atMs },
+    );
     const blackoutGroupId = rules.find((rule) => rule.blackout_group_id)?.blackout_group_id || null;
-    entries.push({ lantern, verdict, reviewDue: report ? isFieldReportReviewDue({ ...report, status: 'open' }, atMs) : false, blackoutGroupId });
+    entries.push({
+      lantern,
+      verdict,
+      reviewDue: report ? isFieldReportReviewDue({ ...report, status: 'open' }, atMs) : false,
+      blackoutGroupId,
+    });
     if (!withPoints) continue;
     const readAt = reading?.source_timestamp ? new Date(reading.source_timestamp).getTime() : NaN;
     points.push([
-      lantern.identity_key, lantern.lantern_id, lantern.node_id || null, lantern.eui64 || null, lantern.group_id || null,
-      Number(lantern.lat), Number(lantern.lon),
-      verdict.operating, verdict.inferred || null, verdict.device, verdict.site, verdict.lifecycle, verdict.newly_installed || null,
-      verdict.control_target, verdict.control_source, verdict.rule_id, verdict.fresh || null, verdict.late_power_on_min,
-      report?.problem_type || null, blackoutGroupId,
+      lantern.identity_key,
+      lantern.lantern_id,
+      lantern.node_id || null,
+      lantern.eui64 || null,
+      lantern.group_id || null,
+      Number(lantern.lat),
+      Number(lantern.lon),
+      verdict.operating,
+      verdict.inferred || null,
+      verdict.device,
+      verdict.site,
+      verdict.lifecycle,
+      verdict.newly_installed || null,
+      verdict.control_target,
+      verdict.control_source,
+      verdict.rule_id,
+      verdict.fresh || null,
+      verdict.late_power_on_min,
+      report?.problem_type || null,
+      blackoutGroupId,
       Number.isFinite(readAt) ? new Date(readAt).toISOString() : null,
     ]);
   }
-  const result = { counts: countHistoricalLanterns(entries), points: withPoints ? points : null, controlProfiles: night.profiles, judgedAt: atMs, window: ctx };
+  const result = {
+    counts: countHistoricalLanterns(entries),
+    points: withPoints ? points : null,
+    controlProfiles: night.profiles,
+    judgedAt: atMs,
+    window: ctx,
+  };
   results.set(cacheKey, result);
   // Sub-hour results are many (96 quarters a night) and each carries every
   // lantern of an area: only the last few are kept.
-  if (subHour) while (results.size > HISTORICAL_SUB_HOUR_RESULTS_MAX) results.delete(results.keys().next().value);
+  if (subHour)
+    while (results.size > HISTORICAL_SUB_HOUR_RESULTS_MAX)
+      results.delete(results.keys().next().value);
   return result;
 }
 
@@ -1730,7 +2002,9 @@ function cachedNightPart(cache, key, ttlMs, build) {
   const promise = build();
   cache.delete(key);
   cache.set(key, { promise, expiresAt: Date.now() + ttlMs });
-  promise.catch(() => { if (cache.get(key)?.promise === promise) cache.delete(key); });
+  promise.catch(() => {
+    if (cache.get(key)?.promise === promise) cache.delete(key);
+  });
   while (cache.size > HISTORICAL_SUB_HOUR_CACHE_MAX) cache.delete(cache.keys().next().value);
   return promise;
 }
@@ -1743,45 +2017,74 @@ function historicalNightSpan(night, nowMs = Date.now()) {
 
 function historicalQuarterReadings(night) {
   const { fromMs, toMs } = historicalNightSpan(night);
-  return cachedNightPart(historicalQuarterReadingsCache, night.opDate, night.finished ? 2 * 60 * 60_000 : 5 * 60_000,
-    () => quarterReadingsForNight(fromMs, toMs));
+  return cachedNightPart(
+    historicalQuarterReadingsCache,
+    night.opDate,
+    night.finished ? 2 * 60 * 60_000 : 5 * 60_000,
+    () => quarterReadingsForNight(fromMs, toMs),
+  );
 }
 
 // Every elapsed window of `span` in the night, with its faults and the
 // controller outputs behind its lamp-not-lighting ones, in one batch.
 function historicalSubHourIssues(night, span) {
-  return cachedNightPart(historicalSubHourIssuesCache, `${night.opDate}|${span}`, night.finished ? 2 * 60 * 60_000 : 60_000, async () => {
-    const nowMs = Date.now();
-    const windows = [];
-    for (const { ctx } of night.windows) {
-      for (let minute = 0; minute < 60; minute += span) {
-        const startMs = ctx.hourStart.getTime() + minute * 60_000;
-        if (startMs > nowMs) break;
-        windows.push({ hourStart: new Date(startMs), snapshotAt: new Date(Math.min(startMs + span * 60_000 - 1, nowMs)) });
+  return cachedNightPart(
+    historicalSubHourIssuesCache,
+    `${night.opDate}|${span}`,
+    night.finished ? 2 * 60 * 60_000 : 60_000,
+    async () => {
+      const nowMs = Date.now();
+      const windows = [];
+      for (const { ctx } of night.windows) {
+        for (let minute = 0; minute < 60; minute += span) {
+          const startMs = ctx.hourStart.getTime() + minute * 60_000;
+          if (startMs > nowMs) break;
+          windows.push({
+            hourStart: new Date(startMs),
+            snapshotAt: new Date(Math.min(startMs + span * 60_000 - 1, nowMs)),
+          });
+        }
       }
-    }
-    const issues = await historicalV2IssuesByHourCached(windows);
-    const pairs = [];
-    for (const window of windows) {
-      for (const [key, ruleId] of issues.get(window.hourStart.getTime()) || []) {
-        if (String(ruleId).toUpperCase() === 'R08') pairs.push({ identity: key.slice(0, key.lastIndexOf('|')), atMs: window.snapshotAt.getTime() });
+      const issues = await historicalV2IssuesByHourCached(windows);
+      const pairs = [];
+      for (const window of windows) {
+        for (const [key, ruleId] of issues.get(window.hourStart.getTime()) || []) {
+          if (String(ruleId).toUpperCase() === 'R08')
+            pairs.push({
+              identity: key.slice(0, key.lastIndexOf('|')),
+              atMs: window.snapshotAt.getTime(),
+            });
+        }
       }
-    }
-    const outputs = pairs.length ? await controllerOutputsAt(pairs).catch(() => new Map()) : new Map();
-    return { issues, outputs };
-  });
+      const outputs = pairs.length
+        ? await controllerOutputsAt(pairs).catch(() => new Map())
+        : new Map();
+      return { issues, outputs };
+    },
+  );
 }
 
 async function historicalSubHourWindow(night, hourWindow, { minute, span }) {
   const startMs = hourWindow.ctx.hourStart.getTime() + minute * 60_000;
   const nowMs = Date.now();
   if (startMs > nowMs) return null;
-  const ctx = { ...hourWindow.ctx, minute, span, hourStart: new Date(startMs), snapshotAt: new Date(startMs + span * 60_000 - 1) };
-  const [byQuarter, sub] = await Promise.all([historicalQuarterReadings(night), historicalSubHourIssues(night, span)]);
+  const ctx = {
+    ...hourWindow.ctx,
+    minute,
+    span,
+    hourStart: new Date(startMs),
+    snapshotAt: new Date(startMs + span * 60_000 - 1),
+  };
+  const [byQuarter, sub] = await Promise.all([
+    historicalQuarterReadings(night),
+    historicalSubHourIssues(night, span),
+  ]);
   // A window that opened after the batch was read: its own faults now.
   let issues = sub.issues.get(startMs);
   if (!issues) {
-    const fresh = await historicalV2IssuesByHourCached([{ hourStart: ctx.hourStart, snapshotAt: new Date(Math.min(ctx.snapshotAt.getTime(), nowMs)) }]);
+    const fresh = await historicalV2IssuesByHourCached([
+      { hourStart: ctx.hourStart, snapshotAt: new Date(Math.min(ctx.snapshotAt.getTime(), nowMs)) },
+    ]);
     issues = fresh.get(startMs) || new Map();
   }
   return {
@@ -1808,12 +2111,28 @@ export async function historicalAreaState(req, res, next) {
     const hideDiagnostics = !seesMapDiagnostics(await optionalAccountUser(req));
     const night = await historicalNight(historicalOperationDateOf(dateStr, hour));
     const hourWindow = night.windows.find((entry) => entry.hour === hour);
-    const window = hourWindow && span < 60 ? await historicalSubHourWindow(night, hourWindow, { minute, span }) : hourWindow;
+    const window =
+      hourWindow && span < 60
+        ? await historicalSubHourWindow(night, hourWindow, { minute, span })
+        : hourWindow;
     if (!window) {
-      return res.json({ date: dateStr, hour, minute, span, future: true, counts: null, point_fields: HISTORICAL_AREA_POINT_FIELDS, points: [] });
+      return res.json({
+        date: dateStr,
+        hour,
+        minute,
+        span,
+        future: true,
+        counts: null,
+        point_fields: HISTORICAL_AREA_POINT_FIELDS,
+        points: [],
+      });
     }
     const wantsPoints = ['1', 'true'].includes(String(query.points || '').toLowerCase());
-    const result = classifyHistoricalNightHour(night, window, { parlimen, hideDiagnostics, withPoints: wantsPoints });
+    const result = classifyHistoricalNightHour(night, window, {
+      parlimen,
+      hideDiagnostics,
+      withPoints: wantsPoints,
+    });
     return res.json({
       date: dateStr,
       hour,
@@ -1843,9 +2162,10 @@ export async function historicalAreaSeries(req, res, next) {
   try {
     const query = req.query || {};
     const opDate = String(query.date || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(opDate)) return res.status(400).json({ error: 'date (YYYY-MM-DD) is required' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(opDate))
+      return res.status(400).json({ error: 'date (YYYY-MM-DD) is required' });
     const parlimen = normalizeParlimenFilter(query.parlimen) || null;
-    const group = parlimen ? (String(query.group || '').trim() || null) : null;
+    const group = parlimen ? String(query.group || '').trim() || null : null;
     const hideDiagnostics = !seesMapDiagnostics(await optionalAccountUser(req));
     const night = await historicalNight(opDate);
     // One hour at a time with a yield between, so a cold area (~70 ms an
@@ -1853,7 +2173,12 @@ export async function historicalAreaSeries(req, res, next) {
     const hours = [];
     for (const hour of HISTORICAL_NIGHT_HOURS) {
       const window = night.windows.find((entry) => entry.hour === hour);
-      hours.push({ hour, counts: window ? classifyHistoricalNightHour(night, window, { parlimen, group, hideDiagnostics }).counts : null });
+      hours.push({
+        hour,
+        counts: window
+          ? classifyHistoricalNightHour(night, window, { parlimen, group, hideDiagnostics }).counts
+          : null,
+      });
       await new Promise((resolve) => setImmediate(resolve));
     }
     return res.json({ date: opDate, parlimen, group, hours });

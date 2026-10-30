@@ -51,14 +51,17 @@ test('normalizes canonical, hexadecimal, and decimal H/E/NO status codes', () =>
 
 test('aggregates all H/E/NO rows and ignores unsupported statuses', () => {
   const window = getActiveStatusWindow(new Date('2026-08-03T10:00:00.000Z'));
-  const summaries = aggregateStatusSummaryRows([
-    { node_id: ' node-a ', ack_code: 'H1', received_count: 2 },
-    { node_id: 'NODE-A', ack_code: '0x30', received_count: 3 },
-    { node_id: 'node-a', ack_code: 'NO1', received_count: 4 },
-    { node_id: 'node-a', ack_code: '81', received_count: 5 },
-    { node_id: 'node-a', ack_code: '0x52', received_count: 6 },
-    { node_id: 'node-a', ack_code: 'invalid', received_count: 99 },
-  ], window.startMs);
+  const summaries = aggregateStatusSummaryRows(
+    [
+      { node_id: ' node-a ', ack_code: 'H1', received_count: 2 },
+      { node_id: 'NODE-A', ack_code: '0x30', received_count: 3 },
+      { node_id: 'node-a', ack_code: 'NO1', received_count: 4 },
+      { node_id: 'node-a', ack_code: '81', received_count: 5 },
+      { node_id: 'node-a', ack_code: '0x52', received_count: 6 },
+      { node_id: 'node-a', ack_code: 'invalid', received_count: 99 },
+    ],
+    window.startMs,
+  );
 
   assert.deepEqual(summaries.get('NODE-A'), {
     ...makeEmptyStatusSummary(window.startMs),
@@ -72,21 +75,22 @@ test('aggregates all H/E/NO rows and ignores unsupported statuses', () => {
 
 test('merges unique EUI64 and node-id aliases without double-counting repeated aliases', () => {
   const window = getActiveStatusWindow(new Date('2026-08-03T10:00:00.000Z'));
-  const summaries = aggregateStatusSummaryRows([
-    { node_id: 'EUI-A', ack_code: 'NO1', received_count: 2 },
-    { node_id: 'NODE-A', ack_code: 'NO3', received_count: 3 },
-  ], window.startMs);
-
-  const summary = getStatusSummaryForAliases(
-    { summaries, window },
-    'eui-a',
-    'EUI-A',
-    'node-a'
+  const summaries = aggregateStatusSummaryRows(
+    [
+      { node_id: 'EUI-A', ack_code: 'NO1', received_count: 2 },
+      { node_id: 'NODE-A', ack_code: 'NO3', received_count: 3 },
+    ],
+    window.startMs,
   );
+
+  const summary = getStatusSummaryForAliases({ summaries, window }, 'eui-a', 'EUI-A', 'node-a');
 
   assert.equal(summary.NO1, 2);
   assert.equal(summary.NO3, 3);
-  assert.equal(STATUS_SUMMARY_CODES.reduce((total, code) => total + summary[code], 0), 5);
+  assert.equal(
+    STATUS_SUMMARY_CODES.reduce((total, code) => total + summary[code], 0),
+    5,
+  );
 });
 
 test('returns complete zeros for a valid empty window and null when aggregation is unavailable', () => {

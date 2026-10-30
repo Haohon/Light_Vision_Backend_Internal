@@ -25,15 +25,34 @@ const ZIGBEE_EVENT = {
   msg_id: '10196',
   device_timestamp: '13-23:10:28',
   telemetry: {
-    voltage_v: 244.36, current_a: 0.737, power_w: 173,
-    power_factor: 0.979, dc_voltage_v: 4.918, brightness_pct: null,
+    voltage_v: 244.36,
+    current_a: 0.737,
+    power_w: 173,
+    power_factor: 0.979,
+    dc_voltage_v: 4.918,
+    brightness_pct: null,
   },
   status: {
-    siv: '11', hdop: '9', gps_timefix: 3, ac_status: 1, ac_present: 1,
-    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 1, dim_ctrl: 0,
-    auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 1, queue_msg: 0,
+    siv: '11',
+    hdop: '9',
+    gps_timefix: 3,
+    ac_status: 1,
+    ac_present: 1,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 1,
+    on_ctrl: 1,
+    dim_ctrl: 0,
+    auto_profile: 1,
+    ctrl_mode: 0,
+    lamp_ctrl: 1,
+    queue_msg: 0,
   },
-  source: { topic_family: 'node_zigbee_relayed_heartbeat', legacy_topic: false, protocol_variant: 's3-zigbee-expanded' },
+  source: {
+    topic_family: 'node_zigbee_relayed_heartbeat',
+    legacy_topic: false,
+    protocol_variant: 's3-zigbee-expanded',
+  },
 };
 const ZIGBEE_KAFKA_MS = Date.parse('2026-09-13T23:11:00.000Z');
 
@@ -51,13 +70,28 @@ const FTD_EVENT = {
   msg_id: '23308',
   device_timestamp: '13-23:09:58',
   telemetry: {
-    voltage_v: 247.03, current_a: 0.003, power_w: 0,
-    power_factor: 0.012, dc_voltage_v: 4.89, brightness_pct: 0,
+    voltage_v: 247.03,
+    current_a: 0.003,
+    power_w: 0,
+    power_factor: 0.012,
+    dc_voltage_v: 4.89,
+    brightness_pct: 0,
   },
   status: {
-    siv: '4', hdop: '6', gps_timefix: 3, ac_status: 1, ac_present: 1,
-    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 0, dim_ctrl: 0,
-    auto_profile: 0, ctrl_mode: 0, lamp_ctrl: 0, queue_msg: 0,
+    siv: '4',
+    hdop: '6',
+    gps_timefix: 3,
+    ac_status: 1,
+    ac_present: 1,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 1,
+    on_ctrl: 0,
+    dim_ctrl: 0,
+    auto_profile: 0,
+    ctrl_mode: 0,
+    lamp_ctrl: 0,
+    queue_msg: 0,
   },
   source: { topic_family: 'node_ftd_relayed_heartbeat', legacy_topic: false },
 };
@@ -87,7 +121,9 @@ test('maps the nested canonical envelope onto the flat observation vocabulary', 
 });
 
 test('reads a zigbee device clock as UTC', () => {
-  const observation = normalizeCanonicalHeartbeatV1(ZIGBEE_EVENT, { kafkaTimestampMs: ZIGBEE_KAFKA_MS });
+  const observation = normalizeCanonicalHeartbeatV1(ZIGBEE_EVENT, {
+    kafkaTimestampMs: ZIGBEE_KAFKA_MS,
+  });
   // Treating "13-23:10:28" as Asia/Kuala_Lumpur would land on
   // 2026-09-13T15:10:28Z -- eight hours before the transport timestamp, and
   // far enough back that qualityFor would hold every reading as STALE.
@@ -218,18 +254,25 @@ test('falls back to transport time when a power cut has wiped the device clock',
   // controller lost its clock with the mains. Day 0 is not a date, but this is
   // the single most important event to classify -- it must not be dropped.
   const kafkaMs = Date.parse('2026-09-13T23:12:00.000Z');
-  const observation = normalizeCanonicalHeartbeatV1({
-    ...FTD_EVENT,
-    ack_code: 'E2',
-    device_timestamp: '00-00:00:00',
-    telemetry: { ...FTD_EVENT.telemetry, voltage_v: 2.48, current_a: 0.019, power_w: 0 },
-    status: { ...FTD_EVENT.status, zcd: 0, ac_status: 0 },
-  }, { kafkaTimestampMs: kafkaMs });
+  const observation = normalizeCanonicalHeartbeatV1(
+    {
+      ...FTD_EVENT,
+      ack_code: 'E2',
+      device_timestamp: '00-00:00:00',
+      telemetry: { ...FTD_EVENT.telemetry, voltage_v: 2.48, current_a: 0.019, power_w: 0 },
+      status: { ...FTD_EVENT.status, zcd: 0, ac_status: 0 },
+    },
+    { kafkaTimestampMs: kafkaMs },
+  );
 
   assert.equal(observation.source_timestamp, '2026-09-13T23:12:00.000Z');
   assert.equal(observation.source_context.timestamp_source, 'transport');
   assert.equal(observation.device_timestamp_raw, '00-00:00:00');
-  assert.equal(observation.parse_ok, true, 'a lost device clock must not make the reading unclassifiable');
+  assert.equal(
+    observation.parse_ok,
+    true,
+    'a lost device clock must not make the reading unclassifiable',
+  );
 });
 
 test('ignores a device clock that is days away from the transport timestamp', () => {
@@ -244,28 +287,41 @@ test('ignores a device clock that is days away from the transport timestamp', ()
 
 test('exempts zcd from required fields only on an explicit power-cut ack', () => {
   const kafkaMs = Date.parse('2026-09-13T23:12:00.000Z');
-  const powerCut = normalizeCanonicalHeartbeatV1({
-    ...FTD_EVENT, ack_code: 'E2', status: { ...FTD_EVENT.status, zcd: null },
-  }, { kafkaTimestampMs: kafkaMs });
+  const powerCut = normalizeCanonicalHeartbeatV1(
+    {
+      ...FTD_EVENT,
+      ack_code: 'E2',
+      status: { ...FTD_EVENT.status, zcd: null },
+    },
+    { kafkaTimestampMs: kafkaMs },
+  );
   assert.equal(powerCut.parse_ok, true);
 
-  const routine = normalizeCanonicalHeartbeatV1({
-    ...FTD_EVENT, ack_code: 'H1', status: { ...FTD_EVENT.status, zcd: null },
-  }, { kafkaTimestampMs: kafkaMs });
+  const routine = normalizeCanonicalHeartbeatV1(
+    {
+      ...FTD_EVENT,
+      ack_code: 'H1',
+      status: { ...FTD_EVENT.status, zcd: null },
+    },
+    { kafkaTimestampMs: kafkaMs },
+  );
   assert.equal(routine.parse_ok, false);
   assert.deepEqual(routine.parse_errors, ['missing_or_invalid:zcd']);
 });
 
 test('flags missing measurements instead of classifying on them', () => {
-  const observation = normalizeCanonicalHeartbeatV1({
-    ...ZIGBEE_EVENT,
-    telemetry: { ...ZIGBEE_EVENT.telemetry, voltage_v: null, power_w: null },
-  }, { kafkaTimestampMs: ZIGBEE_KAFKA_MS });
-  assert.equal(observation.parse_ok, false);
-  assert.deepEqual(
-    observation.parse_errors,
-    ['missing_or_invalid:vrms', 'missing_or_invalid:power_w'],
+  const observation = normalizeCanonicalHeartbeatV1(
+    {
+      ...ZIGBEE_EVENT,
+      telemetry: { ...ZIGBEE_EVENT.telemetry, voltage_v: null, power_w: null },
+    },
+    { kafkaTimestampMs: ZIGBEE_KAFKA_MS },
   );
+  assert.equal(observation.parse_ok, false);
+  assert.deepEqual(observation.parse_errors, [
+    'missing_or_invalid:vrms',
+    'missing_or_invalid:power_w',
+  ]);
 });
 
 test('a live canonical reading reaches the evaluator as VALID and classifiable', () => {
@@ -278,7 +334,11 @@ test('a live canonical reading reaches the evaluator as VALID and classifiable',
   });
   const decision = classifyStreetlightV2(
     observation,
-    { now: receivedAt, expected_on: true, command_result: { effective_command: 'ON', deterministic: true } },
+    {
+      now: receivedAt,
+      expected_on: true,
+      command_result: { effective_command: 'ON', deterministic: true },
+    },
     streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
   );
   assert.equal(decision.quality.status, 'VALID');
@@ -345,15 +405,34 @@ const E2_6A33 = {
   device_timestamp: '18-11:02:30',
   observed_at: '2026-10-18T11:02:35.468Z',
   telemetry: {
-    voltage_v: 16.59, current_a: 0.042, power_w: 0.4,
-    power_factor: 0.781, dc_voltage_v: 3.339, brightness_pct: null,
+    voltage_v: 16.59,
+    current_a: 0.042,
+    power_w: 0.4,
+    power_factor: 0.781,
+    dc_voltage_v: 3.339,
+    brightness_pct: null,
   },
   status: {
-    siv: '10', hdop: '12', gps_timefix: 0, ac_status: 0, ac_present: 0,
-    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 1, dim_ctrl: 1,
-    auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 2, queue_msg: 0,
+    siv: '10',
+    hdop: '12',
+    gps_timefix: 0,
+    ac_status: 0,
+    ac_present: 0,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 1,
+    on_ctrl: 1,
+    dim_ctrl: 1,
+    auto_profile: 1,
+    ctrl_mode: 0,
+    lamp_ctrl: 2,
+    queue_msg: 0,
   },
-  source: { topic_family: 'node_zigbee_relayed_heartbeat', legacy_topic: false, protocol_variant: 's3-zigbee-expanded' },
+  source: {
+    topic_family: 'node_zigbee_relayed_heartbeat',
+    legacy_topic: false,
+    protocol_variant: 's3-zigbee-expanded',
+  },
 };
 const E2_6A33_KAFKA_MS = Date.parse('2026-10-18T11:02:35.472Z');
 const E2_6A33_HANDLED = new Date('2026-10-18T11:14:42.659Z');
@@ -363,10 +442,17 @@ test('a reading our consumer reaches late is judged as of its arrival in Kafka',
     kafkaTimestampMs: E2_6A33_KAFKA_MS,
     receivedAt: E2_6A33_HANDLED,
   });
-  assert.equal(evaluationClock(observation, E2_6A33_HANDLED).toISOString(), '2026-10-18T11:02:35.472Z');
+  assert.equal(
+    evaluationClock(observation, E2_6A33_HANDLED).toISOString(),
+    '2026-10-18T11:02:35.472Z',
+  );
   const decision = classifyStreetlightV2(
     observation,
-    { now: E2_6A33_HANDLED, expected_on: true, command_result: { effective_command: 'DIM', deterministic: true } },
+    {
+      now: E2_6A33_HANDLED,
+      expected_on: true,
+      command_result: { effective_command: 'DIM', deterministic: true },
+    },
     streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
   );
   assert.equal(decision.quality.status, 'VALID', '12 min in our own queue is not a stale reading');
@@ -375,7 +461,10 @@ test('a reading our consumer reaches late is judged as of its arrival in Kafka',
   assert.equal(decision.evaluated_at, '2026-10-18T11:14:42.659Z');
   // Received is its arrival in Kafka: every Last Seen is dated by it.
   assert.equal(observation.received_at, '2026-10-18T11:02:35.472Z');
-  const raised = reduceRuleLifecycle({ status: 'RESOLVED', last_source_timestamp: '2026-10-18T10:49:20.000Z' }, decision);
+  const raised = reduceRuleLifecycle(
+    { status: 'RESOLVED', last_source_timestamp: '2026-10-18T10:49:20.000Z' },
+    decision,
+  );
   assert.equal(raised.active_rule_id, 'R12');
 });
 
@@ -386,7 +475,11 @@ test('a reading already old when it reached Kafka is still held as stale', () =>
   });
   const decision = classifyStreetlightV2(
     observation,
-    { now: E2_6A33_HANDLED, expected_on: true, command_result: { effective_command: 'DIM', deterministic: true } },
+    {
+      now: E2_6A33_HANDLED,
+      expected_on: true,
+      command_result: { effective_command: 'DIM', deterministic: true },
+    },
     streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
   );
   assert.equal(decision.quality.reason, 'heartbeat_stale');
@@ -396,8 +489,14 @@ test('a reading already old when it reached Kafka is still held as stale', () =>
 test('without a Kafka time, or with one past now, the clock is now', () => {
   const now = new Date('2026-10-18T11:14:42.000Z');
   assert.equal(evaluationClock({}, now).toISOString(), now.toISOString());
-  assert.equal(evaluationClock({ transport_timestamp: null }, now).toISOString(), now.toISOString());
-  assert.equal(evaluationClock({ transport_timestamp: '2026-10-18T11:20:00.000Z' }, now).toISOString(), now.toISOString());
+  assert.equal(
+    evaluationClock({ transport_timestamp: null }, now).toISOString(),
+    now.toISOString(),
+  );
+  assert.equal(
+    evaluationClock({ transport_timestamp: '2026-10-18T11:20:00.000Z' }, now).toISOString(),
+    now.toISOString(),
+  );
 });
 
 test('the day-burner window is judged at the reading, not when a backlog reaches it', () => {
@@ -415,7 +514,11 @@ test('the day-burner window is judged at the reading, not when a backlog reaches
   });
   const decision = classifyStreetlightV2(
     observation,
-    { now: handledAt, expected_on: false, command_result: { effective_command: 'OFF', deterministic: true } },
+    {
+      now: handledAt,
+      expected_on: false,
+      command_result: { effective_command: 'OFF', deterministic: true },
+    },
     streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
   );
   assert.equal(decision.quality.status, 'VALID');

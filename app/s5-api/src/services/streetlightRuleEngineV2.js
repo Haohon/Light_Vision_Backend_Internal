@@ -52,8 +52,8 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   // raised faults inside the 15-20 W band.
   r08PowerMaxExclusive: envNumber('SL_V2_R08_POWER_MAX_EXCLUSIVE', 15),
   lanternClearPowerMinExclusive: envNumber('SL_V2_LANTERN_CLEAR_POWER_MIN_EXCLUSIVE', 20),
-  currentOffMaxInclusive: 0.010,
-  currentOnMinInclusive: 0.100,
+  currentOffMaxInclusive: 0.01,
+  currentOnMinInclusive: 0.1,
   /*
    * Node Fault Matrix (user, 19 Oct): the current sensor tells a relay that
    * did not close from a lamp that does not light. Measured 19 Oct, commanded
@@ -126,7 +126,7 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
    */
   selmosStaleSeconds: Math.max(1, envNumber('SL_V2_SELMOS_STALE_SECONDS', 10800)),
   r13MinAffected: Math.max(1, envNumber('SL_V2_R13_MIN_AFFECTED', 3)),
-  r13MinRatio: Math.max(0, Math.min(1, envNumber('SL_V2_R13_MIN_RATIO', 0.70))),
+  r13MinRatio: Math.max(0, Math.min(1, envNumber('SL_V2_R13_MIN_RATIO', 0.7))),
   r13CorrelationSeconds: Math.max(1, envNumber('SL_V2_R13_CORRELATION_SECONDS', 30)),
   // 0: an area blackout clears on the first evaluation that no longer
   // qualifies, as every fault clears on one normal reading (was 120 s). R13
@@ -143,12 +143,28 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   // under-voltage behind every fault row and ahead of the normal ones. This
   // list stays as it was so no other pair's tie-break moves.
   equalPriorityOrder: Object.freeze([
-    'R05', 'R07', 'R11', 'R08', 'R09', 'R17', 'R18', 'R10', 'R14', 'R15', 'R04', 'R06', 'R01', 'R02', 'R03',
+    'R05',
+    'R07',
+    'R11',
+    'R08',
+    'R09',
+    'R17',
+    'R18',
+    'R10',
+    'R14',
+    'R15',
+    'R04',
+    'R06',
+    'R01',
+    'R02',
+    'R03',
   ]),
 });
 
 export function streetlightConfigForSource(dataSource, suppliedConfig = {}) {
-  const source = String(dataSource || '').trim().toUpperCase();
+  const source = String(dataSource || '')
+    .trim()
+    .toUpperCase();
   const isSelmos = source === 'SELMOS' || source === 'SELMOS_DB';
   const sourceStaleSeconds = isSelmos
     ? DEFAULT_V2_CONFIG.selmosStaleSeconds
@@ -177,7 +193,10 @@ export const EXPLICIT_POWER_CUT_CODES = new Set(['E2']);
 
 export function isExplicitPowerCutAck(value) {
   if (!value) return false;
-  const token = String(value).trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const token = String(value)
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
   return EXPLICIT_POWER_CUT_CODES.has(token);
 }
 
@@ -187,15 +206,78 @@ export const RULE_CATALOG = Object.freeze({
   // be verified); warning = the lantern still works (R04/R17 day burner, R05
   // voltage sensor, R07 zero-cross). R05/R07 rank below the lamp and relay
   // faults (35), so a sensor fault no longer hides one.
-  R01: { label: 'NORMAL_OFF', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
-  R02: { label: 'NORMAL_ON', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
-  R03: { label: 'NORMAL_DIM', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
-  R04: { label: 'DAY_BURNER', category: 'LANTERN_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'warning', priority: 30 },
-  R05: { label: 'AC_VOLTAGE_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'warning', priority: 35 },
-  R06: { label: 'GPS_TIME_FAILED', category: 'NODE_FAULT', health: 'NODE_FAULT', domain: 'timing', severity: 'minor', priority: 40 },
-  R07: { label: 'ZCD_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'warning', priority: 35 },
-  R08: { label: 'LANTERN_FAULT_ON', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_controller', severity: 'major', priority: 20 },
-  R09: { label: 'LANTERN_FAULT_DIM', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_driver', severity: 'major', priority: 20 },
+  R01: {
+    label: 'NORMAL_OFF',
+    category: 'NORMAL',
+    health: 'NORMAL',
+    domain: null,
+    severity: 'info',
+    priority: 100,
+  },
+  R02: {
+    label: 'NORMAL_ON',
+    category: 'NORMAL',
+    health: 'NORMAL',
+    domain: null,
+    severity: 'info',
+    priority: 100,
+  },
+  R03: {
+    label: 'NORMAL_DIM',
+    category: 'NORMAL',
+    health: 'NORMAL',
+    domain: null,
+    severity: 'info',
+    priority: 100,
+  },
+  R04: {
+    label: 'DAY_BURNER',
+    category: 'LANTERN_FAULT',
+    health: 'NODE_FAULT',
+    domain: 'node_controller',
+    severity: 'warning',
+    priority: 30,
+  },
+  R05: {
+    label: 'AC_VOLTAGE_SENSOR_FAULT',
+    category: 'NODE_FAULT',
+    health: 'SENSOR_FAULT',
+    domain: 'sensor',
+    severity: 'warning',
+    priority: 35,
+  },
+  R06: {
+    label: 'GPS_TIME_FAILED',
+    category: 'NODE_FAULT',
+    health: 'NODE_FAULT',
+    domain: 'timing',
+    severity: 'minor',
+    priority: 40,
+  },
+  R07: {
+    label: 'ZCD_SENSOR_FAULT',
+    category: 'NODE_FAULT',
+    health: 'SENSOR_FAULT',
+    domain: 'sensor',
+    severity: 'warning',
+    priority: 35,
+  },
+  R08: {
+    label: 'LANTERN_FAULT_ON',
+    category: 'LANTERN_FAULT',
+    health: 'FAULTY',
+    domain: 'lantern_or_controller',
+    severity: 'major',
+    priority: 20,
+  },
+  R09: {
+    label: 'LANTERN_FAULT_DIM',
+    category: 'LANTERN_FAULT',
+    health: 'FAULTY',
+    domain: 'lantern_or_driver',
+    severity: 'major',
+    priority: 20,
+  },
   // Under-voltage is a WARNING, not a fault: a lantern on a sagging supply is
   // still lit and still doing its job, so it keeps its ON/OFF state, stays out
   // of the red on the map and out of the Active Issues count, and is reported
@@ -209,20 +291,79 @@ export const RULE_CATALOG = Object.freeze({
   // rollup simply does not match, and `isWarning` is what surfaces it.
   //
   // Over-voltage (R11) is deliberately NOT included: it damages hardware.
-  R10: { label: 'LOW_VOLTAGE', category: 'POWER_WARNING', health: 'UNDER_VOLTAGE', domain: 'supply', severity: 'warning', priority: 60, isWarning: true },
-  R11: { label: 'HIGH_VOLTAGE', category: 'POWER_FAULT', health: 'SUPPLY_FAULT', domain: 'supply', severity: 'critical', priority: 10 },
-  R12: { label: 'POWER_LOSS', category: 'POWER_FAULT', health: 'SUPPLY_FAULT', domain: 'supply', severity: 'critical', priority: 5 },
-  R13: { label: 'BLACKOUT', category: 'AREA_FAULT', health: 'CRITICAL', domain: 'supply', severity: 'critical', priority: 1 },
-  R14: { label: 'POLE_LEANING_IMPACT', category: 'ASSET_FAULT', health: 'ASSET_FAULT', domain: 'asset', severity: 'major', priority: 20 },
-  R15: { label: 'AC_UNSTABLE_FLICKER', category: 'POWER_FAULT', health: 'SUPPLY_FAULT', domain: 'power_quality', severity: 'major', priority: 20 },
-  R17: { label: 'RELAY_STUCK_CLOSED', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_controller', severity: 'warning', priority: 20 },
+  R10: {
+    label: 'LOW_VOLTAGE',
+    category: 'POWER_WARNING',
+    health: 'UNDER_VOLTAGE',
+    domain: 'supply',
+    severity: 'warning',
+    priority: 60,
+    isWarning: true,
+  },
+  R11: {
+    label: 'HIGH_VOLTAGE',
+    category: 'POWER_FAULT',
+    health: 'SUPPLY_FAULT',
+    domain: 'supply',
+    severity: 'critical',
+    priority: 10,
+  },
+  R12: {
+    label: 'POWER_LOSS',
+    category: 'POWER_FAULT',
+    health: 'SUPPLY_FAULT',
+    domain: 'supply',
+    severity: 'critical',
+    priority: 5,
+  },
+  R13: {
+    label: 'BLACKOUT',
+    category: 'AREA_FAULT',
+    health: 'CRITICAL',
+    domain: 'supply',
+    severity: 'critical',
+    priority: 1,
+  },
+  R14: {
+    label: 'POLE_LEANING_IMPACT',
+    category: 'ASSET_FAULT',
+    health: 'ASSET_FAULT',
+    domain: 'asset',
+    severity: 'major',
+    priority: 20,
+  },
+  R15: {
+    label: 'AC_UNSTABLE_FLICKER',
+    category: 'POWER_FAULT',
+    health: 'SUPPLY_FAULT',
+    domain: 'power_quality',
+    severity: 'major',
+    priority: 20,
+  },
+  R17: {
+    label: 'RELAY_STUCK_CLOSED',
+    category: 'LANTERN_FAULT',
+    health: 'FAULTY',
+    domain: 'lantern_or_controller',
+    severity: 'warning',
+    priority: 20,
+  },
   // R08's symptom with the controller's own output bits saying it never
   // switched the lamp on -- see the R08 branch in classifyStreetlightV2.
-  R18: { label: 'NODE_NOT_SWITCHING_ON', category: 'NODE_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'critical', priority: 20 },
+  R18: {
+    label: 'NODE_NOT_SWITCHING_ON',
+    category: 'NODE_FAULT',
+    health: 'NODE_FAULT',
+    domain: 'node_controller',
+    severity: 'critical',
+    priority: 20,
+  },
 });
 
 function parseHexByte(value) {
-  const token = String(value ?? '').trim().replace(/^0x/i, '');
+  const token = String(value ?? '')
+    .trim()
+    .replace(/^0x/i, '');
   if (!/^[0-9a-f]{1,2}$/i.test(token)) return null;
   return Number.parseInt(token, 16);
 }
@@ -250,18 +391,21 @@ function compactProfile(byte) {
 }
 
 const COMPACT_ACK = Object.freeze({
-  '20': ['H1', 'Server polling'],
-  '21': ['H2', 'Node push heartbeat'],
-  '30': ['E1', 'Power Up'],
-  '31': ['E2', 'Power Cut'],
-  '32': ['E3', 'Fault'],
-  '33': ['E4', 'Manual override'],
-  '40': ['H3', 'Profile Override'],
-  '41': ['H4', 'Timetable Override'],
+  20: ['H1', 'Server polling'],
+  21: ['H2', 'Node push heartbeat'],
+  30: ['E1', 'Power Up'],
+  31: ['E2', 'Power Cut'],
+  32: ['E3', 'Fault'],
+  33: ['E4', 'Manual override'],
+  40: ['H3', 'Profile Override'],
+  41: ['H4', 'Timetable Override'],
 });
 
 function decodeCompactAck(value) {
-  const source = String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+  const source = String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
   const valid = /^[0-9A-F]{1,2}$/.test(source);
   const token = valid ? source.padStart(2, '0') : null;
   const mapped = COMPACT_ACK[token];
@@ -287,11 +431,17 @@ function canonicalBase({ source, raw, sourceTimestamp, receivedAt, parseOk, pars
 
 export function normalizeCompactHeartbeat(payload, options = {}) {
   const raw = String(payload ?? '');
-  const fields = raw.trim().split('|').map((value) => value.trim());
+  const fields = raw
+    .trim()
+    .split('|')
+    .map((value) => value.trim());
   if (fields.length !== 14) {
     return canonicalBase({
-      source: 'COMPACT_HEARTBEAT', raw, sourceTimestamp: null,
-      receivedAt: options.receivedAt, parseOk: false,
+      source: 'COMPACT_HEARTBEAT',
+      raw,
+      sourceTimestamp: null,
+      receivedAt: options.receivedAt,
+      parseOk: false,
       parseErrors: [`invalid_field_count:${fields.length}:expected_14`],
     });
   }
@@ -314,8 +464,12 @@ export function normalizeCompactHeartbeat(payload, options = {}) {
 
   return {
     ...canonicalBase({
-      source: 'COMPACT_HEARTBEAT', raw, sourceTimestamp,
-      receivedAt: options.receivedAt, parseOk: errors.length === 0, parseErrors: errors,
+      source: 'COMPACT_HEARTBEAT',
+      raw,
+      sourceTimestamp,
+      receivedAt: options.receivedAt,
+      parseOk: errors.length === 0,
+      parseErrors: errors,
     }),
     node_id: fields[1] || null,
     ...ack,
@@ -330,7 +484,7 @@ export function normalizeCompactHeartbeat(payload, options = {}) {
     power_w: numberFields[4] === null ? null : numberFields[4] / 100,
     pf: numberFields[5] === null ? null : numberFields[5] / 1000,
     brightness_raw: numberFields[6],
-    brightness_percent: numberFields[6] === null ? null : numberFields[6] * 100 / 255,
+    brightness_percent: numberFields[6] === null ? null : (numberFields[6] * 100) / 255,
     ...status,
     ...profile,
     source_context: { compact_field_count: fields.length },
@@ -347,7 +501,8 @@ function parseTimestampWithOffset(value, offset) {
 
 export function normalizeSelmosObservation(row = {}, options = {}) {
   const raw = row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : row;
-  const timestampRaw = raw.time_stamp ?? row.raw_reported_at ?? row.refresh_time ?? row.generate_time;
+  const timestampRaw =
+    raw.time_stamp ?? row.raw_reported_at ?? row.refresh_time ?? row.generate_time;
   const sourceTimestamp = parseTimestampWithOffset(timestampRaw, options.sourceTimezoneOffset);
   const errors = [];
   if (!sourceTimestamp) errors.push('invalid_or_unconfigured_source_timestamp');
@@ -368,9 +523,12 @@ export function normalizeSelmosObservation(row = {}, options = {}) {
   });
   return {
     ...canonicalBase({
-      source: 'SELMOS_DB', raw: { ...raw }, sourceTimestamp,
+      source: 'SELMOS_DB',
+      raw: { ...raw },
+      sourceTimestamp,
       receivedAt: options.receivedAt ?? row.raw_synced_at ?? row.last_synced_at,
-      parseOk: errors.length === 0, parseErrors: errors,
+      parseOk: errors.length === 0,
+      parseErrors: errors,
     }),
     node_id: String(raw.node_id ?? row.node_id ?? '').trim() || null,
     ack_code_raw: null,
@@ -395,8 +553,8 @@ export function normalizeSelmosObservation(row = {}, options = {}) {
     lamp_ctrl: lampCtrlState(raw.lamp_ctrl ?? row.lamp_ctrl),
     lamp_ctrl_raw: raw.lamp_ctrl ?? row.lamp_ctrl ?? null,
     dim_ctrl_raw: raw.dim_ctrl ?? row.dim_ctrl ?? row.dim ?? null,
-    brightness_percent: options.dimCtrlIsPercent === true
-      ? finite(raw.dim_ctrl ?? row.dim_ctrl ?? row.dim) : null,
+    brightness_percent:
+      options.dimCtrlIsPercent === true ? finite(raw.dim_ctrl ?? row.dim_ctrl ?? row.dim) : null,
     source_context: {
       selmos_status: row.status ?? null,
       selmos_final_status: row.final_status ?? null,
@@ -414,18 +572,18 @@ export function normalizeSelmosObservation(row = {}, options = {}) {
  */
 export function normalizeKafkaHeartbeat(row = {}, options = {}) {
   const raw = row && typeof row === 'object' ? row : {};
-  const timestampRaw = raw.ts_ms
-    ?? raw.ts
-    ?? raw.timestamp
-    ?? raw.time_stamp
-    ?? raw.created_at;
+  const timestampRaw = raw.ts_ms ?? raw.ts ?? raw.timestamp ?? raw.time_stamp ?? raw.created_at;
   const numericTimestamp = finite(timestampRaw);
-  const sourceTimestamp = numericTimestamp !== null
-    ? iso(numericTimestamp < 1e12 ? numericTimestamp * 1000 : numericTimestamp)
-    : iso(timestampRaw);
+  const sourceTimestamp =
+    numericTimestamp !== null
+      ? iso(numericTimestamp < 1e12 ? numericTimestamp * 1000 : numericTimestamp)
+      : iso(timestampRaw);
   const errors = [];
   if (!sourceTimestamp) errors.push('invalid_or_missing_source_timestamp');
-  const ackLabel = String(raw.ack_code ?? raw.status ?? '').trim().toUpperCase() || null;
+  const ackLabel =
+    String(raw.ack_code ?? raw.status ?? '')
+      .trim()
+      .toUpperCase() || null;
   const isPowerCut = isExplicitPowerCutAck(ackLabel);
   const required = {
     vrms: finite(raw.vrms ?? raw.voltage),
@@ -475,7 +633,7 @@ export function normalizeKafkaHeartbeat(row = {}, options = {}) {
 // label ("H1", "E2", ...) rather than the compact byte, so meaning is looked
 // up by label instead of by wire code.
 const CANONICAL_ACK_MEANING = Object.freeze(
-  Object.fromEntries(Object.values(COMPACT_ACK).map(([label, meaning]) => [label, meaning]))
+  Object.fromEntries(Object.values(COMPACT_ACK).map(([label, meaning]) => [label, meaning])),
 );
 
 /**
@@ -517,7 +675,10 @@ function reconstructDeviceTimestamp(deviceTimestamp, anchorMs, config = DEFAULT_
       const wallClockMs = Date.UTC(
         anchor.getUTCFullYear(),
         anchor.getUTCMonth() + monthOffset,
-        day, hour, minute, second,
+        day,
+        hour,
+        minute,
+        second,
       );
       // Date.UTC rolls a day past the month's end into the next month (Feb 31
       // -> Mar 3). Such a candidate is not the day the device reported, so it
@@ -567,9 +728,10 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
   // Fall back to transport time rather than feeding the evaluator a reading
   // that would be held as stale -- or as future-dated, which qualityFor rejects
   // outright, so a fast clock would silently mute the node entirely.
-  const deviceClockUsable = reconstructed !== null
-    && reconstructed.distance <= 36 * 60 * 60 * 1000
-    && reconstructed.ahead <= DEVICE_CLOCK_AHEAD_TOLERANCE_MS;
+  const deviceClockUsable =
+    reconstructed !== null &&
+    reconstructed.distance <= 36 * 60 * 60 * 1000 &&
+    reconstructed.ahead <= DEVICE_CLOCK_AHEAD_TOLERANCE_MS;
   const sourceTimestamp = iso(deviceClockUsable ? reconstructed.ms : transportMs);
   const timestampSource = deviceClockUsable ? 'device' : 'transport';
 
@@ -579,11 +741,13 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
   // Compared with `=== false` rather than falsiness because the older
   // pre-ingestion_state messages omit the block entirely (154 of 51,835 on the
   // live topic), and absent must not read as not-ready.
-  const ingestionState = raw.ingestion_state && typeof raw.ingestion_state === 'object'
-    ? raw.ingestion_state
-    : {};
+  const ingestionState =
+    raw.ingestion_state && typeof raw.ingestion_state === 'object' ? raw.ingestion_state : {};
 
-  const ackLabel = String(raw.ack_code ?? '').trim().toUpperCase() || null;
+  const ackLabel =
+    String(raw.ack_code ?? '')
+      .trim()
+      .toUpperCase() || null;
   const isPowerCut = isExplicitPowerCutAck(ackLabel);
 
   const errors = [];
@@ -606,9 +770,11 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
   // node_id is null on the openthread classes and eui64 is null on zigbee, so
   // neither field alone is the identity. device_identity carries whichever one
   // the class actually uses.
-  const identity = String(
-    raw.node_id ?? raw.eui64 ?? raw.device_identity?.value ?? ''
-  ).trim().replace(/^0x/i, '').toUpperCase() || null;
+  const identity =
+    String(raw.node_id ?? raw.eui64 ?? raw.device_identity?.value ?? '')
+      .trim()
+      .replace(/^0x/i, '')
+      .toUpperCase() || null;
 
   return {
     ...canonicalBase({
@@ -620,13 +786,17 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
       parseErrors: errors,
     }),
     node_id: identity,
-    eui64: String(raw.eui64 ?? '').trim().replace(/^0x/i, '').toUpperCase() || null,
+    eui64:
+      String(raw.eui64 ?? '')
+        .trim()
+        .replace(/^0x/i, '')
+        .toUpperCase() || null,
     gateway_id: raw.gateway_id ?? null,
     node_class: raw.node_class ?? null,
     transport: raw.transport ?? null,
     ack_code_raw: ackLabel,
     ack_code_label: ackLabel,
-    ack_code_meaning: ackLabel ? CANONICAL_ACK_MEANING[ackLabel] ?? null : null,
+    ack_code_meaning: ackLabel ? (CANONICAL_ACK_MEANING[ackLabel] ?? null) : null,
     message_id: raw.msg_id == null ? null : String(raw.msg_id),
     vrms: required.vrms,
     irms: required.irms,
@@ -669,19 +839,39 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
 }
 
 export function resolveEffectiveCommand(evidence = {}) {
-  const approved = String(evidence.approved_command ?? '').trim().toUpperCase();
-  const scheduled = String(evidence.schedule_command ?? '').trim().toUpperCase();
+  const approved = String(evidence.approved_command ?? '')
+    .trim()
+    .toUpperCase();
+  const scheduled = String(evidence.schedule_command ?? '')
+    .trim()
+    .toUpperCase();
   const allowed = new Set(['OFF', 'ON', 'DIM']);
   if (approved && allowed.has(approved)) {
-    return { effective_command: approved, source: 'approved_command', deterministic: true, evidence };
+    return {
+      effective_command: approved,
+      source: 'approved_command',
+      deterministic: true,
+      evidence,
+    };
   }
   if (scheduled && allowed.has(scheduled) && evidence.schedule_time_valid === true) {
-    return { effective_command: scheduled, source: 'schedule_profile', deterministic: true, evidence };
+    return {
+      effective_command: scheduled,
+      source: 'schedule_profile',
+      deterministic: true,
+      evidence,
+    };
   }
   if (evidence.compact_lamp_ctrl_confirmed === true) {
     const value = finite(evidence.lamp_ctrl);
     const command = value === 0 ? 'OFF' : value === 1 ? 'ON' : value === 2 ? 'DIM' : null;
-    if (command) return { effective_command: command, source: 'compact_lamp_ctrl', deterministic: true, evidence };
+    if (command)
+      return {
+        effective_command: command,
+        source: 'compact_lamp_ctrl',
+        deterministic: true,
+        evidence,
+      };
   }
   return { effective_command: 'UNKNOWN', source: 'unresolved', deterministic: false, evidence };
 }
@@ -690,8 +880,10 @@ export function resolveEffectiveCommand(evidence = {}) {
 // final_status labels stay available on source_context for diagnostics, but
 // they are upstream conclusions and must never short-circuit the rule table.
 function isExplicitPowerCutObservation(observation = {}) {
-  return isExplicitPowerCutAck(observation.ack_code_label)
-    || isExplicitPowerCutAck(observation.ack_code_raw);
+  return (
+    isExplicitPowerCutAck(observation.ack_code_label) ||
+    isExplicitPowerCutAck(observation.ack_code_raw)
+  );
 }
 
 /*
@@ -726,7 +918,9 @@ export function evaluationClock(observation = {}, now = new Date()) {
  * were E2 messages.
  */
 export function isSupplyTransientAck(observation = {}) {
-  const ack = String(observation.ack_code_label ?? observation.ack_code_raw ?? '').trim().toUpperCase();
+  const ack = String(observation.ack_code_label ?? observation.ack_code_raw ?? '')
+    .trim()
+    .toUpperCase();
   return ack === 'E1' || ack === 'E2';
 }
 
@@ -748,7 +942,8 @@ export function currentSensorVerdict(history = null, atMs = Date.now(), supplied
   if (!history) return 'ALIVE';
   const window = config.currentSensorAliveWindowMs;
   const watchMs = new Date(history.watch_since || NaN).getTime();
-  if (!Number.isFinite(watchMs) || !Number.isFinite(atMs) || atMs - watchMs < window) return 'ALIVE';
+  if (!Number.isFinite(watchMs) || !Number.isFinite(atMs) || atMs - watchMs < window)
+    return 'ALIVE';
   const aliveMs = new Date(history.alive_at || NaN).getTime();
   return Number.isFinite(aliveMs) && atMs - aliveMs <= window ? 'ALIVE' : 'UNVERIFIED';
 }
@@ -761,7 +956,8 @@ function derivedPowerFor(irms, config) {
 
 function qualityFor(observation, config, now) {
   const parseErrors = Array.isArray(observation?.parse_errors) ? observation.parse_errors : [];
-  const missingZcdOnly = parseErrors.length > 0 && parseErrors.every((error) => error === 'missing_or_invalid:zcd');
+  const missingZcdOnly =
+    parseErrors.length > 0 && parseErrors.every((error) => error === 'missing_or_invalid:zcd');
   if (!observation?.parse_ok && !missingZcdOnly) {
     return { status: 'INVALID', reason: 'parse_error', classifiable: false };
   }
@@ -776,7 +972,11 @@ function qualityFor(observation, config, now) {
   // node clock that runs a little ahead of ours.
   const deliveredMs = evaluationClock(observation, now).getTime();
   const aheadMs = config.clockAheadToleranceSeconds * 1000;
-  if (!Number.isFinite(observedMs) || observedMs > nowMs + aheadMs || deliveredMs - observedMs > config.staleSeconds * 1000) {
+  if (
+    !Number.isFinite(observedMs) ||
+    observedMs > nowMs + aheadMs ||
+    deliveredMs - observedMs > config.staleSeconds * 1000
+  ) {
     return { status: 'STALE', reason: 'heartbeat_stale', classifiable: false };
   }
   return { status: 'VALID', reason: 'valid', classifiable: true };
@@ -803,47 +1003,63 @@ function insideEnvelope(observation, envelope) {
   const power = finite(observation.power_w);
   const current = finite(observation.irms);
   if (power === null || current === null) return null;
-  const powerOk = (envelope.power_min_w == null || power >= envelope.power_min_w)
-    && (envelope.power_max_w == null || power <= envelope.power_max_w);
-  const currentOk = (envelope.current_min_a == null || current >= envelope.current_min_a)
-    && (envelope.current_max_a == null || current <= envelope.current_max_a);
+  const powerOk =
+    (envelope.power_min_w == null || power >= envelope.power_min_w) &&
+    (envelope.power_max_w == null || power <= envelope.power_max_w);
+  const currentOk =
+    (envelope.current_min_a == null || current >= envelope.current_min_a) &&
+    (envelope.current_max_a == null || current <= envelope.current_max_a);
   return powerOk && currentOk;
 }
 
 function isTrueEvidence(value) {
-  return value === true || value === 1
-    || ['true', '1', 'yes', 'active', 'detected'].includes(String(value ?? '').trim().toLowerCase());
+  return (
+    value === true ||
+    value === 1 ||
+    ['true', '1', 'yes', 'active', 'detected'].includes(
+      String(value ?? '')
+        .trim()
+        .toLowerCase(),
+    )
+  );
 }
 
 function hasCriticalAssetEvidence(evidence = {}) {
-  return evidence?.approved === true
-    && (isTrueEvidence(evidence.impact)
-      || isTrueEvidence(evidence.free_fall)
-      || isTrueEvidence(evidence.pole_leaning));
+  return (
+    evidence?.approved === true &&
+    (isTrueEvidence(evidence.impact) ||
+      isTrueEvidence(evidence.free_fall) ||
+      isTrueEvidence(evidence.pole_leaning))
+  );
 }
 
 function hasCriticalAssetCombination(evidence = {}) {
-  return evidence?.approved === true
-    && isTrueEvidence(evidence.impact)
-    && isTrueEvidence(evidence.free_fall)
-    && isTrueEvidence(evidence.pole_leaning);
+  return (
+    evidence?.approved === true &&
+    isTrueEvidence(evidence.impact) &&
+    isTrueEvidence(evidence.free_fall) &&
+    isTrueEvidence(evidence.pole_leaning)
+  );
 }
 
 function hasFeederFaultEvidence(evidence = {}) {
-  return evidence?.approved === true
-    && (isTrueEvidence(evidence.feeder_fault)
-      || isTrueEvidence(evidence.pillar_power_loss)
-      || isTrueEvidence(evidence.area_grid_loss)
-      || isTrueEvidence(evidence.confirmed_power_loss));
+  return (
+    evidence?.approved === true &&
+    (isTrueEvidence(evidence.feeder_fault) ||
+      isTrueEvidence(evidence.pillar_power_loss) ||
+      isTrueEvidence(evidence.area_grid_loss) ||
+      isTrueEvidence(evidence.confirmed_power_loss))
+  );
 }
 
 function sortCandidates(candidates, config) {
   const order = new Map(config.equalPriorityOrder.map((id, index) => [id, index]));
-  return [...candidates].sort((left, right) => (
-    left.priority - right.priority
-    || (order.get(left.rule_id) ?? 999) - (order.get(right.rule_id) ?? 999)
-    || left.rule_id.localeCompare(right.rule_id)
-  ));
+  return [...candidates].sort(
+    (left, right) =>
+      left.priority - right.priority ||
+      (order.get(left.rule_id) ?? 999) - (order.get(right.rule_id) ?? 999) ||
+      left.rule_id.localeCompare(right.rule_id),
+  );
 }
 
 function localHourForRuleWindow(value, config) {
@@ -855,15 +1071,19 @@ function localHourForRuleWindow(value, config) {
 
 function isDayBurnerDetectionWindow(value, config) {
   const hour = localHourForRuleWindow(value, config);
-  return hour !== null
-    && hour > config.dayBurnerDetectionStartHour
-    && hour < config.operationWindowStartHour;
+  return (
+    hour !== null &&
+    hour > config.dayBurnerDetectionStartHour &&
+    hour < config.operationWindowStartHour
+  );
 }
 
 function isOperationWindow(value, config) {
   const hour = localHourForRuleWindow(value, config);
-  return hour !== null
-    && (hour >= config.operationWindowStartHour || hour <= config.dayBurnerDetectionStartHour);
+  return (
+    hour !== null &&
+    (hour >= config.operationWindowStartHour || hour <= config.dayBurnerDetectionStartHour)
+  );
 }
 
 export function classifyStreetlightV2(observation = {}, context = {}, suppliedConfig = {}) {
@@ -919,9 +1139,17 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   };
   if (!quality.classifiable) {
     return {
-      ...base, status: 'HELD', primary_rule_id: null, candidate_rule_id: null,
-      health_status: 'UNKNOWN', fault_code: quality.reason.toUpperCase(), fault_domain: 'meter',
-      severity: 'warning', lantern_faulty: false, candidates: [], secondary_faults: [],
+      ...base,
+      status: 'HELD',
+      primary_rule_id: null,
+      candidate_rule_id: null,
+      health_status: 'UNKNOWN',
+      fault_code: quality.reason.toUpperCase(),
+      fault_domain: 'meter',
+      severity: 'warning',
+      lantern_faulty: false,
+      candidates: [],
+      secondary_faults: [],
     };
   }
 
@@ -931,7 +1159,13 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   const zcd = bit(observation.zcd);
   const candidates = [];
   const secondary = [];
-  const electricalEvidence = { vrms, irms, power_w: power, zcd, effective_command: effectiveCommand };
+  const electricalEvidence = {
+    vrms,
+    irms,
+    power_w: power,
+    zcd,
+    effective_command: effectiveCommand,
+  };
 
   const isPowerCut = isExplicitPowerCutObservation(observation);
   // Node Fault Matrix: no sensor verdict from a supply transient, nor against
@@ -941,8 +1175,14 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   // and zero-cross registers say (matrix 5).
   const loadProvesMains = sensorsJudgeable && irms !== null && irms >= config.currentOnMinInclusive;
 
-  if (sensorsJudgeable && vrms >= 0 && vrms < config.voltageLossMaxExclusive && zcd === 1
-    && irms < config.currentOffMaxInclusive && effectiveCommand === 'OFF') {
+  if (
+    sensorsJudgeable &&
+    vrms >= 0 &&
+    vrms < config.voltageLossMaxExclusive &&
+    zcd === 1 &&
+    irms < config.currentOffMaxInclusive &&
+    effectiveCommand === 'OFF'
+  ) {
     candidates.push(candidate('R05', electricalEvidence));
   } else if (!isPowerCut && sensorsJudgeable && isVoltageSensorBlind(observation, config)) {
     /*
@@ -956,18 +1196,25 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
      */
     // Matrix 4: the current carries on; power is derived from it with an
     // injected supply voltage.
-    candidates.push(candidate('R05', {
-      ...electricalEvidence,
-      vsensor: bit(observation.vsensor),
-      derived_power_w: derivedPowerFor(irms, config),
-      nominal_supply_v: config.nominalSupplyVolts,
-    }));
+    candidates.push(
+      candidate('R05', {
+        ...electricalEvidence,
+        vsensor: bit(observation.vsensor),
+        derived_power_w: derivedPowerFor(irms, config),
+        nominal_supply_v: config.nominalSupplyVolts,
+      }),
+    );
   }
   // Spec section 4 assigns 206 V and 260 V to the normal-voltage region, so R07
   // must own both boundaries inclusively. Using strict inequalities left a
   // lantern at exactly 206.0 V or 260.0 V with ZCD=0 unclassified, because the
   // lamp-state branch below also excludes zcd === 0.
-  if (sensorsJudgeable && vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive && zcd === 0) {
+  if (
+    sensorsJudgeable &&
+    vrms >= config.voltageLowMaxExclusive &&
+    vrms <= config.voltageHighMaxInclusive &&
+    zcd === 0
+  ) {
     candidates.push(candidate('R07', electricalEvidence));
   }
   // Workbook R12 / acceptance case T01: Vrms < 120 V AND ZCD = 0. The only
@@ -978,16 +1225,24 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   // the lantern is also drawing no current) or, as with node 6426, telemetry
   // that matches no rule and must stay unclassified rather than be promoted to
   // CRITICAL.
-  if (!isPowerCut && vrms !== null && vrms < config.voltageLossMaxExclusive && zcd === 0 && loadProvesMains) {
+  if (
+    !isPowerCut &&
+    vrms !== null &&
+    vrms < config.voltageLossMaxExclusive &&
+    zcd === 0 &&
+    loadProvesMains
+  ) {
     // Matrix 5: voltage sensor and zero-cross both degraded, the lamp still
     // drawing current. Not a power loss (the supply is there) -- the R12 below
     // used to take it as one.
-    candidates.push(candidate('R05', {
-      ...electricalEvidence,
-      zcd_degraded: true,
-      derived_power_w: derivedPowerFor(irms, config),
-      nominal_supply_v: config.nominalSupplyVolts,
-    }));
+    candidates.push(
+      candidate('R05', {
+        ...electricalEvidence,
+        zcd_degraded: true,
+        derived_power_w: derivedPowerFor(irms, config),
+        nominal_supply_v: config.nominalSupplyVolts,
+      }),
+    );
   } else if ((vrms < config.voltageLossMaxExclusive && zcd === 0) || isPowerCut) {
     // Outside the lit window the feeder is de-energised on schedule, so this
     // exact reading -- no volts, no zero-cross, often an explicit E2 ack -- is
@@ -1009,9 +1264,11 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     } else {
       candidates.push(candidate('R12', electricalEvidence));
     }
-  } else if (vrms < config.voltageLossMaxExclusive
-    && zcd === null
-    && context.expected_on === false) {
+  } else if (
+    vrms < config.voltageLossMaxExclusive &&
+    zcd === null &&
+    context.expected_on === false
+  ) {
     /*
      * The same scheduled switch-off, on a feed that does not report ZCD.
      *
@@ -1039,16 +1296,28 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
      * that is the node 6426 case named above, telemetry that genuinely
      * contradicts itself.
      */
-    candidates.push(candidate('R01', {
-      ...electricalEvidence,
-      scheduled_supply_off: true,
-      zcd_absent: true,
-    }));
+    candidates.push(
+      candidate('R01', {
+        ...electricalEvidence,
+        scheduled_supply_off: true,
+        zcd_absent: true,
+      }),
+    );
   }
-  if (!isPowerCut && vrms >= config.voltageLossMaxExclusive && vrms < config.voltageLowMaxExclusive) {
+  if (
+    !isPowerCut &&
+    vrms >= config.voltageLossMaxExclusive &&
+    vrms < config.voltageLowMaxExclusive
+  ) {
     candidates.push(candidate('R10', electricalEvidence));
-  } else if (!isPowerCut && vrms >= 0 && vrms < config.voltageLossMaxExclusive && zcd === 1
-    && irms >= config.currentOnMinInclusive && !isVoltageSensorBlind(observation, config)) {
+  } else if (
+    !isPowerCut &&
+    vrms >= 0 &&
+    vrms < config.voltageLossMaxExclusive &&
+    zcd === 1 &&
+    irms >= config.currentOnMinInclusive &&
+    !isVoltageSensorBlind(observation, config)
+  ) {
     // A real supply below 120 V: the zero-cross sees mains, the lamp draws
     // current and the sensor agrees with the power (C81E, 108 V / 30.9 W).
     // Under-voltage, not a power cut (the supply is there) and not the sensor.
@@ -1061,9 +1330,16 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
 
   const gpsTimefix = finite(observation.gps_timefix);
   const offCtrl = finite(observation.off_ctrl);
-  if (config.gpsFaultEnabled && gpsTimefix === 0
-    && (!config.gpsFaultRequiresDim || effectiveCommand === 'DIM')) {
-    const r06 = candidate('R06', { gps_timefix: gpsTimefix, gps_time_valid: false, effective_command: effectiveCommand });
+  if (
+    config.gpsFaultEnabled &&
+    gpsTimefix === 0 &&
+    (!config.gpsFaultRequiresDim || effectiveCommand === 'DIM')
+  ) {
+    const r06 = candidate('R06', {
+      gps_timefix: gpsTimefix,
+      gps_time_valid: false,
+      effective_command: effectiveCommand,
+    });
     candidates.push(r06);
     // R06 may coexist with the primary electrical result, so it is also emitted
     // as a secondary fault. Previously secondary_faults was always empty and the
@@ -1086,16 +1362,22 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     }
     candidates.push(r14);
   }
-  if (config.r15Enabled && context.flicker_evidence?.approved === true && context.flicker_evidence?.triggered === true) {
+  if (
+    config.r15Enabled &&
+    context.flicker_evidence?.approved === true &&
+    context.flicker_evidence?.triggered === true
+  ) {
     candidates.push(candidate('R15', context.flicker_evidence));
   }
 
   // The lamp is judged on voltage and current. A zero-cross reading 0 at a
   // healthy voltage is R07 above, but the lamp is still lit or not (matrix 6:
   // normal lighting maintained), so it no longer hides the lamp's state.
-  const healthyVoltage = vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
+  const healthyVoltage =
+    vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
   if (healthyVoltage && effectiveCommand === 'OFF') {
-    const r04Voltage = vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
+    const r04Voltage =
+      vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
     // Workbook rules table, R04 row: 206 <= Vrms <= 260, Pwr > 10 W,
     // Irms > 0.100 A, lamp_ctrl = 0 (OFF), ZCD = 1, asserted > 9AM and cleared
     // < 6PM. Off_Ctrl is not a column of that table, so it is recorded as
@@ -1122,33 +1404,40 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // on 2026-09-03 at 245.45 V / 0.727 A / 172.8 W, commanded OFF, displaying
     // as a plain healthy ON lantern because zcd was null rather than exactly 1.
     const relayFailureConfirmed = offCtrl === 0;
-    if (isDayBurnerDetectionWindow(asOf, config)
-      && r04Voltage
-      && (zcd === 1 || zcd === null)
-      && power > config.powerOffMaxInclusive
-      && irms > config.currentOnMinInclusive) {
-      candidates.push(candidate('R04', {
-        ...electricalEvidence,
-        gps_timefix: gpsTimefix,
-        off_ctrl: offCtrl,
-        relay_failure_confirmed: relayFailureConfirmed,
-      }));
+    if (
+      isDayBurnerDetectionWindow(asOf, config) &&
+      r04Voltage &&
+      (zcd === 1 || zcd === null) &&
+      power > config.powerOffMaxInclusive &&
+      irms > config.currentOnMinInclusive
+    ) {
+      candidates.push(
+        candidate('R04', {
+          ...electricalEvidence,
+          gps_timefix: gpsTimefix,
+          off_ctrl: offCtrl,
+          relay_failure_confirmed: relayFailureConfirmed,
+        }),
+      );
     }
     // R17 covers the same commanded-OFF-but-drawing-load symptom described in
     // the 2026-08-27 deviation note above, for observations taken outside R04's
     // 9AM-6PM daytime detection window (e.g. 94D6 at 08:02, power_w=173.5).
-    else if (r04Voltage
-      && (zcd === 1 || zcd === null)
-      && power > config.powerOffMaxInclusive
-      && irms > config.currentOnMinInclusive) {
-      candidates.push(candidate('R17', {
-        ...electricalEvidence,
-        gps_timefix: gpsTimefix,
-        off_ctrl: offCtrl,
-        relay_failure_confirmed: relayFailureConfirmed,
-      }));
-    }
-    else if (power <= config.powerOffMaxInclusive) {
+    else if (
+      r04Voltage &&
+      (zcd === 1 || zcd === null) &&
+      power > config.powerOffMaxInclusive &&
+      irms > config.currentOnMinInclusive
+    ) {
+      candidates.push(
+        candidate('R17', {
+          ...electricalEvidence,
+          gps_timefix: gpsTimefix,
+          off_ctrl: offCtrl,
+          relay_failure_confirmed: relayFailureConfirmed,
+        }),
+      );
+    } else if (power <= config.powerOffMaxInclusive) {
       candidates.push(candidate('R01', electricalEvidence));
     }
   }
@@ -1172,44 +1461,57 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     //
     // dim_ctrl is a bit on the S3 status byte but a 0/100 level on SELMOS; 0
     // means "not dimming" in both, which is the only value tested here.
-    const nodeHoldsLampOff = finite(observation.on_ctrl) === 0
-      && finite(observation.dim_ctrl) === 0
-      && finite(observation.off_ctrl) === 1;
-    const nodeOutputsReported = ['on_ctrl', 'dim_ctrl', 'off_ctrl']
-      .every((key) => finite(observation[key]) !== null);
+    const nodeHoldsLampOff =
+      finite(observation.on_ctrl) === 0 &&
+      finite(observation.dim_ctrl) === 0 &&
+      finite(observation.off_ctrl) === 1;
+    const nodeOutputsReported = ['on_ctrl', 'dim_ctrl', 'off_ctrl'].every(
+      (key) => finite(observation[key]) !== null,
+    );
     // Nothing connected at all: under 0.02 A the driver is not powered, so the
     // relay did not close (matrix 2) -- or the current sensor is dead and
     // nothing can be told (7/8). Its history decides which.
     const noLoad = irms !== null && irms < config.currentNoLoadMaxExclusive;
     if (drawsNoLampLoad && nodeHoldsLampOff) {
-      candidates.push(candidate('R18', {
-        ...electricalEvidence,
-        on_ctrl: 0,
-        dim_ctrl: 0,
-        off_ctrl: 1,
-        // The driver is powered: the relay closed, and the output holds the
-        // lamp dark (58 of 112 on 19 Oct).
-        relay_closed: irms !== null && irms >= config.currentNoLoadMaxExclusive,
-      }));
-    } else if (drawsNoLampLoad && noLoad && nodeOutputsReported && !isSupplyTransientAck(observation)) {
+      candidates.push(
+        candidate('R18', {
+          ...electricalEvidence,
+          on_ctrl: 0,
+          dim_ctrl: 0,
+          off_ctrl: 1,
+          // The driver is powered: the relay closed, and the output holds the
+          // lamp dark (58 of 112 on 19 Oct).
+          relay_closed: irms !== null && irms >= config.currentNoLoadMaxExclusive,
+        }),
+      );
+    } else if (
+      drawsNoLampLoad &&
+      noLoad &&
+      nodeOutputsReported &&
+      !isSupplyTransientAck(observation)
+    ) {
       const readingMs = new Date(observation.source_timestamp || now).getTime();
       const sensor = currentSensorVerdict(context.current_sensor, readingMs, config);
-      candidates.push(candidate('R18', {
-        ...electricalEvidence,
-        on_ctrl: finite(observation.on_ctrl),
-        dim_ctrl: finite(observation.dim_ctrl),
-        off_ctrl: finite(observation.off_ctrl),
-        no_load: true,
-        relay_failed_off: sensor === 'ALIVE',
-        current_unverified: sensor === 'UNVERIFIED',
-      }));
+      candidates.push(
+        candidate('R18', {
+          ...electricalEvidence,
+          on_ctrl: finite(observation.on_ctrl),
+          dim_ctrl: finite(observation.dim_ctrl),
+          off_ctrl: finite(observation.off_ctrl),
+          no_load: true,
+          relay_failed_off: sensor === 'ALIVE',
+          current_unverified: sensor === 'UNVERIFIED',
+        }),
+      );
     } else if (drawsNoLampLoad || envelope === false) {
       // Recorded so an R08 that could not see the node's outputs can be told
       // apart from one that did (see isUninformedR08Decision).
-      candidates.push(candidate('R08', {
-        ...electricalEvidence,
-        node_outputs_reported: nodeOutputsReported,
-      }));
+      candidates.push(
+        candidate('R08', {
+          ...electricalEvidence,
+          node_outputs_reported: nodeOutputsReported,
+        }),
+      );
     } else if (envelope === true || (envelope === null && power >= config.r08PowerMaxExclusive)) {
       // From 15 W the lamp is lit as far as raising a fault goes. Whether this
       // reading also CLEARS an active R08/R18 is the lifecycle's call, which
@@ -1238,7 +1540,9 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // lantern, which the output contract forbids.
     fault_code: primary
       ? primary.fault_code
-      : (effectiveCommand === 'UNKNOWN' ? 'COMMAND_UNKNOWN' : 'UNCLASSIFIED'),
+      : effectiveCommand === 'UNKNOWN'
+        ? 'COMMAND_UNKNOWN'
+        : 'UNCLASSIFIED',
     fault_domain: primary?.fault_domain ?? null,
     severity: primary?.severity ?? 'minor',
     priority: primary?.priority ?? null,
@@ -1260,8 +1564,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
 // (R08, no bits), full rows at 21:05 and 23:42 (R18) -- without this the
 // lantern flipped between the two on every reading.
 export function isUninformedR08Decision(decision = {}) {
-  return decision.primary_rule_id === 'R08'
-    && decision.evidence?.node_outputs_reported === false;
+  return decision.primary_rule_id === 'R08' && decision.evidence?.node_outputs_reported === false;
 }
 
 // The same pair seen from the confirmation count: one symptom, two possible
@@ -1271,9 +1574,9 @@ export function isUninformedR08Decision(decision = {}) {
 // alternated bulk and full rows, and would make an already-confirmed dark
 // lantern wait for more readings just to be relabelled.
 const SAME_SYMPTOM_RULES = new Set(['R08', 'R18']);
-const sameSymptom = (left, right) => Boolean(left) && (
-  left === right || (SAME_SYMPTOM_RULES.has(left) && SAME_SYMPTOM_RULES.has(right))
-);
+const sameSymptom = (left, right) =>
+  Boolean(left) &&
+  (left === right || (SAME_SYMPTOM_RULES.has(left) && SAME_SYMPTOM_RULES.has(right)));
 
 /*
  * A low voltage reading (under 120 V) while mains is seen (zero-cross 1) and
@@ -1295,13 +1598,21 @@ export function isVoltageSensorBlind(reading = {}, suppliedConfig = {}) {
   const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
   const vrms = finite(reading.vrms);
   const irms = finite(reading.irms);
-  if (vrms === null || irms === null || vrms < 0 || vrms >= config.voltageLossMaxExclusive) return false;
+  if (vrms === null || irms === null || vrms < 0 || vrms >= config.voltageLossMaxExclusive)
+    return false;
   if (bit(reading.zcd) !== 1 || irms < config.currentOnMinInclusive) return false;
   if (bit(reading.vsensor) === 0 || vrms < config.voltageSensorBlindMaxExclusive) return true;
   const power = finite(reading.power_w ?? reading.power);
   const pf = finite(reading.pf);
-  const impliedVoltage = power !== null && power > 5 ? power / (irms * (pf !== null && pf > 0.2 && pf <= 1 ? pf : 1)) : null;
-  return impliedVoltage !== null && impliedVoltage >= config.voltageLossMaxExclusive && vrms < impliedVoltage / 2;
+  const impliedVoltage =
+    power !== null && power > 5
+      ? power / (irms * (pf !== null && pf > 0.2 && pf <= 1 ? pf : 1))
+      : null;
+  return (
+    impliedVoltage !== null &&
+    impliedVoltage >= config.voltageLossMaxExclusive &&
+    vrms < impliedVoltage / 2
+  );
 }
 
 export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig = {}) {
@@ -1321,9 +1632,10 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     // new observation does not actually look like a later arrival.
     const observedReceivedMs = new Date(decision.received_at || 0).getTime();
     const previousReceivedMs = new Date(current.last_received_at || 0).getTime();
-    const isNewerArrival = Number.isFinite(observedReceivedMs)
-      && Number.isFinite(previousReceivedMs)
-      && observedReceivedMs > previousReceivedMs;
+    const isNewerArrival =
+      Number.isFinite(observedReceivedMs) &&
+      Number.isFinite(previousReceivedMs) &&
+      observedReceivedMs > previousReceivedMs;
     if (!isNewerArrival) {
       return { ...current, action: 'duplicate_held' };
     }
@@ -1379,9 +1691,10 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
       candidateCount = continuesRun ? candidateCount + 1 : 1;
       // An R08 that could not see the node's outputs continues an R18 run
       // without relabelling it, as it would not displace an active R18.
-      candidateRuleId = continuesRun && candidateRuleId === 'R18' && isUninformedR08Decision(decision)
-        ? 'R18'
-        : ruleId;
+      candidateRuleId =
+        continuesRun && candidateRuleId === 'R18' && isUninformedR08Decision(decision)
+          ? 'R18'
+          : ruleId;
       status = activeRuleId ? 'ACTIVE' : 'CANDIDATE';
       if (candidateCount >= config.confirmCount) {
         nextActive = candidateRuleId;
@@ -1406,10 +1719,10 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     // switch-off, before a day crew could see it. The fault now stands until
     // the lamp is seen lit.
     const recoveryPower = finite(decision.evidence?.power_w);
-    const lampSeenLit = ruleId === requiredLanternRecoveryRule && (
-      requiredLanternRecoveryRule !== 'R02'
-      || (recoveryPower !== null && recoveryPower > config.lanternClearPowerMinExclusive)
-    );
+    const lampSeenLit =
+      ruleId === requiredLanternRecoveryRule &&
+      (requiredLanternRecoveryRule !== 'R02' ||
+        (recoveryPower !== null && recoveryPower > config.lanternClearPowerMinExclusive));
     if (requiredLanternRecoveryRule && !lampSeenLit) {
       clearCount = 0;
       action = 'recovery_mismatch_held';
@@ -1427,12 +1740,12 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
       // not keep re-latching a stale "R10 Low Voltage ACTIVE" label at 0 V.
       // Gate the low-side hold to the band R10 can actually still apply to.
       const recoveryVrms = finite(decision.evidence?.vrms);
-      const hysteresisBlocked = recoveryVrms !== null && (
-        (activeRuleId === 'R10'
-          && recoveryVrms >= config.voltageLossMaxExclusive
-          && recoveryVrms <= config.voltageLowClear)
-        || (activeRuleId === 'R11' && recoveryVrms >= config.voltageHighClear)
-      );
+      const hysteresisBlocked =
+        recoveryVrms !== null &&
+        ((activeRuleId === 'R10' &&
+          recoveryVrms >= config.voltageLossMaxExclusive &&
+          recoveryVrms <= config.voltageLowClear) ||
+          (activeRuleId === 'R11' && recoveryVrms >= config.voltageHighClear));
       if (hysteresisBlocked) {
         return {
           ...current,
@@ -1450,7 +1763,8 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
       clearCount += 1;
       const clearThreshold = requiredLanternRecoveryRule
         ? config.lanternClearCount
-        : activeRuleId === 'R04' && isOperationWindow(decision.as_of ?? decision.evaluated_at, config)
+        : activeRuleId === 'R04' &&
+            isOperationWindow(decision.as_of ?? decision.evaluated_at, config)
           ? 1
           : config.clearCount;
       if (clearCount >= clearThreshold) {
@@ -1490,24 +1804,29 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
 export function correlateAreaBlackoutV2(nodes = [], context = {}, suppliedConfig = {}) {
   const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
   const nowMs = new Date(context.now ?? Date.now()).getTime();
-  const eligible = nodes.filter((node) => node.expected_on === true && node.topology_member !== false);
+  const eligible = nodes.filter(
+    (node) => node.expected_on === true && node.topology_member !== false,
+  );
   const r12 = eligible.filter((node) => {
     const observedMs = new Date(node.source_timestamp || 0).getTime();
-    return node.confirmed === true
-      && node.rule_id === 'R12'
-      && node.quality_status === 'VALID'
-      && Number.isFinite(observedMs)
-      && observedMs <= nowMs
-      && nowMs - observedMs <= config.r13CorrelationSeconds * 1000;
+    return (
+      node.confirmed === true &&
+      node.rule_id === 'R12' &&
+      node.quality_status === 'VALID' &&
+      Number.isFinite(observedMs) &&
+      observedMs <= nowMs &&
+      nowMs - observedMs <= config.r13CorrelationSeconds * 1000
+    );
   });
   const denominator = eligible.length;
   const ratio = denominator > 0 ? r12.length / denominator : 0;
   const topologyValid = context.topology_valid === true && denominator > 0;
   const feederEvidence = hasFeederFaultEvidence(context.feeder_evidence);
-  const confirmed = topologyValid
-    && r12.length >= config.r13MinAffected
-    && ratio >= config.r13MinRatio
-    && (!config.r13RequireFeederEvidence || feederEvidence);
+  const confirmed =
+    topologyValid &&
+    r12.length >= config.r13MinAffected &&
+    ratio >= config.r13MinRatio &&
+    (!config.r13RequireFeederEvidence || feederEvidence);
   const otbrOfflineOnly = context.otbr_online === false && r12.length === 0;
   return {
     rule_id: confirmed ? 'R13' : null,
@@ -1539,7 +1858,12 @@ export function correlateAreaBlackoutV2(nodes = [], context = {}, suppliedConfig
   };
 }
 
-export function reduceAreaLifecycleV2(current = {}, evaluation = {}, suppliedConfig = {}, now = new Date()) {
+export function reduceAreaLifecycleV2(
+  current = {},
+  evaluation = {},
+  suppliedConfig = {},
+  now = new Date(),
+) {
   const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
   const nowDate = new Date(now);
   if (evaluation.status === 'INSUFFICIENT_DATA') return { ...current, action: 'quality_held' };
@@ -1547,17 +1871,27 @@ export function reduceAreaLifecycleV2(current = {}, evaluation = {}, suppliedCon
     return {
       status: 'ACTIVE',
       recovery_started_at: null,
-      first_active_at: current.status === 'ACTIVE' ? current.first_active_at : nowDate.toISOString(),
+      first_active_at:
+        current.status === 'ACTIVE' ? current.first_active_at : nowDate.toISOString(),
       action: current.status === 'ACTIVE' ? 'updated' : 'activated',
     };
   }
   if (current.status !== 'ACTIVE') {
-    return { status: current.status === 'RESOLVED' ? 'RESOLVED' : 'NORMAL', recovery_started_at: null, action: 'normal' };
+    return {
+      status: current.status === 'RESOLVED' ? 'RESOLVED' : 'NORMAL',
+      recovery_started_at: null,
+      action: 'normal',
+    };
   }
   const recoveryStarted = current.recovery_started_at
-    ? new Date(current.recovery_started_at) : nowDate;
+    ? new Date(current.recovery_started_at)
+    : nowDate;
   if (nowDate.getTime() - recoveryStarted.getTime() >= config.r13RecoverySeconds * 1000) {
     return { status: 'RESOLVED', recovery_started_at: null, action: 'resolved' };
   }
-  return { status: 'ACTIVE', recovery_started_at: recoveryStarted.toISOString(), action: 'recovery_pending' };
+  return {
+    status: 'ACTIVE',
+    recovery_started_at: recoveryStarted.toISOString(),
+    action: 'recovery_pending',
+  };
 }

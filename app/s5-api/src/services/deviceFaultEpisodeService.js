@@ -4,41 +4,37 @@ const OPEN_STATUSES = new Set(['active', 'acknowledged']);
 const normalized = (value) => String(value ?? '').trim();
 const upper = (value) => normalized(value).toUpperCase();
 const normalizeParliament = (value) => {
-  const body = normalized(value).replace(/^parlimen\s+/i, '').trim();
+  const body = normalized(value)
+    .replace(/^parlimen\s+/i, '')
+    .trim();
   if (!body) return null;
-  const title = body.toLocaleLowerCase('en-MY').replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  const title = body
+    .toLocaleLowerCase('en-MY')
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
   return `Parlimen ${title}`;
 };
-const parliamentForAlert = (alert = {}) => normalizeParliament(
-  alert.latest_payload?.parlimen
-  || alert.latest_payload?.parliament
-  || alert.parlimen
-  || alert.parliament
-);
+const parliamentForAlert = (alert = {}) =>
+  normalizeParliament(
+    alert.latest_payload?.parlimen ||
+      alert.latest_payload?.parliament ||
+      alert.parlimen ||
+      alert.parliament,
+  );
 
-const identityForAlert = (alert = {}) => upper(
-  alert.lantern_id
-  || alert.eui64
-  || alert.ftd_eui64
-  || alert.node_id
-  || alert.otbr_id
-);
+const identityForAlert = (alert = {}) =>
+  upper(alert.lantern_id || alert.eui64 || alert.ftd_eui64 || alert.node_id || alert.otbr_id);
 
-const isTrackableDeviceFault = (alert = {}) => (
-  normalized(alert.type).toLowerCase() !== 'blackout'
-  && Boolean(identityForAlert(alert))
-);
+const isTrackableDeviceFault = (alert = {}) =>
+  normalized(alert.type).toLowerCase() !== 'blackout' && Boolean(identityForAlert(alert));
 
-const episodeStart = (alert = {}) => new Date(
-  alert.first_seen_at || alert.createdAt || alert.created_at || Date.now()
-);
+const episodeStart = (alert = {}) =>
+  new Date(alert.first_seen_at || alert.createdAt || alert.created_at || Date.now());
 
-const episodeKey = (alert = {}) => (
-  `device-alert:${alert.id}:${episodeStart(alert).toISOString()}`
-);
+const episodeKey = (alert = {}) => `device-alert:${alert.id}:${episodeStart(alert).toISOString()}`;
 
-const sourceForAlert = (alert = {}) => normalized(alert.source)
-  || (normalized(alert.alert_key).toLowerCase().includes('selmos') ? 'selmos' : 'native');
+const sourceForAlert = (alert = {}) =>
+  normalized(alert.source) ||
+  (normalized(alert.alert_key).toLowerCase().includes('selmos') ? 'selmos' : 'native');
 
 async function openEpisode(alert, transaction) {
   const identityKey = identityForAlert(alert);
@@ -93,30 +89,35 @@ async function closeEpisode(alert, { previousLastSeenAt, transaction } = {}) {
   });
   if (!episodes.length) return;
   const recoveredAt = new Date(alert.resolved_at || alert.updatedAt || Date.now());
-  await Promise.all(episodes.map((episode) => {
-    const startedAt = new Date(episode.started_at);
-    const recoverySeconds = Math.max(0, Math.round((recoveredAt.getTime() - startedAt.getTime()) / 1000));
-    return episode.update({
-      status: 'resolved',
-      last_fault_at: previousLastSeenAt || episode.last_fault_at,
-      recovered_at: recoveredAt,
-      recovery_seconds: recoverySeconds,
-      recovery_method: alert.resolved_by || 'system_telemetry',
-      parliament: episode.parliament || parliamentForAlert(alert),
-      payload: alert.latest_payload || episode.payload,
-    }, { transaction });
-  }));
+  await Promise.all(
+    episodes.map((episode) => {
+      const startedAt = new Date(episode.started_at);
+      const recoverySeconds = Math.max(
+        0,
+        Math.round((recoveredAt.getTime() - startedAt.getTime()) / 1000),
+      );
+      return episode.update(
+        {
+          status: 'resolved',
+          last_fault_at: previousLastSeenAt || episode.last_fault_at,
+          recovered_at: recoveredAt,
+          recovery_seconds: recoverySeconds,
+          recovery_method: alert.resolved_by || 'system_telemetry',
+          parliament: episode.parliament || parliamentForAlert(alert),
+          payload: alert.latest_payload || episode.payload,
+        },
+        { transaction },
+      );
+    }),
+  );
 }
 
-export async function recordDeviceAlertTransition(alertModel, {
-  created = false,
-  previousStatus = null,
-  previousLastSeenAt = null,
-  transaction = null,
-} = {}) {
-  const alert = typeof alertModel?.get === 'function'
-    ? alertModel.get({ plain: true })
-    : alertModel;
+export async function recordDeviceAlertTransition(
+  alertModel,
+  { created = false, previousStatus = null, previousLastSeenAt = null, transaction = null } = {},
+) {
+  const alert =
+    typeof alertModel?.get === 'function' ? alertModel.get({ plain: true }) : alertModel;
   if (!alert || !isTrackableDeviceFault(alert)) return;
   const currentStatus = normalized(alert.status).toLowerCase();
   const previous = normalized(previousStatus).toLowerCase();

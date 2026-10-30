@@ -23,7 +23,9 @@ function parseBooleanLike(value) {
   if (value === true || value === false) return value;
   if (value === 1 || value === '1') return true;
   if (value === 0 || value === '0') return false;
-  const text = String(value ?? '').trim().toLowerCase();
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
   if (['true', 'yes', 'on', 'active', 'alarm', 'triggered'].includes(text)) return true;
   if (['false', 'no', 'off', 'clear', 'cleared', 'normal', 'inactive'].includes(text)) return false;
   return null;
@@ -39,7 +41,7 @@ function normalizeSeverity(value) {
 function strongerSeverity(a, b) {
   const left = normalizeSeverity(a);
   const right = normalizeSeverity(b);
-  return (SEVERITY_RANK[right] > SEVERITY_RANK[left]) ? right : left;
+  return SEVERITY_RANK[right] > SEVERITY_RANK[left] ? right : left;
 }
 
 function buildAlertMessage(alert = {}) {
@@ -81,7 +83,14 @@ export function buildTiltAlertKey(eui64, eventCode) {
 }
 
 function rawTiltPayload(event = {}) {
-  return event.payload || event.raw_payload || event.latest_payload || event.raw?.payload || event.raw || {};
+  return (
+    event.payload ||
+    event.raw_payload ||
+    event.latest_payload ||
+    event.raw?.payload ||
+    event.raw ||
+    {}
+  );
 }
 
 function policyValue(event = {}, field) {
@@ -90,9 +99,13 @@ function policyValue(event = {}, field) {
 }
 
 function normalizePolicyState(event = {}) {
-  const state = normalizeString(policyValue(event, 'state') || policyValue(event, 'status'))?.toLowerCase();
-  if (['active', 'alarm', 'tilted', 'triggered', 'warning', 'fault'].includes(state)) return 'active';
-  if (['clear', 'cleared', 'normal', 'ok', 'idle', 'inactive', 'false'].includes(state)) return 'cleared';
+  const state = normalizeString(
+    policyValue(event, 'state') || policyValue(event, 'status'),
+  )?.toLowerCase();
+  if (['active', 'alarm', 'tilted', 'triggered', 'warning', 'fault'].includes(state))
+    return 'active';
+  if (['clear', 'cleared', 'normal', 'ok', 'idle', 'inactive', 'false'].includes(state))
+    return 'cleared';
 
   const alarm = parseBooleanLike(policyValue(event, 'alarm') ?? policyValue(event, 'tilt_alarm'));
   return alarm === false ? 'cleared' : 'active';
@@ -106,7 +119,7 @@ function activeEventsIncludes(value, eventCode) {
   const code = normalizeString(eventCode)?.toUpperCase();
   if (!code || code === 'general') return false;
   const codeNumber = Number(code.replace(/^T/, ''));
-  const bitMask = Number.isFinite(codeNumber) && codeNumber > 0 ? (1 << (codeNumber - 1)) : null;
+  const bitMask = Number.isFinite(codeNumber) && codeNumber > 0 ? 1 << (codeNumber - 1) : null;
 
   if (Array.isArray(value)) {
     return value.some((entry) => activeEventsIncludes(entry, code));
@@ -153,51 +166,108 @@ export function evaluateTiltAlertPolicy(event = {}) {
   const reason = normalizeString(policyValue(event, 'reason'))?.toLowerCase();
 
   if (normalizedEventCode === 'T1') {
-    return { alertEligible: true, reason: 'pole_leaning_active', normalizedState, normalizedEventCode };
+    return {
+      alertEligible: true,
+      reason: 'pole_leaning_active',
+      normalizedState,
+      normalizedEventCode,
+    };
   }
 
   if (normalizedEventCode === 'T2') {
     if (impactDeltaMg !== null && impactDeltaMg >= 500) {
-      return { alertEligible: true, reason: 'impact_delta_threshold', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'impact_delta_threshold',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
     if (impactShockMg !== null && impactShockMg >= 250) {
-      return { alertEligible: true, reason: 'impact_shock_threshold', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'impact_shock_threshold',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
     if (severity === 'critical' && activeEventsIncludes(activeEvents, 'T2')) {
-      return { alertEligible: true, reason: 'critical_active_t2', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'critical_active_t2',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
-    return { alertEligible: false, reason: 'impact_below_threshold', normalizedState, normalizedEventCode };
+    return {
+      alertEligible: false,
+      reason: 'impact_below_threshold',
+      normalizedState,
+      normalizedEventCode,
+    };
   }
 
   if (normalizedEventCode === 'T3') {
     if (magMg !== null && magMg <= 600) {
-      return { alertEligible: true, reason: 'freefall_mag_threshold', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'freefall_mag_threshold',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
     if (reason === 'low_g_release') {
       return { alertEligible: true, reason: 'low_g_release', normalizedState, normalizedEventCode };
     }
     if (severity === 'critical' && activeEventsIncludes(activeEvents, 'T3')) {
-      return { alertEligible: true, reason: 'critical_active_t3', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'critical_active_t3',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
-    return { alertEligible: false, reason: 'freefall_below_threshold', normalizedState, normalizedEventCode };
+    return {
+      alertEligible: false,
+      reason: 'freefall_below_threshold',
+      normalizedState,
+      normalizedEventCode,
+    };
   }
 
   if (normalizedEventCode === 'T4') {
     if (vibrationRmsMg !== null && vibrationRmsMg >= 150) {
-      return { alertEligible: true, reason: 'vibration_rms_threshold', normalizedState, normalizedEventCode };
+      return {
+        alertEligible: true,
+        reason: 'vibration_rms_threshold',
+        normalizedState,
+        normalizedEventCode,
+      };
     }
-    return { alertEligible: false, reason: 'vibration_below_threshold', normalizedState, normalizedEventCode };
+    return {
+      alertEligible: false,
+      reason: 'vibration_below_threshold',
+      normalizedState,
+      normalizedEventCode,
+    };
   }
 
   if (normalizedEventCode === 'T5') {
-    return { alertEligible: true, reason: 'sensor_fault_active', normalizedState, normalizedEventCode };
+    return {
+      alertEligible: true,
+      reason: 'sensor_fault_active',
+      normalizedState,
+      normalizedEventCode,
+    };
   }
 
   const alertRequired = parseBooleanLike(policyValue(event, 'alert_required')) === true;
-  const faultSeverity = ['critical', 'error', 'fault'].includes(rawSeverity) || severity === 'critical';
+  const faultSeverity =
+    ['critical', 'error', 'fault'].includes(rawSeverity) || severity === 'critical';
   return {
     alertEligible: alertRequired && faultSeverity,
-    reason: alertRequired && faultSeverity ? 'unknown_critical_alert_required' : 'unknown_not_actionable',
+    reason:
+      alertRequired && faultSeverity ? 'unknown_critical_alert_required' : 'unknown_not_actionable',
     normalizedState,
     normalizedEventCode,
   };
@@ -212,7 +282,10 @@ export function evaluateTiltAlertPolicy(event = {}) {
  * on 19 Oct, linked to groups from 2 Oct on). A link to a group still open is
  * kept: the alert is part of it.
  */
-export async function unlinkFromEndedGroup(alert, { findGroup = (id) => DeviceAlert.findByPk(id, { attributes: ['status'], raw: true }) } = {}) {
+export async function unlinkFromEndedGroup(
+  alert,
+  { findGroup = (id) => DeviceAlert.findByPk(id, { attributes: ['status'], raw: true }) } = {},
+) {
   if (!alert?.merged_into_id) return {};
   const group = await findGroup(alert.merged_into_id);
   return !group || group.status === 'resolved' ? { merged_into_id: null } : {};
@@ -279,7 +352,7 @@ async function updateActiveTiltAlert(existing, base, now) {
     alarm: true,
     severity: strongerSeverity(existing.severity, base.severity),
     last_seen_at: now,
-    count: reopening ? 1 : (Number(existing.count || 0) + 1),
+    count: reopening ? 1 : Number(existing.count || 0) + 1,
     resolved_at: reopening ? null : existing.resolved_at,
     resolved_by: reopening ? null : existing.resolved_by,
     acknowledged_at: reopening ? null : existing.acknowledged_at,

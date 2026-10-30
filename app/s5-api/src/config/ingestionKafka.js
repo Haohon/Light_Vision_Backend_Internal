@@ -11,9 +11,7 @@
 // topics with it.
 import { Kafka, logLevel } from 'kafkajs';
 
-const brokers = String(
-  process.env.KAFKA_INGESTION_BROKER || 'lightvision-kafka:29092'
-)
+const brokers = String(process.env.KAFKA_INGESTION_BROKER || 'lightvision-kafka:29092')
   .split(',')
   .map((broker) => broker.trim())
   .filter(Boolean);

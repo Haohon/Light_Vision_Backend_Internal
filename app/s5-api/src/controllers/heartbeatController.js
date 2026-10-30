@@ -90,7 +90,7 @@ export async function listHeartbeats(req, res) {
           limit,
         },
         type: QueryTypes.SELECT,
-      }
+      },
     );
 
     return res.json({
@@ -137,7 +137,7 @@ export async function listNodeHeartbeats(req, res) {
           limit,
         },
         type: QueryTypes.SELECT,
-      }
+      },
     );
 
     return res.json({

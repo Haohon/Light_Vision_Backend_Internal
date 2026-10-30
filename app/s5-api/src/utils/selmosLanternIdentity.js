@@ -7,12 +7,16 @@
 // only stable identity these nodes have; lantern_id stays a display label.
 //
 // Same set as migrateCanonicalOwnedNodesToDevices.js.
-export const PLACEHOLDER_LANTERN_IDS = Object.freeze(new Set([
-  '', '0', '1', '2', '3', 'DEFAULT', 'NULL', 'NONE', 'N/A', '-',
-]));
+export const PLACEHOLDER_LANTERN_IDS = Object.freeze(
+  new Set(['', '0', '1', '2', '3', 'DEFAULT', 'NULL', 'NONE', 'N/A', '-']),
+);
 
 export function isPlaceholderLanternId(value) {
-  return PLACEHOLDER_LANTERN_IDS.has(String(value ?? '').trim().toUpperCase());
+  return PLACEHOLDER_LANTERN_IDS.has(
+    String(value ?? '')
+      .trim()
+      .toUpperCase(),
+  );
 }
 
 // The lantern_id to identify a lantern by: its own, unless that is a

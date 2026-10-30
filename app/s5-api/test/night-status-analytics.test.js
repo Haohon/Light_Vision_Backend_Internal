@@ -17,13 +17,16 @@ test('uses fallback normal classification when V2 outcome is unavailable', () =>
   assert.equal(nightStatusBucket({ status: 'normal', actualOn: true }), 'normal_on');
   assert.equal(nightStatusBucket({ status: 'normal', actualOn: false }), 'normal_off');
   assert.equal(nightStatusBucket({ status: 'normal', actualOn: true, actualDim: true }), 'other');
-  assert.deepEqual(countNightStatusBuckets([
-    { status: 'normal', actualOn: true },
-    { status: 'normal', actualOn: false },
-    { status: 'no_data' },
-  ]), {
-    normal_on: 1,
-    normal_off: 1,
-    other: 1,
-  });
+  assert.deepEqual(
+    countNightStatusBuckets([
+      { status: 'normal', actualOn: true },
+      { status: 'normal', actualOn: false },
+      { status: 'no_data' },
+    ]),
+    {
+      normal_on: 1,
+      normal_off: 1,
+      other: 1,
+    },
+  );
 });

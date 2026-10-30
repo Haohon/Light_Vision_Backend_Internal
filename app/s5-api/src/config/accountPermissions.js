@@ -70,7 +70,8 @@ export const ACCOUNT_ROLES = {
   dbkl: {
     id: 'dbkl',
     label: 'DBKL',
-    description: 'Read-only monitoring and reporting. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
+    description:
+      'Read-only monitoring and reporting. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
     // Read-only, like viewer, minus Schedules (2026-10-01, at the user's
     // request). map.diagnostics since 26 Oct (user: DBKL sees all issues).
     permissions: [
@@ -119,7 +120,12 @@ export const ACCOUNT_PERMISSION_GROUPS = [
 export function permissionsForRole(role = 'viewer', additionalPermissions = []) {
   const roleDefinition = ACCOUNT_ROLES[String(role || '').toLowerCase()] || ACCOUNT_ROLES.viewer;
   if (roleDefinition.permissions.includes('*')) return ['*'];
-  return [...new Set([...roleDefinition.permissions, ...(Array.isArray(additionalPermissions) ? additionalPermissions : [])])];
+  return [
+    ...new Set([
+      ...roleDefinition.permissions,
+      ...(Array.isArray(additionalPermissions) ? additionalPermissions : []),
+    ]),
+  ];
 }
 
 export function hasAccountPermission(user, permission) {

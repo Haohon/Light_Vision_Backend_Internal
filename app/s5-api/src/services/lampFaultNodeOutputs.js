@@ -39,9 +39,14 @@ export function resetLampFaultNodeOutputsCache() {
   cache.clear();
 }
 
-const keysOf = (row) => [row.identity_key, row.node_id, row.eui64, row.lantern_id]
-  .map((value) => String(value ?? '').trim().toUpperCase())
-  .filter((value) => value && !['DEFAULT', 'NULL', '-', '1', '2'].includes(value));
+const keysOf = (row) =>
+  [row.identity_key, row.node_id, row.eui64, row.lantern_id]
+    .map((value) =>
+      String(value ?? '')
+        .trim()
+        .toUpperCase(),
+    )
+    .filter((value) => value && !['DEFAULT', 'NULL', '-', '1', '2'].includes(value));
 
 const bit = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -54,7 +59,9 @@ const bit = (value) => {
 // not report them, and no reading cannot say; both stay the lamp's. Kept in
 // step with the browser's utils/controllerFault.js.
 export const isControllerHoldingLampOff = (nodeOutputs) => {
-  const parts = String(nodeOutputs || '').split('/').map((part) => Number(part));
+  const parts = String(nodeOutputs || '')
+    .split('/')
+    .map((part) => Number(part));
   if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return false;
   const [on, dim, off] = parts;
   return on === 0 && (dim === 1 || off === 1);
@@ -68,7 +75,8 @@ export const formatNodeOutputs = (row) => {
 };
 
 async function queryLatestToldOnOutputs(keys, sinceIso) {
-  return sequelize.query(`
+  return sequelize.query(
+    `
     SELECT DISTINCT ON (identity_key)
       upper(identity_key) AS identity_key,
       canonical_payload ->> 'on_ctrl' AS on_ctrl,
@@ -80,13 +88,15 @@ async function queryLatestToldOnOutputs(keys, sinceIso) {
       AND source_timestamp >= :since
       AND canonical_payload ->> 'lamp_ctrl' = '1'
     ORDER BY identity_key, source_timestamp DESC
-  `, { replacements: { keys, since: sinceIso }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { keys, since: sinceIso }, type: QueryTypes.SELECT },
+  );
 }
 
-export async function applyLampFaultNodeOutputs(rows, {
-  nowMs = Date.now(),
-  query = queryLatestToldOnOutputs,
-} = {}) {
+export async function applyLampFaultNodeOutputs(
+  rows,
+  { nowMs = Date.now(), query = queryLatestToldOnOutputs } = {},
+) {
   if (!Array.isArray(rows) || !rows.length) return 0;
   const targets = [];
   for (const row of rows) {
@@ -104,7 +114,9 @@ export async function applyLampFaultNodeOutputs(rows, {
   }
   if (missing.size) {
     const found = await query([...missing], new Date(nowMs - RETENTION_MS).toISOString());
-    const byKey = new Map((found || []).map((row) => [String(row.identity_key).toUpperCase(), formatNodeOutputs(row)]));
+    const byKey = new Map(
+      (found || []).map((row) => [String(row.identity_key).toUpperCase(), formatNodeOutputs(row)]),
+    );
     for (const key of missing) cache.set(key, { at: nowMs, outputs: byKey.get(key) ?? null });
   }
 
@@ -141,7 +153,8 @@ const PAIRS_PER_QUERY = 2000;
 const pastCache = new Map(); // `${identity}|${atMs}` -> { at, outputs }
 
 async function queryToldOnOutputsAt(identities, ats) {
-  return sequelize.query(`
+  return sequelize.query(
+    `
     SELECT p.identity_key, p.at,
            x.on_ctrl, x.dim_ctrl, x.off_ctrl
     FROM unnest(ARRAY[:identities]::text[], ARRAY[:ats]::timestamptz[]) AS p(identity_key, at)
@@ -159,10 +172,15 @@ async function queryToldOnOutputsAt(identities, ats) {
       ORDER BY o.source_timestamp DESC
       LIMIT 1
     ) x
-  `, { replacements: { identities, ats }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { identities, ats }, type: QueryTypes.SELECT },
+  );
 }
 
-export const controllerOutputsKey = (identity, atMs) => `${String(identity ?? '').trim().toUpperCase()}|${Number(atMs)}`;
+export const controllerOutputsKey = (identity, atMs) =>
+  `${String(identity ?? '')
+    .trim()
+    .toUpperCase()}|${Number(atMs)}`;
 
 export function resetControllerOutputsAtCache() {
   pastCache.clear();
@@ -180,7 +198,8 @@ export function controllerOutputsSnapshot({ nowMs = Date.now() } = {}) {
   const entries = [];
   for (const [cacheKey, entry] of pastCache) {
     const atMs = Number(cacheKey.slice(cacheKey.lastIndexOf('|') + 1));
-    if (Number.isFinite(atMs) && nowMs - atMs >= SETTLED_MS) entries.push([cacheKey, entry.outputs ?? null]);
+    if (Number.isFinite(atMs) && nowMs - atMs >= SETTLED_MS)
+      entries.push([cacheKey, entry.outputs ?? null]);
   }
   return entries;
 }
@@ -207,14 +226,16 @@ export function restoreControllerOutputs(entries = [], { nowMs = Date.now() } = 
  * pairs: [{ identity, atMs }]. Returns a Map controllerOutputsKey(identity,
  * atMs) -> "on/dim/off", or null where there is no such reading.
  */
-export async function controllerOutputsAt(pairs = [], {
-  nowMs = Date.now(),
-  query = queryToldOnOutputsAt,
-} = {}) {
+export async function controllerOutputsAt(
+  pairs = [],
+  { nowMs = Date.now(), query = queryToldOnOutputsAt } = {},
+) {
   const result = new Map();
   const missing = new Map(); // cache key -> [result keys]
   for (const pair of Array.isArray(pairs) ? pairs : []) {
-    const identity = String(pair?.identity ?? '').trim().toUpperCase();
+    const identity = String(pair?.identity ?? '')
+      .trim()
+      .toUpperCase();
     const atMs = Math.min(Number(pair?.atMs), nowMs);
     if (!identity || !Number.isFinite(atMs)) continue;
     const resultKey = controllerOutputsKey(identity, pair.atMs);
@@ -244,10 +265,12 @@ export async function controllerOutputsAt(pairs = [], {
       chunk.map(([, item]) => item.identity),
       chunk.map(([, item]) => new Date(item.lookupMs).toISOString()),
     );
-    const found = new Map((rows || []).map((row) => [
-      `${String(row.identity_key).toUpperCase()}|${new Date(row.at).getTime()}`,
-      formatNodeOutputs(row),
-    ]));
+    const found = new Map(
+      (rows || []).map((row) => [
+        `${String(row.identity_key).toUpperCase()}|${new Date(row.at).getTime()}`,
+        formatNodeOutputs(row),
+      ]),
+    );
     for (const [cacheKey, item] of chunk) {
       const outputs = found.get(cacheKey) ?? null;
       pastCache.delete(cacheKey);
@@ -258,4 +281,3 @@ export async function controllerOutputsAt(pairs = [], {
   while (pastCache.size > PAST_CACHE_MAX) pastCache.delete(pastCache.keys().next().value);
   return result;
 }
-

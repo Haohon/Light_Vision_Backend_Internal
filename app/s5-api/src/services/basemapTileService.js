@@ -1,23 +1,14 @@
-import {
-  mkdir,
-  readFile,
-  rename,
-  stat,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const CACHE_ROOT = String(
-  process.env.BASEMAP_CACHE_DIR || '/app/logs/basemap-cache'
-).trim();
+const CACHE_ROOT = String(process.env.BASEMAP_CACHE_DIR || '/app/logs/basemap-cache').trim();
 const CACHE_MAX_AGE_MS = Math.max(
   24 * 60 * 60 * 1000,
-  Number(process.env.BASEMAP_CACHE_MAX_AGE_MS || 30 * 24 * 60 * 60 * 1000)
+  Number(process.env.BASEMAP_CACHE_MAX_AGE_MS || 30 * 24 * 60 * 60 * 1000),
 );
 const UPSTREAM_TIMEOUT_MS = Math.max(
   2_000,
-  Number(process.env.BASEMAP_UPSTREAM_TIMEOUT_MS || 12_000)
+  Number(process.env.BASEMAP_UPSTREAM_TIMEOUT_MS || 12_000),
 );
 const MAX_TILE_BYTES = 3 * 1024 * 1024;
 const THEMES = new Set(['dark', 'light']);
@@ -30,41 +21,44 @@ const SERVICE_BOUNDS = {
 const inFlightTiles = new Map();
 
 const tileLatitude = (y, zoom) => {
-  const n = Math.PI - (2 * Math.PI * y) / (2 ** zoom);
+  const n = Math.PI - (2 * Math.PI * y) / 2 ** zoom;
   return (180 / Math.PI) * Math.atan(Math.sinh(n));
 };
 
 const tileBounds = (zoom, x, y) => ({
-  west: (x / (2 ** zoom)) * 360 - 180,
-  east: ((x + 1) / (2 ** zoom)) * 360 - 180,
+  west: (x / 2 ** zoom) * 360 - 180,
+  east: ((x + 1) / 2 ** zoom) * 360 - 180,
   north: tileLatitude(y, zoom),
   south: tileLatitude(y + 1, zoom),
 });
 
 const intersectsServiceBounds = (zoom, x, y) => {
   const bounds = tileBounds(zoom, x, y);
-  return bounds.east >= SERVICE_BOUNDS.west
-    && bounds.west <= SERVICE_BOUNDS.east
-    && bounds.north >= SERVICE_BOUNDS.south
-    && bounds.south <= SERVICE_BOUNDS.north;
+  return (
+    bounds.east >= SERVICE_BOUNDS.west &&
+    bounds.west <= SERVICE_BOUNDS.east &&
+    bounds.north >= SERVICE_BOUNDS.south &&
+    bounds.south <= SERVICE_BOUNDS.north
+  );
 };
 
 export function validateBasemapTile(theme, zoomValue, xValue, yValue) {
   const zoom = Number(zoomValue);
   const x = Number(xValue);
   const y = Number(yValue);
-  const maxCoordinate = (2 ** zoom) - 1;
-  const valid = THEMES.has(theme)
-    && Number.isInteger(zoom)
-    && zoom >= 0
-    && zoom <= 20
-    && Number.isInteger(x)
-    && Number.isInteger(y)
-    && x >= 0
-    && y >= 0
-    && x <= maxCoordinate
-    && y <= maxCoordinate
-    && intersectsServiceBounds(zoom, x, y);
+  const maxCoordinate = 2 ** zoom - 1;
+  const valid =
+    THEMES.has(theme) &&
+    Number.isInteger(zoom) &&
+    zoom >= 0 &&
+    zoom <= 20 &&
+    Number.isInteger(x) &&
+    Number.isInteger(y) &&
+    x >= 0 &&
+    y >= 0 &&
+    x <= maxCoordinate &&
+    y <= maxCoordinate &&
+    intersectsServiceBounds(zoom, x, y);
   if (!valid) {
     const error = new Error('Basemap tile is outside the supported Kuala Lumpur area');
     error.status = 400;
@@ -73,9 +67,8 @@ export function validateBasemapTile(theme, zoomValue, xValue, yValue) {
   return { theme, zoom, x, y };
 }
 
-const cachePathFor = ({ theme, zoom, x, y }) => (
-  path.join(CACHE_ROOT, theme, String(zoom), String(x), `${y}.png`)
-);
+const cachePathFor = ({ theme, zoom, x, y }) =>
+  path.join(CACHE_ROOT, theme, String(zoom), String(x), `${y}.png`);
 
 const upstreamUrlFor = ({ theme, zoom, x, y }) => {
   const style = theme === 'dark' ? 'dark_all' : 'light_all';
@@ -171,14 +164,9 @@ export async function getBasemapTile(theme, zoomValue, xValue, yValue) {
   return request;
 }
 
-const longitudeToTileX = (longitude, zoom) => Math.floor(
-  ((longitude + 180) / 360) * (2 ** zoom)
-);
-const latitudeToTileY = (latitude, zoom) => Math.floor(
-  (1 - Math.asinh(Math.tan((latitude * Math.PI) / 180)) / Math.PI)
-    / 2
-    * (2 ** zoom)
-);
+const longitudeToTileX = (longitude, zoom) => Math.floor(((longitude + 180) / 360) * 2 ** zoom);
+const latitudeToTileY = (latitude, zoom) =>
+  Math.floor(((1 - Math.asinh(Math.tan((latitude * Math.PI) / 180)) / Math.PI) / 2) * 2 ** zoom);
 
 export async function prewarmBasemapTiles() {
   const tiles = [];

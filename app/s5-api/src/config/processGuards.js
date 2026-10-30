@@ -21,7 +21,7 @@ const TRANSIENT_DB_ERRORS = new Set([
 process.on('unhandledRejection', (reason) => {
   if (TRANSIENT_DB_ERRORS.has(reason?.name)) {
     console.error(
-      `[process] unhandled ${reason.name} (kept running): ${reason.message}\n${reason.stack || ''}`
+      `[process] unhandled ${reason.name} (kept running): ${reason.message}\n${reason.stack || ''}`,
     );
     return;
   }

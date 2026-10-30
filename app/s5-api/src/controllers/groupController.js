@@ -4,7 +4,10 @@ import OTBR from '../models/OTBR.js';
 import sequelize from '../config/db.js';
 
 function normalizeNodeId(value) {
-  return String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+  return String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 }
 
 function normalizeNodeList(nodes = []) {
@@ -15,26 +18,17 @@ async function syncGroupMembership(groupId, nodes = [], transaction) {
   const normalizedNodes = normalizeNodeList(nodes);
 
   await Promise.all([
-    Device.update(
-      { group_id: null },
-      { where: { group_id: groupId }, transaction }
-    ),
-    OTBR.update(
-      { group_id: null },
-      { where: { group_id: groupId }, transaction }
-    ),
+    Device.update({ group_id: null }, { where: { group_id: groupId }, transaction }),
+    OTBR.update({ group_id: null }, { where: { group_id: groupId }, transaction }),
   ]);
 
   if (!normalizedNodes.length) return;
 
   await Promise.all([
-    Device.update(
-      { group_id: groupId },
-      { where: { eui64: normalizedNodes }, transaction }
-    ),
+    Device.update({ group_id: groupId }, { where: { eui64: normalizedNodes }, transaction }),
     OTBR.update(
       { group_id: groupId },
-      { where: { eui64: normalizedNodes, otbr_type: 'NODE_OTBR' }, transaction }
+      { where: { eui64: normalizedNodes, otbr_type: 'NODE_OTBR' }, transaction },
     ),
   ]);
 }
@@ -44,13 +38,10 @@ async function addNodesToGroupMembership(groupId, nodes = [], transaction) {
   if (!normalizedNodes.length) return;
 
   await Promise.all([
-    Device.update(
-      { group_id: groupId },
-      { where: { eui64: normalizedNodes }, transaction }
-    ),
+    Device.update({ group_id: groupId }, { where: { eui64: normalizedNodes }, transaction }),
     OTBR.update(
       { group_id: groupId },
-      { where: { eui64: normalizedNodes, otbr_type: 'NODE_OTBR' }, transaction }
+      { where: { eui64: normalizedNodes, otbr_type: 'NODE_OTBR' }, transaction },
     ),
   ]);
 }
@@ -60,13 +51,10 @@ async function clearNodeGroupMembership(nodeId, transaction) {
   if (!normalizedNode) return;
 
   await Promise.all([
-    Device.update(
-      { group_id: null },
-      { where: { eui64: normalizedNode }, transaction }
-    ),
+    Device.update({ group_id: null }, { where: { eui64: normalizedNode }, transaction }),
     OTBR.update(
       { group_id: null },
-      { where: { eui64: normalizedNode, otbr_type: 'NODE_OTBR' }, transaction }
+      { where: { eui64: normalizedNode, otbr_type: 'NODE_OTBR' }, transaction },
     ),
   ]);
 }
@@ -84,7 +72,7 @@ export const createGroup = async (req, res) => {
 
     if (!group_id || !Array.isArray(nodes)) {
       return res.status(400).json({
-        error: 'group_id and nodes array are required'
+        error: 'group_id and nodes array are required',
       });
     }
 
@@ -93,28 +81,27 @@ export const createGroup = async (req, res) => {
     const group = await Group.create(
       {
         group_id: group_id.trim(),
-        nodes: normalizedNodes
+        nodes: normalizedNodes,
       },
-      { transaction: t }
+      { transaction: t },
     );
 
     await syncGroupMembership(group.group_id, normalizedNodes, t);
 
     await t.commit();
     return res.status(201).json(group);
-
   } catch (err) {
     await t.rollback();
     console.error('[CreateGroup]', err);
 
     if (err.name === 'SequelizeUniqueConstraintError') {
       return res.status(409).json({
-        error: 'Group already exists'
+        error: 'Group already exists',
       });
     }
 
     return res.status(500).json({
-      error: 'Failed to create group'
+      error: 'Failed to create group',
     });
   }
 };
@@ -130,12 +117,12 @@ export const getGroups = async (req, res) => {
     });
 
     // Shape response so UI is stable
-    const out = groups.map(g => {
+    const out = groups.map((g) => {
       const j = g.toJSON();
       return {
         id: String(j.id),
-        group_id: j.group_id ?? j.name,      // ensure group_id always present
-        name: j.name ?? j.group_id,          // keep legacy
+        group_id: j.group_id ?? j.name, // ensure group_id always present
+        name: j.name ?? j.group_id, // keep legacy
         eui64: j.eui64 ?? null,
         nodes: Array.isArray(j.nodes) ? j.nodes : (j.nodes ?? []),
         created_at: j.created_at,
@@ -148,7 +135,6 @@ export const getGroups = async (req, res) => {
     return res.status(500).json({ error: 'Failed to fetch groups' });
   }
 };
-
 
 /* =====================================================
    GET ALL GROUPS
@@ -189,14 +175,14 @@ export const updateGroup = async (req, res) => {
 
     if (!Array.isArray(nodes)) {
       return res.status(400).json({
-        error: 'Nodes array required'
+        error: 'Nodes array required',
       });
     }
 
     const group = await Group.findByPk(id);
     if (!group) {
       return res.status(404).json({
-        error: 'Group not found'
+        error: 'Group not found',
       });
     }
 
@@ -210,12 +196,11 @@ export const updateGroup = async (req, res) => {
 
     await t.commit();
     return res.json(group);
-
   } catch (err) {
     await t.rollback();
     console.error('[UpdateGroup]', err);
     return res.status(500).json({
-      error: 'Failed to update group'
+      error: 'Failed to update group',
     });
   }
 };
@@ -244,14 +229,8 @@ export const deleteGroup = async (req, res) => {
     console.log('[DeleteGroup] Found group:', group.toJSON());
 
     await Promise.all([
-      Device.update(
-        { group_id: null },
-        { where: { group_id: group.group_id }, transaction: t }
-      ),
-      OTBR.update(
-        { group_id: null },
-        { where: { group_id: group.group_id }, transaction: t }
-      ),
+      Device.update({ group_id: null }, { where: { group_id: group.group_id }, transaction: t }),
+      OTBR.update({ group_id: null }, { where: { group_id: group.group_id }, transaction: t }),
     ]);
 
     // Delete group
@@ -261,7 +240,6 @@ export const deleteGroup = async (req, res) => {
 
     await t.commit();
     return res.json({ message: 'Group deleted', id });
-
   } catch (err) {
     await t.rollback();
     console.error('[DeleteGroup] ERROR:', err);
@@ -281,14 +259,14 @@ export const addNodeToGroup = async (req, res) => {
 
     if (!Array.isArray(nodes) || nodes.length === 0) {
       return res.status(400).json({
-        error: 'Nodes array required'
+        error: 'Nodes array required',
       });
     }
 
     const group = await Group.findByPk(id);
     if (!group) {
       return res.status(404).json({
-        error: 'Group not found'
+        error: 'Group not found',
       });
     }
 
@@ -305,14 +283,13 @@ export const addNodeToGroup = async (req, res) => {
     await t.commit();
     return res.json({
       message: 'Nodes added',
-      group
+      group,
     });
-
   } catch (err) {
     await t.rollback();
     console.error('[AddNodeToGroup]', err);
     return res.status(500).json({
-      error: 'Internal server error'
+      error: 'Internal server error',
     });
   }
 };
@@ -329,12 +306,12 @@ export const removeNodeFromGroup = async (req, res) => {
     const group = await Group.findByPk(groupId);
     if (!group) {
       return res.status(404).json({
-        error: 'Group not found'
+        error: 'Group not found',
       });
     }
 
     const normalizedNode = normalizeNodeId(nodeId);
-    group.nodes = normalizeNodeList(group.nodes).filter(n => n !== normalizedNode);
+    group.nodes = normalizeNodeList(group.nodes).filter((n) => n !== normalizedNode);
     group.changed('nodes', true);
     await group.save({ transaction: t });
 
@@ -343,19 +320,16 @@ export const removeNodeFromGroup = async (req, res) => {
     await t.commit();
     return res.json({
       message: 'Node removed',
-      group
+      group,
     });
-
   } catch (err) {
     await t.rollback();
     console.error('[RemoveNodeFromGroup]', err);
     return res.status(500).json({
-      error: 'Internal server error'
+      error: 'Internal server error',
     });
   }
 };
-
-
 
 /*// src/controllers/groupController.js
 import Group from '../models/Group.js';

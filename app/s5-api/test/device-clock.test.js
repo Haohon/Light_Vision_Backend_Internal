@@ -33,13 +33,35 @@ const ZIGBEE_EVENT = {
   transport: 'zigbee',
   ack_code: 'E1',
   msg_id: '10155',
-  telemetry: { voltage_v: 244.66, current_a: 0.815, power_w: 196.1, power_factor: 0.991, dc_voltage_v: 4.91, brightness_pct: null },
-  status: {
-    siv: '11', hdop: '9', gps_timefix: 2, ac_status: 1, ac_present: 1,
-    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 1, dim_ctrl: 1,
-    auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 1, queue_msg: 0,
+  telemetry: {
+    voltage_v: 244.66,
+    current_a: 0.815,
+    power_w: 196.1,
+    power_factor: 0.991,
+    dc_voltage_v: 4.91,
+    brightness_pct: null,
   },
-  source: { topic_family: 'node_zigbee_relayed_heartbeat', legacy_topic: false, protocol_variant: 's3-zigbee-expanded' },
+  status: {
+    siv: '11',
+    hdop: '9',
+    gps_timefix: 2,
+    ac_status: 1,
+    ac_present: 1,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 1,
+    on_ctrl: 1,
+    dim_ctrl: 1,
+    auto_profile: 1,
+    ctrl_mode: 0,
+    lamp_ctrl: 1,
+    queue_msg: 0,
+  },
+  source: {
+    topic_family: 'node_zigbee_relayed_heartbeat',
+    legacy_topic: false,
+    protocol_variant: 's3-zigbee-expanded',
+  },
 };
 // D1A8's power-up reached Kafka at 19:27:28.600 MYT.
 const KAFKA_MS = Date.parse('2026-10-21T11:27:28.600Z');
@@ -48,10 +70,11 @@ const deviceStamp = (ms) => {
   const at = new Date(Math.floor(ms / 1000) * 1000);
   return `${pad(at.getUTCDate())}-${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:${pad(at.getUTCSeconds())}`;
 };
-const arriving = (leadSeconds) => normalizeCanonicalHeartbeatV1(
-  { ...ZIGBEE_EVENT, device_timestamp: deviceStamp(KAFKA_MS + leadSeconds * 1000) },
-  { kafkaTimestampMs: KAFKA_MS, receivedAt: new Date(KAFKA_MS + 40) },
-);
+const arriving = (leadSeconds) =>
+  normalizeCanonicalHeartbeatV1(
+    { ...ZIGBEE_EVENT, device_timestamp: deviceStamp(KAFKA_MS + leadSeconds * 1000) },
+    { kafkaTimestampMs: KAFKA_MS, receivedAt: new Date(KAFKA_MS + 40) },
+  );
 
 test('the shared allowance is 120 s (the browser keeps the same figure)', () => {
   // Change both together: my-react-project src/utils/deviceClock.js.
@@ -68,9 +91,16 @@ for (const lead of [-290, -60, -5, 0, 1, 1.4, 2, 30, 119, 125, 600, 3600, 86_400
   test(`a reading from a node clock ${lead} s off is judged on arrival, never held for its stamp`, () => {
     const observation = arriving(lead);
     const now = new Date(KAFKA_MS + 53);
-    for (const [engine, classify] of [['workbook', classifyStreetlight], ['V2', classifyStreetlightV2]]) {
+    for (const [engine, classify] of [
+      ['workbook', classifyStreetlight],
+      ['V2', classifyStreetlightV2],
+    ]) {
       const decision = classify(observation, { now });
-      assert.equal(decision.quality.status, 'VALID', `${engine}: ${observation.source_timestamp} (${observation.source_context.timestamp_source})`);
+      assert.equal(
+        decision.quality.status,
+        'VALID',
+        `${engine}: ${observation.source_timestamp} (${observation.source_context.timestamp_source})`,
+      );
     }
   });
 }
@@ -79,18 +109,27 @@ test("D1A8's 19:27:30 power-up, 1.4 s ahead of its arrival, keeps its own stamp 
   const observation = arriving(1.4);
   assert.equal(observation.source_context.timestamp_source, 'device');
   assert.equal(observation.source_timestamp, '2026-10-21T11:27:30.000Z');
-  assert.equal(classifyStreetlight(observation, { now: new Date(KAFKA_MS + 53) }).quality.status, 'VALID');
+  assert.equal(
+    classifyStreetlight(observation, { now: new Date(KAFKA_MS + 53) }).quality.status,
+    'VALID',
+  );
 });
 
 test('every other "from the future" check allows a node clock running 2 s fast', () => {
   const nowMs = KAFKA_MS;
   const fast = new Date(nowMs + 2_000).toISOString();
-  assert.equal(isUsableReading({ status: 'STALE', reason: 'heartbeat_stale' }, nowMs + 2_000, nowMs), true);
+  assert.equal(
+    isUsableReading({ status: 'STALE', reason: 'heartbeat_stale' }, nowMs + 2_000, nowMs),
+    true,
+  );
   assert.equal(manualCommandOf({ ctrl_mode: 1, lamp_ctrl: 1, last_seen: fast }, nowMs), 'ON');
   assert.equal(hasLastKnownStateEvidence({ last_seen: fast }, nowMs), true);
   // ...and still refuses a broken clock.
   const broken = new Date(nowMs + 10 * 60_000).toISOString();
-  assert.equal(isUsableReading({ status: 'STALE', reason: 'heartbeat_stale' }, nowMs + 10 * 60_000, nowMs), false);
+  assert.equal(
+    isUsableReading({ status: 'STALE', reason: 'heartbeat_stale' }, nowMs + 10 * 60_000, nowMs),
+    false,
+  );
   assert.equal(manualCommandOf({ ctrl_mode: 1, lamp_ctrl: 1, last_seen: broken }, nowMs), null);
   assert.equal(hasLastKnownStateEvidence({ last_seen: broken }, nowMs), false);
 });
@@ -109,7 +148,20 @@ test('the watchdog flags a reading held although it arrived on time', () => {
   assert.equal(heldOnTime({ ...held, source_timestamp: '2026-10-21T11:20:28.000Z' }), false);
   assert.equal(heldOnTime({ ...held, source_timestamp: '2026-10-21T11:37:30.000Z' }), false);
   // Judged: nothing to flag.
-  assert.equal(heldOnTime({ ...held, lifecycle_action: 'resolved', quality: { status: 'VALID', reason: 'valid' } }), false);
+  assert.equal(
+    heldOnTime({
+      ...held,
+      lifecycle_action: 'resolved',
+      quality: { status: 'VALID', reason: 'valid' },
+    }),
+    false,
+  );
   // SELMOS readings may be up to three hours old on arrival.
-  assert.equal(heldOnTime({ ...held, data_source: 'SELMOS', source_timestamp: '2026-10-21T10:27:28.000Z' }, 'SELMOS'), true);
+  assert.equal(
+    heldOnTime(
+      { ...held, data_source: 'SELMOS', source_timestamp: '2026-10-21T10:27:28.000Z' },
+      'SELMOS',
+    ),
+    true,
+  );
 });

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { decodeOverviewSnapshot, encodeOverviewSnapshot } from '../src/services/overviewSnapshotStore.js';
+import {
+  decodeOverviewSnapshot,
+  encodeOverviewSnapshot,
+} from '../src/services/overviewSnapshotStore.js';
 
 /*
  * The live map's snapshots survive a restart (29 Oct): written a line of
@@ -25,7 +28,11 @@ test('a snapshot reads back as it was written, across point lines', async () => 
   assert.ok(Buffer.isBuffer(body));
   const back = await decodeOverviewSnapshot(body);
   assert.deepEqual(back, snapshot);
-  assert.equal(back.points[7].note, 'line\nbreak and "quotes"', 'a newline inside a value does not split a line');
+  assert.equal(
+    back.points[7].note,
+    'line\nbreak and "quotes"',
+    'a newline inside a value does not split a line',
+  );
 });
 
 test('a snapshot without points or density still reads back', async () => {

@@ -9,7 +9,11 @@ const controllers = new URL('../../src/controllers/', import.meta.url);
 const modules = new URL('analytics/', controllers);
 
 export function analyticsSource() {
-  const files = [new URL('analyticsController.js', controllers)]
-    .concat(readdirSync(modules).filter((file) => file.endsWith('.js')).sort().map((file) => new URL(file, modules)));
+  const files = [new URL('analyticsController.js', controllers)].concat(
+    readdirSync(modules)
+      .filter((file) => file.endsWith('.js'))
+      .sort()
+      .map((file) => new URL(file, modules)),
+  );
   return files.map((file) => readFileSync(file, 'utf8')).join('\n');
 }

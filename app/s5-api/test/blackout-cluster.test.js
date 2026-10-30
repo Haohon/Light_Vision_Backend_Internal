@@ -42,25 +42,60 @@ test('a power cut is unexpected only while the timetable says ON, until 5 minute
   assert.equal(at('18:59:00'), false, 'before switch-on');
 });
 
-test('each node\'s own timetable decides', () => {
+test("each node's own timetable decides", () => {
   const later = { onMinute: 19 * 60 + 30, offMinute: 6 * 60 };
-  assert.equal(isUnexpectedCut(MYT('2026-10-02', '19:10:00'), later), false, 'its switch-on is 19:30');
-  assert.equal(isUnexpectedCut(MYT('2026-10-02', '05:57:00'), later), false, 'within 5 minutes of its 06:00 switch-off');
+  assert.equal(
+    isUnexpectedCut(MYT('2026-10-02', '19:10:00'), later),
+    false,
+    'its switch-on is 19:30',
+  );
+  assert.equal(
+    isUnexpectedCut(MYT('2026-10-02', '05:57:00'), later),
+    false,
+    'within 5 minutes of its 06:00 switch-off',
+  );
   assert.equal(isUnexpectedCut(MYT('2026-10-02', '05:50:00'), later), true);
-  assert.equal(isUnexpectedCut(MYT('2026-10-02', '05:59:00'), { onMinute: null, offMinute: null }), false, 'no lit window');
+  assert.equal(
+    isUnexpectedCut(MYT('2026-10-02', '05:59:00'), { onMinute: null, offMinute: null }),
+    false,
+    'no lit window',
+  );
 });
 
 test('the scheduled switch-off that ends the night', () => {
-  assert.equal(switchOffAfter(MYT('2026-10-02', '05:59:48'), 7 * 60), MYT('2026-10-02', '07:00:00'));
-  assert.equal(switchOffAfter(MYT('2026-10-01', '22:00:00'), 7 * 60), MYT('2026-10-02', '07:00:00'));
+  assert.equal(
+    switchOffAfter(MYT('2026-10-02', '05:59:48'), 7 * 60),
+    MYT('2026-10-02', '07:00:00'),
+  );
+  assert.equal(
+    switchOffAfter(MYT('2026-10-01', '22:00:00'), 7 * 60),
+    MYT('2026-10-02', '07:00:00'),
+  );
 });
 
-test('the node\'s own send time, unless its clock is unbelievable', () => {
+test("the node's own send time, unless its clock is unbelievable", () => {
   const received = new Date(MYT('2026-10-02', '05:59:49'));
-  assert.equal(cutTimeMs({ sourceTimestamp: new Date(MYT('2026-10-02', '05:59:44')).toISOString(), receivedAt: received }), MYT('2026-10-02', '05:59:44'));
+  assert.equal(
+    cutTimeMs({
+      sourceTimestamp: new Date(MYT('2026-10-02', '05:59:44')).toISOString(),
+      receivedAt: received,
+    }),
+    MYT('2026-10-02', '05:59:44'),
+  );
   const late = new Date(MYT('2026-10-02', '06:12:00'));
-  assert.equal(cutTimeMs({ sourceTimestamp: new Date(MYT('2026-10-02', '05:59:44')).toISOString(), receivedAt: late }), MYT('2026-10-02', '05:59:44'), 'a burst 12 minutes late');
-  assert.equal(cutTimeMs({ sourceTimestamp: '2026-09-01T00:00:00.000Z', receivedAt: received }), received.getTime(), 'a clock-lost node');
+  assert.equal(
+    cutTimeMs({
+      sourceTimestamp: new Date(MYT('2026-10-02', '05:59:44')).toISOString(),
+      receivedAt: late,
+    }),
+    MYT('2026-10-02', '05:59:44'),
+    'a burst 12 minutes late',
+  );
+  assert.equal(
+    cutTimeMs({ sourceTimestamp: '2026-09-01T00:00:00.000Z', receivedAt: received }),
+    received.getTime(),
+    'a clock-lost node',
+  );
 });
 
 // Nine lanterns along a street, ~18 m apart (span ~142 m), cutting within 6 s,
@@ -78,7 +113,10 @@ test('the 9 form one group across both streets', () => {
   assert.equal(group.length, 9);
   assert.ok(distanceMeters(nine[0], nine[8]) < 150);
   const streets = streetCounts(group);
-  assert.deepEqual(streets, [{ group_id: 'SP_JRB', count: 5 }, { group_id: 'SP_SJRB', count: 4 }]);
+  assert.deepEqual(streets, [
+    { group_id: 'SP_JRB', count: 5 },
+    { group_id: 'SP_SJRB', count: 4 },
+  ]);
   assert.equal(clusterName(streets), 'SP_JRB + SP_SJRB');
 });
 
@@ -98,7 +136,9 @@ test('not next to each other: a lantern 300 m away does not join', () => {
 });
 
 test('without coordinates, only the same street links', () => {
-  const blind = nine.slice(0, 3).map((cut) => ({ ...cut, lat: null, lon: null, groupId: 'SP_JRB' }));
+  const blind = nine
+    .slice(0, 3)
+    .map((cut) => ({ ...cut, lat: null, lon: null, groupId: 'SP_JRB' }));
   assert.equal(clusterAround(blind[0], blind).length, 3);
   const mixed = [blind[0], blind[1], { ...blind[2], groupId: 'SP_SJRB' }];
   assert.equal(clusterAround(mixed[0], mixed), null);
@@ -113,24 +153,53 @@ test('"repeats daily": at least half the same lanterns, same clock time, days in
     }
   }
   // Four days back only 4 of 9 -- not half.
-  for (const id of ids.slice(0, 4)) previous.push({ identityKey: id, cutMs: MYT('2026-10-02', '06:01:00') - 4 * 86400000 });
-  const streak = recurringStreak({ cutMs: MYT('2026-10-02', '05:59:48'), memberIds: ids, previousCuts: previous });
+  for (const id of ids.slice(0, 4))
+    previous.push({ identityKey: id, cutMs: MYT('2026-10-02', '06:01:00') - 4 * 86400000 });
+  const streak = recurringStreak({
+    cutMs: MYT('2026-10-02', '05:59:48'),
+    memberIds: ids,
+    previousCuts: previous,
+  });
   assert.deepEqual(streak, { days: 3, since: '2026-09-29' });
   const otherTime = previous.map((cut) => ({ ...cut, cutMs: cut.cutMs + 2 * 3600000 }));
-  assert.equal(recurringStreak({ cutMs: MYT('2026-10-02', '05:59:48'), memberIds: ids, previousCuts: otherTime }).days, 0);
+  assert.equal(
+    recurringStreak({
+      cutMs: MYT('2026-10-02', '05:59:48'),
+      memberIds: ids,
+      previousCuts: otherTime,
+    }).days,
+    0,
+  );
 });
 
 test('the map: members carry the group; once it has ended each keeps its own state', () => {
   const active = groupView({
-    id: 7, status: 'active', alert_key: 'blackout:cluster:S3_GW_01:1',
-    latest_payload: { incident_id: 'BG-1', name: 'SP_JRB + SP_SJRB', member_ids: ['8F52', '8F53'], member_count: 2 },
+    id: 7,
+    status: 'active',
+    alert_key: 'blackout:cluster:S3_GW_01:1',
+    latest_payload: {
+      incident_id: 'BG-1',
+      name: 'SP_JRB + SP_SJRB',
+      member_ids: ['8F52', '8F53'],
+      member_count: 2,
+    },
   });
   const overlay = {
     memberToActive: new Map([['8F52', active]]),
   };
   const member = { node_id: '8F52', active_rule_id: 'R12' };
-  const closedSilent = { node_id: '8E9C', active_rule_id: 'R12', last_seen: new Date(MYT('2026-10-02', '05:59:48')).toISOString(), expected_on: true };
-  const closedReported = { node_id: '8E9C', active_rule_id: 'R12', last_seen: new Date(MYT('2026-10-02', '18:45:00')).toISOString(), expected_on: true };
+  const closedSilent = {
+    node_id: '8E9C',
+    active_rule_id: 'R12',
+    last_seen: new Date(MYT('2026-10-02', '05:59:48')).toISOString(),
+    expected_on: true,
+  };
+  const closedReported = {
+    node_id: '8E9C',
+    active_rule_id: 'R12',
+    last_seen: new Date(MYT('2026-10-02', '18:45:00')).toISOString(),
+    expected_on: true,
+  };
   const other = { node_id: '1234', active_rule_id: 'R12', expected_on: true };
   applyBlackoutClusterOverlay([member, closedSilent, closedReported, other], overlay);
   assert.equal(member.blackout_cluster_id, 'BG-1');
@@ -144,7 +213,6 @@ test('the map: members carry the group; once it has ended each keeps its own sta
   assert.equal(other.blackout_cluster_id, undefined);
 });
 
-
 /*
  * Revised 2026-10-05 for the two limitations of grouping without phase data:
  * a node can lose power without sending E2, and one phase can span gateways.
@@ -152,7 +220,9 @@ test('the map: members carry the group; once it has ended each keeps its own sta
 const MIN = 60 * 1000;
 
 test('lanterns on different gateways group together', () => {
-  const split = nine.slice(0, 4).map((cut, index) => ({ ...cut, gateway: index % 2 ? 's3-gw-55' : 's3-gw-01' }));
+  const split = nine
+    .slice(0, 4)
+    .map((cut, index) => ({ ...cut, gateway: index % 2 ? 's3-gw-55' : 's3-gw-01' }));
   assert.equal(clusterAround(split[0], split).length, 4);
 });
 
@@ -162,12 +232,17 @@ test('a pair of E2s is enough to start looking, not a group on its own', () => {
   const silent = (id) => ({ identityKey: id, evidence: 'silent' });
   assert.equal(formsGroup([e2('A'), e2('B')]), false, 'two lanterns');
   assert.equal(formsGroup([e2('A'), e2('B'), silent('C')]), true, 'two E2s and a silent neighbour');
-  assert.equal(formsGroup([e2('A'), silent('B'), silent('C')]), false, 'silence alone never starts a blackout');
+  assert.equal(
+    formsGroup([e2('A'), silent('B'), silent('C')]),
+    false,
+    'silence alone never starts a blackout',
+  );
   assert.equal(formsGroup([e2('A'), e2('B'), e2('C')]), true);
 });
 
-test('a lantern\'s silence threshold is twice its usual gap, between 30 and 120 minutes', () => {
-  const every = (minutes, count) => Array.from({ length: count }, (_, index) => index * minutes * MIN);
+test("a lantern's silence threshold is twice its usual gap, between 30 and 120 minutes", () => {
+  const every = (minutes, count) =>
+    Array.from({ length: count }, (_, index) => index * minutes * MIN);
   assert.equal(silenceThresholdMs(every(16, 10)), 32 * MIN, 's3-gw-01: a reading every ~16 min');
   assert.equal(silenceThresholdMs(every(5, 10)), 30 * MIN, 'never under 30 min');
   assert.equal(silenceThresholdMs(every(80, 4)), 120 * MIN, 'never over 120 min');
@@ -178,9 +253,15 @@ test('a lantern\'s silence threshold is twice its usual gap, between 30 and 120 
 const START = MYT('2026-10-02', '05:59:48');
 const lit = (minutesBefore) => ({ atMs: START - minutesBefore * MIN, vrms: 243, ack: 'H1' });
 const reportingNeighbour = [lit(100), lit(84), lit(68), lit(52), lit(36), lit(20), lit(4)];
-const judge = (overrides = {}) => judgeSilentNeighbour({
-  readings: reportingNeighbour, startMs: START, nowMs: START + 40 * MIN, timetableOn: true, gatewayHeardMs: START + 38 * MIN, ...overrides,
-});
+const judge = (overrides = {}) =>
+  judgeSilentNeighbour({
+    readings: reportingNeighbour,
+    startMs: START,
+    nowMs: START + 40 * MIN,
+    timetableOn: true,
+    gatewayHeardMs: START + 38 * MIN,
+    ...overrides,
+  });
 
 test('a neighbour silent since the cut, longer than its usual gap, with its gateway working, joins', () => {
   assert.deepEqual(judge(), { evidence: 'silent', thresholdMs: 32 * MIN });
@@ -196,14 +277,21 @@ test('a neighbour whose gateway went quiet too does not join', () => {
 });
 
 test('a neighbour that still has mains, or was not reporting before, or was due off, does not join', () => {
-  assert.equal(judge({ readings: [...reportingNeighbour, { atMs: START + 10 * MIN, vrms: 241, ack: 'H1' }] }).reason, 'still_has_mains');
+  assert.equal(
+    judge({ readings: [...reportingNeighbour, { atMs: START + 10 * MIN, vrms: 241, ack: 'H1' }] })
+      .reason,
+    'still_has_mains',
+  );
   assert.equal(judge({ readings: [lit(200), lit(180)] }).reason, 'not_reporting_before');
   assert.equal(judge({ readings: [{ ...lit(4), vrms: 0 }] }).reason, 'not_reporting_before');
   assert.equal(judge({ timetableOn: false }).reason, 'timetable_off');
 });
 
 test('a reading with no mains after the cut confirms a neighbour at once', () => {
-  const verdict = judge({ readings: [...reportingNeighbour, { atMs: START + 2 * MIN, vrms: 0, ack: 'H1' }], nowMs: START + 3 * MIN });
+  const verdict = judge({
+    readings: [...reportingNeighbour, { atMs: START + 2 * MIN, vrms: 0, ack: 'H1' }],
+    nowMs: START + 3 * MIN,
+  });
   assert.equal(verdict.evidence, 'no_mains');
 });
 
@@ -214,8 +302,18 @@ const storedGroup = () => ({
   members: [
     { identity_key: 'A', group_id: 'S1', evidence: 'e2', cut_at: new Date(START).toISOString() },
     { identity_key: 'B', group_id: 'S1', evidence: 'e2', cut_at: new Date(START).toISOString() },
-    { identity_key: 'C', group_id: 'S1', evidence: 'silent', cut_at: new Date(START).toISOString() },
-    { identity_key: 'D', group_id: 'S1', evidence: 'silent', cut_at: new Date(START).toISOString() },
+    {
+      identity_key: 'C',
+      group_id: 'S1',
+      evidence: 'silent',
+      cut_at: new Date(START).toISOString(),
+    },
+    {
+      identity_key: 'D',
+      group_id: 'S1',
+      evidence: 'silent',
+      cut_at: new Date(START).toISOString(),
+    },
   ],
   member_ids: ['A', 'B', 'C', 'D'],
   member_count: 4,
@@ -245,30 +343,73 @@ test('a group left with fewer than 3 lanterns by silent members leaving is not c
 test('the overview shows a dark member as blackout, whatever its last reading', () => {
   const recent = new Date(Date.now() - 20 * MIN).toISOString();
   const silentMember = {
-    classification_authority: 'streetlight_rule_engine_v2', lifecycle_status: 'NORMAL', rule_id: 'R02',
-    pwr: 190, effective_command: 'ON', last_seen: recent, blackout_cluster_dark: true,
+    classification_authority: 'streetlight_rule_engine_v2',
+    lifecycle_status: 'NORMAL',
+    rule_id: 'R02',
+    pwr: 190,
+    effective_command: 'ON',
+    last_seen: recent,
+    blackout_cluster_dark: true,
   };
   assert.equal(resolveOverviewLanternStatus(silentMember), 'blackout');
-  assert.notEqual(resolveOverviewLanternStatus({ ...silentMember, blackout_cluster_dark: false }), 'blackout');
+  assert.notEqual(
+    resolveOverviewLanternStatus({ ...silentMember, blackout_cluster_dark: false }),
+    'blackout',
+  );
 });
 
 test('an ended group that already recorded a cut is not formed again', () => {
   // 18 Oct: 22:45 S_JKL ended at 23:58 and was re-created at 00:02 from the
   // same E2s still in the pool.
-  const ended = { latest_payload: { started_at: '2026-10-18T14:45:22.000Z', member_ids: ['9773', '96F4', '96F6'] } };
+  const ended = {
+    latest_payload: {
+      started_at: '2026-10-18T14:45:22.000Z',
+      member_ids: ['9773', '96F4', '96F6'],
+    },
+  };
   const at = (iso, id) => ({ identityKey: id, cutMs: Date.parse(iso) });
-  assert.equal(resolvedGroupCovers(ended, [at('2026-10-18T14:45:29.000Z', '96F4'), at('2026-10-18T14:45:30.000Z', '9771')]), true);
+  assert.equal(
+    resolvedGroupCovers(ended, [
+      at('2026-10-18T14:45:29.000Z', '96F4'),
+      at('2026-10-18T14:45:30.000Z', '9771'),
+    ]),
+    true,
+  );
   // The same lanterns cut again at 23:08: a group of its own.
-  assert.equal(resolvedGroupCovers(ended, [at('2026-10-18T15:08:21.000Z', '96F4'), at('2026-10-18T15:08:31.000Z', '96F6')]), false);
+  assert.equal(
+    resolvedGroupCovers(ended, [
+      at('2026-10-18T15:08:21.000Z', '96F4'),
+      at('2026-10-18T15:08:31.000Z', '96F6'),
+    ]),
+    false,
+  );
   // Other lanterns at the same moment: not covered.
-  assert.equal(resolvedGroupCovers(ended, [at('2026-10-18T14:45:29.000Z', 'AAAA'), at('2026-10-18T14:45:30.000Z', 'BBBB')]), false);
+  assert.equal(
+    resolvedGroupCovers(ended, [
+      at('2026-10-18T14:45:29.000Z', 'AAAA'),
+      at('2026-10-18T14:45:30.000Z', 'BBBB'),
+    ]),
+    false,
+  );
 });
 
 test('a reopened alert leaves a blackout group that has ended, not one still open', async () => {
   const { unlinkFromEndedGroup } = await import('../src/services/deviceAlertService.js');
   const finder = (status) => async () => (status ? { status } : null);
-  assert.deepEqual(await unlinkFromEndedGroup({ merged_into_id: 97217 }, { findGroup: finder('resolved') }), { merged_into_id: null });
-  assert.deepEqual(await unlinkFromEndedGroup({ merged_into_id: 97217 }, { findGroup: finder(null) }), { merged_into_id: null });
-  assert.deepEqual(await unlinkFromEndedGroup({ merged_into_id: 101971 }, { findGroup: finder('active') }), {});
-  assert.deepEqual(await unlinkFromEndedGroup({ merged_into_id: null }, { findGroup: finder('resolved') }), {});
+  assert.deepEqual(
+    await unlinkFromEndedGroup({ merged_into_id: 97217 }, { findGroup: finder('resolved') }),
+    { merged_into_id: null },
+  );
+  assert.deepEqual(
+    await unlinkFromEndedGroup({ merged_into_id: 97217 }, { findGroup: finder(null) }),
+    { merged_into_id: null },
+  );
+  assert.deepEqual(
+    await unlinkFromEndedGroup({ merged_into_id: 101971 }, { findGroup: finder('active') }),
+    {},
+  );
+  assert.deepEqual(
+    await unlinkFromEndedGroup({ merged_into_id: null }, { findGroup: finder('resolved') }),
+    {},
+  );
 });

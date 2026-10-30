@@ -23,7 +23,10 @@ const CANONICAL_GROUP_ID = process.env.KAFKA_CANONICAL_GROUP_ID || 's5-api-canon
 // minute arriving at night, so from 16 Oct a backlog built every night --
 // 179 minutes behind by 05:00 on 19 Oct -- and the rule engine's 300 s stale
 // gate classified almost none of it.
-const CANONICAL_CONCURRENCY = Math.max(1, Math.min(12, Number(process.env.KAFKA_CANONICAL_CONCURRENCY) || 4));
+const CANONICAL_CONCURRENCY = Math.max(
+  1,
+  Math.min(12, Number(process.env.KAFKA_CANONICAL_CONCURRENCY) || 4),
+);
 // A message that waited longer than this in Kafka before we handled it is
 // counted as late, and a minute with any is logged as a warning.
 const LATE_DELIVERY_MS = 5 * 60 * 1000;
@@ -35,8 +38,10 @@ const LATE_DELIVERY_MS = 5 * 60 * 1000;
 // node_id is meant to name a real Device) are gated on one. Set
 // CANONICAL_REQUIRE_DEVICE=true to fall back to the strict legacy behaviour of
 // dropping unknown identities entirely.
-const REQUIRE_DEVICE = String(process.env.CANONICAL_REQUIRE_DEVICE || 'false')
-  .trim().toLowerCase() === 'true';
+const REQUIRE_DEVICE =
+  String(process.env.CANONICAL_REQUIRE_DEVICE || 'false')
+    .trim()
+    .toLowerCase() === 'true';
 
 let observerStarted = false;
 let consumer = null;
@@ -58,7 +63,11 @@ const stats = {
 };
 let statsTimer = null;
 
-const normHex = (value) => String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+const normHex = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 // When the reading reached our Kafka broker (the normalizer's received_at),
 // which every "last seen" is dated by. `receivedAt` is when this consumer got
@@ -116,17 +125,32 @@ export function legacyTelemetryFields(normalized) {
  * observations, so a refetch finds it. Unlike 'heartbeat' it also goes out for
  * a lantern with no devices row, and carries only who reported and when.
  */
-function emitKafkaHeartbeatNotice({ identities = [], gatewayId = null, receivedAt, sourceTimestamp = null }) {
+function emitKafkaHeartbeatNotice({
+  identities = [],
+  gatewayId = null,
+  receivedAt,
+  sourceTimestamp = null,
+}) {
   if (!socket) return;
-  const keys = [...new Set(identities
-    .map((value) => String(value ?? '').trim().replace(/^0x/i, '').toUpperCase())
-    .filter(Boolean))];
+  const keys = [
+    ...new Set(
+      identities
+        .map((value) =>
+          String(value ?? '')
+            .trim()
+            .replace(/^0x/i, '')
+            .toUpperCase(),
+        )
+        .filter(Boolean),
+    ),
+  ];
   if (!keys.length) return;
   socket.emit('lantern:kafka-heartbeat', {
     identities: keys,
     gateway_id: gatewayId,
     received_at: receivedAt.toISOString(),
-    source_timestamp: sourceTimestamp instanceof Date ? sourceTimestamp.toISOString() : (sourceTimestamp || null),
+    source_timestamp:
+      sourceTimestamp instanceof Date ? sourceTimestamp.toISOString() : sourceTimestamp || null,
   });
 }
 
@@ -149,8 +173,11 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
   // (models/Device.js).
   if (device && event.gateway_id && device.otbr_id !== event.gateway_id) {
     if (!String(device.parlimen || '').trim() && device.otbr_id) {
-      const previous = await Otbr.findOne({ where: { otbr_id: device.otbr_id }, attributes: ['parlimen'], raw: true })
-        .catch(() => null);
+      const previous = await Otbr.findOne({
+        where: { otbr_id: device.otbr_id },
+        attributes: ['parlimen'],
+        raw: true,
+      }).catch(() => null);
       if (String(previous?.parlimen || '').trim()) device.parlimen = previous.parlimen;
     }
     device.otbr_id = event.gateway_id;
@@ -166,32 +193,40 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
   const lanternId = device?.lantern_id || hint?.lantern_id || null;
   const groupId = device?.group_id || hint?.group_id || null;
 
-  const evaluated = await evaluateAndPersistStreetlightHeartbeat({
-    ...legacy,
-    canonical_v2: normalized,
-    data_source: 'CANONICAL_HEARTBEAT_V1',
-    lantern_id: lanternId,
-    group_id: groupId,
-    ...((device?.parlimen || hint?.parlimen) ? { parlimen: device?.parlimen || hint.parlimen } : {}),
-    eui64,
-    node_id: nodeId,
-    ack_code: ackCode,
-    isOnline: true,
-    ts_ms,
-  }, { io: socket, now: receivedAt });
+  const evaluated = await evaluateAndPersistStreetlightHeartbeat(
+    {
+      ...legacy,
+      canonical_v2: normalized,
+      data_source: 'CANONICAL_HEARTBEAT_V1',
+      lantern_id: lanternId,
+      group_id: groupId,
+      ...(device?.parlimen || hint?.parlimen
+        ? { parlimen: device?.parlimen || hint.parlimen }
+        : {}),
+      eui64,
+      node_id: nodeId,
+      ack_code: ackCode,
+      isOnline: true,
+      ts_ms,
+    },
+    { io: socket, now: receivedAt },
+  );
 
-  const powerState = await evaluateAndPersistPowerLoss({
-    ...legacy,
-    raw_status: ackCode,
-    ack_code: ackCode,
-    availability_status: evaluated.availability_status,
-    lantern_id: lanternId,
-    group_id: groupId,
-    eui64,
-    node_id: nodeId,
-    isOnline: true,
-    ts_ms,
-  }, { io: socket, now: receivedAt });
+  const powerState = await evaluateAndPersistPowerLoss(
+    {
+      ...legacy,
+      raw_status: ackCode,
+      ack_code: ackCode,
+      availability_status: evaluated.availability_status,
+      lantern_id: lanternId,
+      group_id: groupId,
+      eui64,
+      node_id: nodeId,
+      isOnline: true,
+      ts_ms,
+    },
+    { io: socket, now: receivedAt },
+  );
 
   const merged = { ...evaluated, ...powerState };
 
@@ -199,30 +234,38 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
   // other lanterns into one group, and mains back on a group's lantern counts
   // towards ending it. Its own try: grouping must never cost the reading.
   try {
-    const clusterIdentity = String(lanternId || eui64 || nodeId || '').trim().toUpperCase();
+    const clusterIdentity = String(lanternId || eui64 || nodeId || '')
+      .trim()
+      .toUpperCase();
     // The reading's arrival in Kafka, not our handling of it: behind the 19 Oct
     // backlog a 06:13 cut handled at 10:00 was dated 10:00 (inside the day, so
     // "expected") and six morning blackout groups never formed.
     const clusterAt = arrivalOf(normalized, receivedAt);
     if (ackCode === 'E2') {
-      await recordPowerCut({
-        identityKey: clusterIdentity,
-        nodeId,
-        lanternId,
-        groupId,
-        gateway: event.gateway_id || device?.otbr_id || null,
-        lat: device?.lat ?? null,
-        lon: device?.lon ?? null,
-        sourceTimestamp: normalized.source_timestamp,
-        receivedAt: clusterAt,
-        profileInput: { eui64, lantern_id: lanternId, node_id: nodeId, group_id: groupId },
-      }, { now: clusterAt, io: socket });
+      await recordPowerCut(
+        {
+          identityKey: clusterIdentity,
+          nodeId,
+          lanternId,
+          groupId,
+          gateway: event.gateway_id || device?.otbr_id || null,
+          lat: device?.lat ?? null,
+          lon: device?.lon ?? null,
+          sourceTimestamp: normalized.source_timestamp,
+          receivedAt: clusterAt,
+          profileInput: { eui64, lantern_id: lanternId, node_id: nodeId, group_id: groupId },
+        },
+        { now: clusterAt, io: socket },
+      );
     } else {
-      await recordMainsReading({
-        identityKey: clusterIdentity,
-        vrms: normalized.vrms,
-        gateway: event.gateway_id || device?.otbr_id || null,
-      }, { now: clusterAt, io: socket });
+      await recordMainsReading(
+        {
+          identityKey: clusterIdentity,
+          vrms: normalized.vrms,
+          gateway: event.gateway_id || device?.otbr_id || null,
+        },
+        { now: clusterAt, io: socket },
+      );
     }
   } catch (clusterError) {
     console.warn('[blackout-cluster] grouping failed:', clusterError.message);
@@ -329,7 +372,13 @@ async function handleOtbrHeartbeat(event, normalized, receivedAt) {
   if (!otbr && eui64) {
     [otbr] = await Otbr.findOrCreate({
       where: { otbr_id: otbrId },
-      defaults: { otbr_id: otbrId, otbr_type: 'NODE_OTBR', eui64, online: true, last_seen_at: receivedAt },
+      defaults: {
+        otbr_id: otbrId,
+        otbr_type: 'NODE_OTBR',
+        eui64,
+        online: true,
+        last_seen_at: receivedAt,
+      },
     });
   }
   if (!otbr) return 'skipped_identity';
@@ -339,32 +388,38 @@ async function handleOtbrHeartbeat(event, normalized, receivedAt) {
   const ts_ms = arrivedAt.getTime();
   const legacy = legacyTelemetryFields(normalized);
 
-  const evaluated = await evaluateAndPersistStreetlightHeartbeat({
-    ...legacy,
-    canonical_v2: normalized,
-    data_source: 'CANONICAL_HEARTBEAT_V1',
-    lantern_id: otbr.lantern_id || null,
-    group_id: otbr.group_id || null,
-    eui64,
-    node_id: otbr.eui64 || eui64,
-    otbr_id: otbrId,
-    ack_code: ackCode,
-    isOnline: true,
-    ts_ms,
-  }, { io: socket, now: receivedAt });
+  const evaluated = await evaluateAndPersistStreetlightHeartbeat(
+    {
+      ...legacy,
+      canonical_v2: normalized,
+      data_source: 'CANONICAL_HEARTBEAT_V1',
+      lantern_id: otbr.lantern_id || null,
+      group_id: otbr.group_id || null,
+      eui64,
+      node_id: otbr.eui64 || eui64,
+      otbr_id: otbrId,
+      ack_code: ackCode,
+      isOnline: true,
+      ts_ms,
+    },
+    { io: socket, now: receivedAt },
+  );
 
-  const powerState = await evaluateAndPersistPowerLoss({
-    ...legacy,
-    raw_status: ackCode,
-    ack_code: ackCode,
-    availability_status: evaluated.availability_status,
-    lantern_id: otbr.lantern_id || null,
-    group_id: otbr.group_id || null,
-    eui64,
-    node_id: otbr.eui64 || eui64,
-    isOnline: true,
-    ts_ms,
-  }, { io: socket, now: receivedAt });
+  const powerState = await evaluateAndPersistPowerLoss(
+    {
+      ...legacy,
+      raw_status: ackCode,
+      ack_code: ackCode,
+      availability_status: evaluated.availability_status,
+      lantern_id: otbr.lantern_id || null,
+      group_id: otbr.group_id || null,
+      eui64,
+      node_id: otbr.eui64 || eui64,
+      isOnline: true,
+      ts_ms,
+    },
+    { io: socket, now: receivedAt },
+  );
 
   const heartbeatSnapshot = { ...normalized, ...evaluated, ...powerState };
 
@@ -415,24 +470,26 @@ function startStatsReporter() {
     // counters forward. Silence stays silent: nothing is printed when idle,
     // but the counters are still reset.
     const snapshot = { ...stats };
-    Object.keys(stats).forEach((key) => { stats[key] = 0; });
+    Object.keys(stats).forEach((key) => {
+      stats[key] = 0;
+    });
     if (snapshot.received === 0) return;
     console.log(
-      `[canonical-heartbeat] 60s: received=${snapshot.received} `
-      + `device=${snapshot.evaluated_with_device} `
-      + `rules_only=${snapshot.evaluated_without_device} `
-      + `otbr=${snapshot.otbr} `
-      + `no_device_skipped=${snapshot.skipped_no_device} `
-      + `no_identity=${snapshot.skipped_identity} `
-      + `bad_schema=${snapshot.skipped_schema} `
-      + `parse_not_ok=${snapshot.parse_not_ok} `
-      + `failed=${snapshot.failed} `
-      + `lag_max=${Math.round(snapshot.lag_max_ms / 1000)}s`
+      `[canonical-heartbeat] 60s: received=${snapshot.received} ` +
+        `device=${snapshot.evaluated_with_device} ` +
+        `rules_only=${snapshot.evaluated_without_device} ` +
+        `otbr=${snapshot.otbr} ` +
+        `no_device_skipped=${snapshot.skipped_no_device} ` +
+        `no_identity=${snapshot.skipped_identity} ` +
+        `bad_schema=${snapshot.skipped_schema} ` +
+        `parse_not_ok=${snapshot.parse_not_ok} ` +
+        `failed=${snapshot.failed} ` +
+        `lag_max=${Math.round(snapshot.lag_max_ms / 1000)}s`,
     );
     if (snapshot.lag_over_5min > 0) {
       console.warn(
-        `[canonical-heartbeat] falling behind: ${snapshot.lag_over_5min} messages this minute `
-        + `waited over ${LATE_DELIVERY_MS / 60000} min in Kafka (longest ${Math.round(snapshot.lag_max_ms / 60000)} min)`
+        `[canonical-heartbeat] falling behind: ${snapshot.lag_over_5min} messages this minute ` +
+          `waited over ${LATE_DELIVERY_MS / 60000} min in Kafka (longest ${Math.round(snapshot.lag_max_ms / 60000)} min)`,
       );
     }
   }, 60_000);
@@ -444,30 +501,27 @@ export function canonicalHeartbeatStats() {
 }
 
 export function isCanonicalHeartbeatEvent(event) {
-  return Boolean(event)
-    && event.schema_version === 1
-    && event.event_type === 'node.heartbeat';
+  return Boolean(event) && event.schema_version === 1 && event.event_type === 'node.heartbeat';
 }
 
 // Everything after the Kafka read: normalize -> per-class handler. Shared with
 // the heartbeat simulator (services/heartbeatSimulationService.js), so a
 // simulated message cannot take a different path from a real one. Throws on a
 // handler failure; handleMessage counts that, the simulator reports it.
-export async function processCanonicalHeartbeatEvent(event, {
-  kafkaTimestampMs,
-  receivedAt = new Date(),
-  topic = CANONICAL_TOPIC,
-  identityHint = null,
-} = {}) {
+export async function processCanonicalHeartbeatEvent(
+  event,
+  { kafkaTimestampMs, receivedAt = new Date(), topic = CANONICAL_TOPIC, identityHint = null } = {},
+) {
   const normalized = normalizeCanonicalHeartbeatV1(event, {
     kafkaTimestampMs,
     receivedAt,
     topic,
   });
   try {
-    const result = event.node_class === 'node-otbr'
-      ? { outcome: await handleOtbrHeartbeat(event, normalized, receivedAt) }
-      : await handleDeviceHeartbeat(event, normalized, receivedAt, identityHint);
+    const result =
+      event.node_class === 'node-otbr'
+        ? { outcome: await handleOtbrHeartbeat(event, normalized, receivedAt) }
+        : await handleDeviceHeartbeat(event, normalized, receivedAt, identityHint);
     return { ...result, normalized };
   } catch (error) {
     error.normalized = normalized;
@@ -576,8 +630,8 @@ async function connectConsumer() {
     retryAttempt = 0;
     startStatsReporter();
     console.log(
-      `[canonical-heartbeat] consumer started (topic=${CANONICAL_TOPIC}, concurrency=${CANONICAL_CONCURRENCY}, `
-      + `group=${CANONICAL_GROUP_ID}, require_device=${REQUIRE_DEVICE})`
+      `[canonical-heartbeat] consumer started (topic=${CANONICAL_TOPIC}, concurrency=${CANONICAL_CONCURRENCY}, ` +
+        `group=${CANONICAL_GROUP_ID}, require_device=${REQUIRE_DEVICE})`,
     );
   } catch (error) {
     if (consumer === instance) consumer = null;

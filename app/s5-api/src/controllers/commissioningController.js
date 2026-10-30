@@ -28,7 +28,8 @@ function isValidEui64(value) {
 
 function generateRequestId(otbr_id) {
   const now = new Date();
-  const compact = now.toISOString()
+  const compact = now
+    .toISOString()
     .replace(/[-:TZ.]/g, '')
     .slice(0, 14);
 
@@ -87,7 +88,7 @@ async function safeUpdateDeviceStatus(device, status) {
     return true;
   } catch (err) {
     console.warn(
-      `[Commissioning] skipped Device.status update eui64=${device.eui64 || '-'} status=${status}: ${err.message}`
+      `[Commissioning] skipped Device.status update eui64=${device.eui64 || '-'} status=${status}: ${err.message}`,
     );
     return false;
   }
@@ -174,10 +175,7 @@ export async function getCommissioningCandidates(req, res) {
     }
 
     if (modelHasAttribute(Device, 'status')) {
-      whereClause[Op.or] = [
-        { status: { [Op.ne]: 'commissioned' } },
-        { status: null },
-      ];
+      whereClause[Op.or] = [{ status: { [Op.ne]: 'commissioned' } }, { status: null }];
     }
 
     const devices = await Device.findAll({
@@ -231,13 +229,7 @@ export async function sendCommissioningCommand(req, res) {
       });
     }
 
-    const normalizedList = [
-      ...new Set(
-        rawList
-          .map(normalizeEui64)
-          .filter(Boolean)
-      ),
-    ];
+    const normalizedList = [...new Set(rawList.map(normalizeEui64).filter(Boolean))];
 
     if (normalizedList.length === 0) {
       return res.status(400).json({

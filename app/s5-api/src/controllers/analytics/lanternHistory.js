@@ -25,7 +25,11 @@ import {
   makeEmptyLanternFrame,
   parseVisualizationReplayRange,
 } from './visualizationRows.js';
-import { HISTORICAL_V2_FAULT_RULES, HISTORICAL_V2_OBSERVED_AT, historicalV2StatusForRow } from './historical.js';
+import {
+  HISTORICAL_V2_FAULT_RULES,
+  HISTORICAL_V2_OBSERVED_AT,
+  historicalV2StatusForRow,
+} from './historical.js';
 
 /*
 |--------------------------------------------------------------------------
@@ -132,7 +136,9 @@ export async function lanternHeartbeatHistory(req, res, next) {
     if (!uniqueIdentities.length) {
       return res.status(400).json({ error: 'identities (comma-separated) is required' });
     }
-    const source = String(query.source || '').trim().toUpperCase();
+    const source = String(query.source || '')
+      .trim()
+      .toUpperCase();
     if (source && !/^[A-Z0-9_]{1,64}$/.test(source)) {
       return res.status(400).json({ error: 'source must be a data_source name' });
     }
@@ -141,13 +147,13 @@ export async function lanternHeartbeatHistory(req, res, next) {
       query.days,
       LANTERN_HEARTBEAT_HISTORY_DEFAULT_DAYS,
       1,
-      LANTERN_HEARTBEAT_HISTORY_MAX_DAYS
+      LANTERN_HEARTBEAT_HISTORY_MAX_DAYS,
     );
     const limit = clampInt(
       query.limit,
       LANTERN_HEARTBEAT_HISTORY_DEFAULT_LIMIT,
       1,
-      LANTERN_HEARTBEAT_HISTORY_MAX_LIMIT
+      LANTERN_HEARTBEAT_HISTORY_MAX_LIMIT,
     );
 
     /*
@@ -169,13 +175,14 @@ export async function lanternHeartbeatHistory(req, res, next) {
     };
     const requestedFrom = parseBound(query.from);
     const requestedTo = parseBound(query.to);
-    const hasExplicitWindow = requestedFrom
-      && requestedTo
-      && requestedTo.getTime() > requestedFrom.getTime()
+    const hasExplicitWindow =
+      requestedFrom &&
+      requestedTo &&
+      requestedTo.getTime() > requestedFrom.getTime() &&
       // Same ceiling the lookback is clamped to, so neither entry point can
       // ask this index for a wider range than the other.
-      && (requestedTo.getTime() - requestedFrom.getTime())
-        <= LANTERN_HEARTBEAT_HISTORY_MAX_DAYS * 24 * 60 * 60 * 1000;
+      requestedTo.getTime() - requestedFrom.getTime() <=
+        LANTERN_HEARTBEAT_HISTORY_MAX_DAYS * 24 * 60 * 60 * 1000;
 
     const to = hasExplicitWindow ? requestedTo : new Date();
     const from = hasExplicitWindow
@@ -274,7 +281,7 @@ export async function lanternHeartbeatHistory(req, res, next) {
       {
         replacements: { identities: uniqueIdentities, from, to, limit, source },
         type: QueryTypes.SELECT,
-      }
+      },
     );
 
     return res.json({
@@ -323,7 +330,8 @@ export async function lanternHeartbeatHistory(req, res, next) {
 
 const projectRuleIntervalEvidence = (evidence) => {
   if (!evidence || typeof evidence !== 'object') return null;
-  const registers = evidence.evidence && typeof evidence.evidence === 'object' ? evidence.evidence : {};
+  const registers =
+    evidence.evidence && typeof evidence.evidence === 'object' ? evidence.evidence : {};
   const projected = {
     effective_command: registers.effective_command ?? evidence.effective_command ?? null,
     vrms: registers.vrms ?? null,
@@ -380,12 +388,14 @@ const projectRuleIntervalEvidence = (evidence) => {
 export async function lanternRuleTimeline(req, res, next) {
   try {
     const query = req.query || {};
-    const identities = [...new Set(
-      String(query.identities || query.identity || '')
-        .split(',')
-        .map((value) => value.trim().toUpperCase())
-        .filter(Boolean)
-    )];
+    const identities = [
+      ...new Set(
+        String(query.identities || query.identity || '')
+          .split(',')
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    ];
     if (!identities.length) {
       return res.status(400).json({ error: 'identities (comma-separated) is required' });
     }
@@ -399,8 +409,10 @@ export async function lanternRuleTimeline(req, res, next) {
     if (!from || !to || to.getTime() <= from.getTime()) {
       return res.status(400).json({ error: 'from and to must be ISO instants with to after from' });
     }
-    if ((to.getTime() - from.getTime()) > LANTERN_HEARTBEAT_HISTORY_MAX_DAYS * 24 * 60 * 60 * 1000) {
-      return res.status(400).json({ error: `window must be at most ${LANTERN_HEARTBEAT_HISTORY_MAX_DAYS} days` });
+    if (to.getTime() - from.getTime() > LANTERN_HEARTBEAT_HISTORY_MAX_DAYS * 24 * 60 * 60 * 1000) {
+      return res
+        .status(400)
+        .json({ error: `window must be at most ${LANTERN_HEARTBEAT_HISTORY_MAX_DAYS} days` });
     }
 
     const rows = await sequelize.query(
@@ -433,20 +445,25 @@ export async function lanternRuleTimeline(req, res, next) {
       {
         replacements: { identities, from, to, faultRules: HISTORICAL_V2_FAULT_RULES },
         type: QueryTypes.SELECT,
-      }
+      },
     );
 
     // An R08 interval is judged at its own end (or the window's): the node's
     // fault while its controller was holding the lamp off, as on the map.
-    const intervalEndMs = (row) => Math.min(
-      row.superseded_at ? new Date(row.superseded_at).getTime() : to.getTime(),
-      to.getTime(),
-    ) - 1;
+    const intervalEndMs = (row) =>
+      Math.min(
+        row.superseded_at ? new Date(row.superseded_at).getTime() : to.getTime(),
+        to.getTime(),
+      ) - 1;
     const r08Rows = rows.filter((row) => String(row.rule_id).toUpperCase() === 'R08');
     let outputsAt = new Map();
     if (r08Rows.length) {
       try {
-        outputsAt = await controllerOutputsAt(r08Rows.flatMap((row) => identities.map((identity) => ({ identity, atMs: intervalEndMs(row) }))));
+        outputsAt = await controllerOutputsAt(
+          r08Rows.flatMap((row) =>
+            identities.map((identity) => ({ identity, atMs: intervalEndMs(row) })),
+          ),
+        );
       } catch (error) {
         console.warn('[rule-timeline] controller outputs unavailable:', error.message);
       }
@@ -576,19 +593,27 @@ export async function lanternVisualizationReplay(req, res, next) {
           end: new Date(endMs),
           parlimen,
         },
-      }
+      },
     );
 
     const frames = Array.from({ length: frameCount }, (_, index) =>
-      makeEmptyLanternFrame(startMs + index * bucketMs, bucketMs)
+      makeEmptyLanternFrame(startMs + index * bucketMs, bucketMs),
     );
 
     for (const row of rows) {
       const rowMs = latestUpdateMs(row);
       if (!Number.isFinite(rowMs) || rowMs < startMs || rowMs >= endMs) continue;
-      const frameIndex = Math.min(frames.length - 1, Math.max(0, Math.floor((rowMs - startMs) / bucketMs)));
+      const frameIndex = Math.min(
+        frames.length - 1,
+        Math.max(0, Math.floor((rowMs - startMs) / bucketMs)),
+      );
       const state = classifyLanternVisualizationRow(row, new Date(rowMs));
-      const replayLampState = state.powerCut || state.supplyFault || state.faulty ? 'fault' : (state.actualOn ? 'on' : 'off');
+      const replayLampState =
+        state.powerCut || state.supplyFault || state.faulty
+          ? 'fault'
+          : state.actualOn
+            ? 'on'
+            : 'off';
       const lat = Number(row.lat);
       const lon = Number(row.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;

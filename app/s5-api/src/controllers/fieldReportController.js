@@ -163,7 +163,9 @@ const usablePoleId = (value) => {
 export async function listFieldReports(req, res, next) {
   try {
     const where = {};
-    const status = String(req.query.status || 'open').trim().toLowerCase();
+    const status = String(req.query.status || 'open')
+      .trim()
+      .toLowerCase();
     if (status !== 'all') {
       if (!LIST_STATUSES.has(status)) throw httpError(400, 'Unknown report status');
       where.status = status;
@@ -177,7 +179,9 @@ export async function listFieldReports(req, res, next) {
       limit,
     });
     const photos = await photosByReport(reports.map((report) => report.id));
-    return res.json({ rows: reports.map((report) => serializeReport(report, photos.get(report.id))) });
+    return res.json({
+      rows: reports.map((report) => serializeReport(report, photos.get(report.id))),
+    });
   } catch (error) {
     return sendError(res, next, error);
   }
@@ -203,11 +207,15 @@ export async function createFieldReport(req, res, next) {
     if (!identityKey || ['DEFAULT', 'NULL', '-'].includes(identityKey)) {
       throw httpError(400, 'A node id is required to report a lantern');
     }
-    const problemType = String(body.problem_type || 'node_issue').trim().toLowerCase();
-    if (!FIELD_REPORT_PROBLEM_TYPES.includes(problemType)) throw httpError(400, 'Unknown problem type');
+    const problemType = String(body.problem_type || 'node_issue')
+      .trim()
+      .toLowerCase();
+    if (!FIELD_REPORT_PROBLEM_TYPES.includes(problemType))
+      throw httpError(400, 'Unknown problem type');
 
     const foundAt = new Date(body.found_at || Date.now());
-    if (Number.isNaN(foundAt.getTime())) throw httpError(400, 'When the problem was found is not a valid date');
+    if (Number.isNaN(foundAt.getTime()))
+      throw httpError(400, 'When the problem was found is not a valid date');
     if (foundAt.getTime() > Date.now() + FOUND_AT_FUTURE_TOLERANCE_MS) {
       throw httpError(400, 'When the problem was found cannot be in the future');
     }
@@ -255,7 +263,9 @@ export async function createFieldReport(req, res, next) {
       return res.status(201).json(serializeReport(report));
     } catch (error) {
       if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
-      const existing = await LanternFieldReport.findOne({ where: { identity_key: identityKey, status: 'open' } });
+      const existing = await LanternFieldReport.findOne({
+        where: { identity_key: identityKey, status: 'open' },
+      });
       throw httpError(409, 'This lantern already has an open report', {
         report: existing ? serializeReport(existing) : null,
       });
@@ -267,7 +277,9 @@ export async function createFieldReport(req, res, next) {
 
 export async function closeFieldReport(req, res, next) {
   try {
-    const outcome = String(req.body?.outcome || '').trim().toLowerCase();
+    const outcome = String(req.body?.outcome || '')
+      .trim()
+      .toLowerCase();
     if (!CLOSE_OUTCOMES.has(outcome)) throw httpError(400, 'Choose repaired or wrong lantern');
     const note = text(req.body?.note, 2000);
     if (!note) throw httpError(400, 'A note is required');
@@ -308,7 +320,9 @@ export async function closeFieldReport(req, res, next) {
  */
 export async function updateFieldReportLifecycle(req, res, next) {
   try {
-    const action = String(req.body?.action || '').trim().toLowerCase();
+    const action = String(req.body?.action || '')
+      .trim()
+      .toLowerCase();
     const note = text(req.body?.note, 2000);
     const report = await LanternFieldReport.findByPk(req.params.id);
     if (!report) throw httpError(404, 'Report not found');
@@ -329,7 +343,10 @@ export async function updateFieldReportLifecycle(req, res, next) {
     };
     if (action === 'extend') {
       if (!REVIEWED_REPORT_TYPES.includes(report.problem_type)) {
-        throw httpError(409, 'Only a project / construction or accident report has a lifecycle period');
+        throw httpError(
+          409,
+          'Only a project / construction or accident report has a lifecycle period',
+        );
       }
       const { days, error } = validatePeriodDays(report.problem_type, req.body?.days);
       if (error) throw httpError(400, error);
@@ -341,7 +358,8 @@ export async function updateFieldReportLifecycle(req, res, next) {
         extended_count: Number(report.extended_count || 0) + 1,
       });
     } else if (action === 'decommission') {
-      if (report.problem_type === 'decommissioned') throw httpError(409, 'This lantern is already decommissioned');
+      if (report.problem_type === 'decommissioned')
+        throw httpError(409, 'This lantern is already decommissioned');
       await report.update({
         ...by,
         lifecycle_action: 'decommissioned',
@@ -351,14 +369,22 @@ export async function updateFieldReportLifecycle(req, res, next) {
         lifecycle_ends_at: null,
       });
     } else if (action === 'restore') {
-      const status = String(req.body?.status || 'in_service').trim().toLowerCase();
+      const status = String(req.body?.status || 'in_service')
+        .trim()
+        .toLowerCase();
       if (status === 'in_service') {
-        await report.update({ ...by, ...closedBy, lifecycle_action: 'restored', status: 'restored' });
+        await report.update({
+          ...by,
+          ...closedBy,
+          lifecycle_action: 'restored',
+          status: 'restored',
+        });
       } else {
         if (!FIELD_REPORT_PROBLEM_TYPES.includes(status) || status === 'decommissioned') {
           throw httpError(400, 'Choose back in service or another condition');
         }
-        if (status === report.problem_type) throw httpError(400, 'The lantern is already in this condition');
+        if (status === report.problem_type)
+          throw httpError(400, 'The lantern is already in this condition');
         let lifecycle = { days: null, endsAt: null };
         if (REVIEWED_REPORT_TYPES.includes(status)) {
           await loadAssetLifecycleSettings();
@@ -382,7 +408,8 @@ export async function updateFieldReportLifecycle(req, res, next) {
         ...closedBy,
         lifecycle_action: 'replaced',
         status: 'replaced',
-        replacement_node_id: replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null,
+        replacement_node_id:
+          replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null,
       });
     } else {
       throw httpError(400, 'Choose restore, extend, decommission or replace');
@@ -401,15 +428,22 @@ export async function updateFieldReportLifecycle(req, res, next) {
  */
 export async function setFieldReportMapVisibility(req, res, next) {
   try {
-    if (typeof req.body?.hidden !== 'boolean') throw httpError(400, 'Say whether to hide or show the lantern');
+    if (typeof req.body?.hidden !== 'boolean')
+      throw httpError(400, 'Say whether to hide or show the lantern');
     const report = await LanternFieldReport.findByPk(req.params.id);
     if (!report) throw httpError(404, 'Report not found');
     if (report.status !== 'open' || report.problem_type !== 'decommissioned') {
       throw httpError(409, 'Only a decommissioned lantern can be hidden from the map');
     }
-    await report.update(req.body.hidden
-      ? { hidden_from_map: true, hidden_at: new Date(), hidden_by_name: actorName(req.accountUser) }
-      : { hidden_from_map: false, hidden_at: null, hidden_by_name: null });
+    await report.update(
+      req.body.hidden
+        ? {
+            hidden_from_map: true,
+            hidden_at: new Date(),
+            hidden_by_name: actorName(req.accountUser),
+          }
+        : { hidden_from_map: false, hidden_at: null, hidden_by_name: null },
+    );
     invalidateFieldReportCache();
     const photos = await photosByReport([report.id]);
     return res.json(serializeReport(report, photos.get(report.id)));
@@ -424,7 +458,9 @@ export async function addFieldReportPhoto(req, res, next) {
   try {
     const report = await LanternFieldReport.findByPk(req.params.id);
     if (!report) throw httpError(404, 'Report not found');
-    const kind = String(req.body?.kind || 'report').trim().toLowerCase();
+    const kind = String(req.body?.kind || 'report')
+      .trim()
+      .toLowerCase();
     if (!PHOTO_KINDS.has(kind)) throw httpError(400, 'Unknown photo kind');
 
     const raw = String(req.body?.data || '');

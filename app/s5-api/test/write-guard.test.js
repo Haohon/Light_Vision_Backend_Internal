@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import express from 'express';
 
-import { guardWrites, normalizedApiPath, writePermissionFor } from '../src/middleware/writeGuard.js';
+import {
+  guardWrites,
+  normalizedApiPath,
+  writePermissionFor,
+} from '../src/middleware/writeGuard.js';
 
 /*
  * Every write through the API needs a signed-in account, and the writes that
@@ -20,19 +24,24 @@ const ACCOUNTS = {
 async function withApp(options, run) {
   const app = express();
   app.use(express.json());
-  app.use('/api', guardWrites({
-    resolveUser: async (req) => ACCOUNTS[req.headers['x-test-account']] || null,
-    ...options,
-  }));
+  app.use(
+    '/api',
+    guardWrites({
+      resolveUser: async (req) => ACCOUNTS[req.headers['x-test-account']] || null,
+      ...options,
+    }),
+  );
   app.all(/.*/, (req, res) => res.json({ reached: true }));
   const server = app.listen(0);
   try {
     const { port } = server.address();
-    await run((method, path, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
-      method,
-      headers: { 'content-type': 'application/json', ...headers },
-      body: ['GET', 'HEAD'].includes(method) ? undefined : '{}',
-    }).then((res) => res.status));
+    await run((method, path, headers = {}) =>
+      fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { 'content-type': 'application/json', ...headers },
+        body: ['GET', 'HEAD'].includes(method) ? undefined : '{}',
+      }).then((res) => res.status),
+    );
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -93,7 +102,10 @@ test('another spelling of the same path is guarded the same', async () => {
 
 test('a machine caller passes only with the configured service token', async () => {
   await withApp({ serviceToken: 'gateway-secret-1' }, async (call) => {
-    assert.equal(await call('POST', '/api/otbr/4/status', { 'x-s5-service-token': 'gateway-secret-1' }), 200);
+    assert.equal(
+      await call('POST', '/api/otbr/4/status', { 'x-s5-service-token': 'gateway-secret-1' }),
+      200,
+    );
     assert.equal(await call('POST', '/api/otbr/4/status', { 'x-s5-service-token': 'wrong' }), 401);
   });
   // Unset, no token opens anything.

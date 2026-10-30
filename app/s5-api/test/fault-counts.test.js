@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BLACKOUT_CONFIG, nextBlackoutLifecycle, nextPowerLossLifecycle } from '../src/services/blackoutClassifier.js';
+import {
+  BLACKOUT_CONFIG,
+  nextBlackoutLifecycle,
+  nextPowerLossLifecycle,
+} from '../src/services/blackoutClassifier.js';
 import { LANTERN_FAULT_CONFIG } from '../src/services/lanternFaultClassifier.js';
-import { classifyStreetlightV2, DEFAULT_V2_CONFIG, reduceRuleLifecycle } from '../src/services/streetlightRuleEngineV2.js';
+import {
+  classifyStreetlightV2,
+  DEFAULT_V2_CONFIG,
+  reduceRuleLifecycle,
+} from '../src/services/streetlightRuleEngineV2.js';
 
 // The operators' rule since 2026-10-02: every detector raises a fault on 1
 // reading and clears it on 1; a lamp fault is raised below 15 W and cleared
@@ -43,10 +51,25 @@ test('a group blackout raises on the first evaluation and clears on the first cl
 });
 
 test('an under-voltage warning keeps its recovery margin: 208 V holds, 212 V clears', () => {
-  const at = (second, vrms) => classifyStreetlightV2({
-    schema_version: 'TEST', data_source: 'TEST', node_id: 'N1', parse_ok: true, parse_errors: [],
-    source_timestamp: `2026-08-13T11:59:${second}.000Z`, vrms, irms: 0.2, power_w: 40, zcd: 1,
-  }, { now: '2026-08-13T12:00:00.000Z', command_result: { effective_command: 'ON', deterministic: true } });
+  const at = (second, vrms) =>
+    classifyStreetlightV2(
+      {
+        schema_version: 'TEST',
+        data_source: 'TEST',
+        node_id: 'N1',
+        parse_ok: true,
+        parse_errors: [],
+        source_timestamp: `2026-08-13T11:59:${second}.000Z`,
+        vrms,
+        irms: 0.2,
+        power_w: 40,
+        zcd: 1,
+      },
+      {
+        now: '2026-08-13T12:00:00.000Z',
+        command_result: { effective_command: 'ON', deterministic: true },
+      },
+    );
   let state = reduceRuleLifecycle({}, at('10', 180));
   assert.equal(state.active_rule_id, 'R10');
   state = reduceRuleLifecycle(state, at('20', 208));

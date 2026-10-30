@@ -33,7 +33,16 @@ import { getRuleStatesByIdentity } from '../controllers/analyticsController.js';
  */
 
 export const SITE_RULES = Object.freeze(['R11', 'R12', 'R13', 'R15']);
-export const LANTERN_RULES = Object.freeze(['R04', 'R08', 'R09', 'R14', 'R16', 'R17', 'R18', 'R20']);
+export const LANTERN_RULES = Object.freeze([
+  'R04',
+  'R08',
+  'R09',
+  'R14',
+  'R16',
+  'R17',
+  'R18',
+  'R20',
+]);
 const SITE_RULE_SET = new Set(SITE_RULES);
 const LANTERN_RULE_SET = new Set(LANTERN_RULES);
 
@@ -64,10 +73,15 @@ const EVIDENCE_WINDOW_MS = 48 * 60 * 60 * 1000;
 // A first run, or the engine catching up after an outage, must not flood the
 // board in one go; the rest follow on the next runs.
 const MAX_CREATES_PER_RUN = Math.max(1, Number(process.env.MAINTENANCE_MAX_CREATES_PER_RUN || 150));
-const RUN_INTERVAL_MS = Math.max(30_000, Number(process.env.MAINTENANCE_SYNC_INTERVAL_MS || 120_000));
+const RUN_INTERVAL_MS = Math.max(
+  30_000,
+  Number(process.env.MAINTENANCE_SYNC_INTERVAL_MS || 120_000),
+);
 const FIRST_RUN_DELAY_MS = 75_000;
 const AUTO_SYNC_ENABLED = !['0', 'false', 'no', 'off'].includes(
-  String(process.env.MAINTENANCE_AUTO_TICKETS || 'true').trim().toLowerCase()
+  String(process.env.MAINTENANCE_AUTO_TICKETS || 'true')
+    .trim()
+    .toLowerCase(),
 );
 
 export const SYSTEM_ACTOR = 'System';
@@ -79,7 +93,8 @@ export function ruleCategory(ruleId) {
   return null;
 }
 
-export const problemTitle = (ruleId) => PROBLEM_TITLES[String(ruleId || '').toUpperCase()] || 'Fault reported';
+export const problemTitle = (ruleId) =>
+  PROBLEM_TITLES[String(ruleId || '').toUpperCase()] || 'Fault reported';
 
 // The ticket's title: its rule's one name. `currentTitle` is unused since the
 // R08 relabel went (22 Oct); kept so callers need not change.
@@ -88,7 +103,8 @@ export const CONTROLLER_HELD_OFF_TITLE = PROBLEM_TITLES.R17;
 export function problemTitleFor(fault = {}, currentTitle = null) {
   return problemTitle(fault.active_rule_id);
 }
-export const priorityForRule = (ruleId) => (URGENT_RULES.has(String(ruleId || '').toUpperCase()) ? 'P1' : 'P2');
+export const priorityForRule = (ruleId) =>
+  URGENT_RULES.has(String(ruleId || '').toUpperCase()) ? 'P1' : 'P2';
 
 // Epoch ms from a Date, an ISO string or a number (the plan's own times).
 const ms = (value) => {
@@ -97,11 +113,13 @@ const ms = (value) => {
   const parsed = value instanceof Date ? value.getTime() : Date.parse(value);
   return Number.isFinite(parsed) ? parsed : NaN;
 };
-const key = (value) => String(value || '').trim().toUpperCase();
+const key = (value) =>
+  String(value || '')
+    .trim()
+    .toUpperCase();
 
 export const lanternTicketKey = (identity) => `lantern:${key(identity)}`;
 export const streetTicketKey = (groupId, category = 'site') => `street:${key(groupId)}:${category}`;
-
 
 // A lamp that would not light (R08/R09 lamp or driver, R17 controller, R20
 // current sensor) is repaired only when it is seen lit as told: the Rule
@@ -128,15 +146,21 @@ const ANSWERED_BY_NODE_DEGRADED = Object.freeze({
 
 export function isClearedFor(state, category, ruleId = null) {
   if (!state) return false;
-  if (state.status === 'ACTIVE'
-    && ANSWERED_BY_NODE_DEGRADED[key(state.active_rule_id)]?.has(key(ruleId))) return true;
+  if (
+    state.status === 'ACTIVE' &&
+    ANSWERED_BY_NODE_DEGRADED[key(state.active_rule_id)]?.has(key(ruleId))
+  )
+    return true;
   if (CLEARED_ENGINE_STATUSES.has(String(state.status || '').toUpperCase())) {
     if (NOT_LIGHTING_RULES.has(String(ruleId || '').toUpperCase())) {
-      return LIT_AS_TOLD_RULES.has(String(state.latest_decision?.primary_rule_id || '').toUpperCase());
+      return LIT_AS_TOLD_RULES.has(
+        String(state.latest_decision?.primary_rule_id || '').toUpperCase(),
+      );
     }
     return true;
   }
-  if (category === 'site' && state.status === 'ACTIVE') return ruleCategory(state.active_rule_id) !== 'site';
+  if (category === 'site' && state.status === 'ACTIVE')
+    return ruleCategory(state.active_rule_id) !== 'site';
   return false;
 }
 
@@ -151,7 +175,12 @@ export function isClearedFor(state, category, ruleId = null) {
  *   lastClosed:   Map dedupe_key -> that key's newest resolved auto ticket
  *   stateOf:      identity -> rule state (any status), for clearing checks
  */
-export function planMaintenanceSync({ faults = [], openTickets = [], lastClosed = new Map(), stateOf = () => null }) {
+export function planMaintenanceSync({
+  faults = [],
+  openTickets = [],
+  lastClosed = new Map(),
+  stateOf = () => null,
+}) {
   const plan = { create: [], update: [], resolve: [], reopen: [] };
   const openByKey = new Map(openTickets.filter((t) => t.dedupe_key).map((t) => [t.dedupe_key, t]));
 
@@ -162,24 +191,39 @@ export function planMaintenanceSync({ faults = [], openTickets = [], lastClosed 
     if (!category) continue;
     const identity = key(fault.identity_key);
     const street = key(fault.group_id);
-    const ticketKey = category === 'site' && street ? streetTicketKey(street) : lanternTicketKey(identity);
+    const ticketKey =
+      category === 'site' && street ? streetTicketKey(street) : lanternTicketKey(identity);
     const scope = category === 'site' && street ? 'street' : 'lantern';
-    const entry = byKey.get(ticketKey) || { key: ticketKey, scope, category, group_id: fault.group_id || null, faults: [] };
+    const entry = byKey.get(ticketKey) || {
+      key: ticketKey,
+      scope,
+      category,
+      group_id: fault.group_id || null,
+      faults: [],
+    };
     entry.faults.push({ ...fault, identity_key: identity });
     byKey.set(ticketKey, entry);
   }
 
   for (const entry of byKey.values()) {
-    const lastSeen = Math.max(...entry.faults.map((f) => ms(f.last_source_timestamp)).filter(Number.isFinite));
+    const lastSeen = Math.max(
+      ...entry.faults.map((f) => ms(f.last_source_timestamp)).filter(Number.isFinite),
+    );
     const starts = entry.faults
-      .map((f) => (Number.isFinite(ms(f.first_active_at)) ? ms(f.first_active_at) : ms(f.last_source_timestamp)))
+      .map((f) =>
+        Number.isFinite(ms(f.first_active_at))
+          ? ms(f.first_active_at)
+          : ms(f.last_source_timestamp),
+      )
       .filter(Number.isFinite);
     const episodeStart = starts.length ? Math.min(...starts) : lastSeen;
     // The most urgent rule names the ticket.
-    const lead = [...entry.faults].sort((a, b) => (
-      (priorityForRule(a.active_rule_id) === 'P1' ? 0 : 1) - (priorityForRule(b.active_rule_id) === 'P1' ? 0 : 1)
-      || ms(a.first_active_at) - ms(b.first_active_at)
-    ))[0];
+    const lead = [...entry.faults].sort(
+      (a, b) =>
+        (priorityForRule(a.active_rule_id) === 'P1' ? 0 : 1) -
+          (priorityForRule(b.active_rule_id) === 'P1' ? 0 : 1) ||
+        ms(a.first_active_at) - ms(b.first_active_at),
+    )[0];
     const summary = { ...entry, lead, lastSeen, episodeStart };
 
     const open = openByKey.get(entry.key);
@@ -211,12 +255,18 @@ export function planMaintenanceSync({ faults = [], openTickets = [], lastClosed 
   // quiet keeps its ticket open; silence is not a repair.
   for (const ticket of openTickets) {
     if (byKey.has(ticket.dedupe_key)) continue;
-    const identities = ticket.scope === 'street'
-      ? (ticket.lanterns || []).map((l) => key(l.identity_key))
-      : [key(ticket.identity_key)];
+    const identities =
+      ticket.scope === 'street'
+        ? (ticket.lanterns || []).map((l) => key(l.identity_key))
+        : [key(ticket.identity_key)];
     const states = identities.map((identity) => stateOf(identity));
-    if (states.length && states.every((state) => isClearedFor(state, ticket.category, ticket.rule_id))) {
-      const clearedAt = Math.max(...states.map((s) => ms(s.last_source_timestamp)).filter(Number.isFinite));
+    if (
+      states.length &&
+      states.every((state) => isClearedFor(state, ticket.category, ticket.rule_id))
+    ) {
+      const clearedAt = Math.max(
+        ...states.map((s) => ms(s.last_source_timestamp)).filter(Number.isFinite),
+      );
       plan.resolve.push({ ticket, clearedAt: Number.isFinite(clearedAt) ? clearedAt : null });
     }
   }
@@ -229,7 +279,12 @@ export function collectFreshFaults(statesByIdentity, nowMs = Date.now()) {
   for (const state of statesByIdentity.values()) {
     if (state?.status !== 'ACTIVE' || !ruleCategory(state.active_rule_id)) continue;
     const lastSeen = ms(state.last_source_timestamp);
-    if (!Number.isFinite(lastSeen) || nowMs - lastSeen > EVIDENCE_WINDOW_MS || lastSeen > nowMs + 10 * 60_000) continue;
+    if (
+      !Number.isFinite(lastSeen) ||
+      nowMs - lastSeen > EVIDENCE_WINDOW_MS ||
+      lastSeen > nowMs + 10 * 60_000
+    )
+      continue;
     faults.push(state);
   }
   return faults;
@@ -242,21 +297,27 @@ export async function lookupLanternPlaces(identities = []) {
   const ids = [...new Set(identities.map(key).filter(Boolean))];
   const places = new Map();
   if (!ids.length) return places;
-  const selmosRows = await sequelize.query(`
+  const selmosRows = await sequelize.query(
+    `
     SELECT upper(node_id) AS k, node_id, lantern_id, street_code AS group_id, parliament AS parlimen, lat, lon AS lng
     FROM selmos_node_statuses
     WHERE node_id IN (:ids)
-  `, { replacements: { ids }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { ids }, type: QueryTypes.SELECT },
+  );
   for (const row of selmosRows) places.set(row.k, row);
   const missing = ids.filter((id) => !places.has(id));
   if (missing.length) {
-    const deviceRows = await sequelize.query(`
+    const deviceRows = await sequelize.query(
+      `
       SELECT upper(coalesce(nullif(d.node_id, ''), d.eui64)) AS k, d.node_id, d.lantern_id, d.group_id,
         coalesce(nullif(btrim(d.parlimen), ''), o.parlimen) AS parlimen, d.lat, d.lon AS lng
       FROM devices d
       LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
       WHERE upper(d.node_id) IN (:ids) OR upper(d.eui64) IN (:ids)
-    `, { replacements: { ids: missing }, type: QueryTypes.SELECT });
+    `,
+      { replacements: { ids: missing }, type: QueryTypes.SELECT },
+    );
     for (const row of deviceRows) if (!places.has(row.k)) places.set(row.k, row);
   }
   return places;
@@ -265,34 +326,51 @@ export async function lookupLanternPlaces(identities = []) {
 const toDate = (value) => (Number.isFinite(ms(value)) ? new Date(ms(value)) : null);
 
 function lanternEntries(faults, places) {
-  return faults.map((fault) => {
-    const place = places.get(key(fault.identity_key)) || {};
-    return {
-      identity_key: key(fault.identity_key),
-      node_id: fault.node_id || place.node_id || fault.identity_key,
-      lantern_id: place.lantern_id || null,
-      rule_id: fault.active_rule_id,
-      active: true,
-    };
-  }).sort((a, b) => a.identity_key.localeCompare(b.identity_key));
+  return faults
+    .map((fault) => {
+      const place = places.get(key(fault.identity_key)) || {};
+      return {
+        identity_key: key(fault.identity_key),
+        node_id: fault.node_id || place.node_id || fault.identity_key,
+        lantern_id: place.lantern_id || null,
+        rule_id: fault.active_rule_id,
+        active: true,
+      };
+    })
+    .sort((a, b) => a.identity_key.localeCompare(b.identity_key));
 }
 
-export async function addTicketEvent(ticketId, type, { actorName = SYSTEM_ACTOR, actorId = null, note = null, data = null } = {}, options = {}) {
-  return MaintenanceTicketEvent.create({
-    ticket_id: ticketId,
-    type,
-    actor_name: actorName,
-    actor_id: actorId,
-    note,
-    data,
-  }, options);
+export async function addTicketEvent(
+  ticketId,
+  type,
+  { actorName = SYSTEM_ACTOR, actorId = null, note = null, data = null } = {},
+  options = {},
+) {
+  return MaintenanceTicketEvent.create(
+    {
+      ticket_id: ticketId,
+      type,
+      actor_name: actorName,
+      actor_id: actorId,
+      note,
+      data,
+    },
+    options,
+  );
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const time = (value) => {
   const date = toDate(value);
   return date
-    ? date.toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+    ? date.toLocaleString('en-GB', {
+        timeZone: 'Asia/Kuala_Lumpur',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
     : 'unknown time';
 };
 
@@ -310,16 +388,27 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
     const openTickets = await MaintenanceTicket.findAll({
       where: { source: 'auto', status: { [Op.in]: OPEN_STATUSES } },
     });
-    const keys = [...new Set(faults.map((fault) => {
-      const category = ruleCategory(fault.active_rule_id);
-      return category === 'site' && fault.group_id ? streetTicketKey(fault.group_id) : lanternTicketKey(fault.identity_key);
-    }))];
-    const closedRows = keys.length ? await sequelize.query(`
+    const keys = [
+      ...new Set(
+        faults.map((fault) => {
+          const category = ruleCategory(fault.active_rule_id);
+          return category === 'site' && fault.group_id
+            ? streetTicketKey(fault.group_id)
+            : lanternTicketKey(fault.identity_key);
+        }),
+      ),
+    ];
+    const closedRows = keys.length
+      ? await sequelize.query(
+          `
       SELECT DISTINCT ON (dedupe_key) id, dedupe_key, resolution, resolved_at
       FROM maintenance_tickets
       WHERE source = 'auto' AND status = 'resolved' AND dedupe_key IN (:keys)
       ORDER BY dedupe_key, resolved_at DESC
-    `, { replacements: { keys }, type: QueryTypes.SELECT }) : [];
+    `,
+          { replacements: { keys }, type: QueryTypes.SELECT },
+        )
+      : [];
     const lastClosed = new Map(closedRows.map((row) => [row.dedupe_key, row]));
 
     const plan = planMaintenanceSync({ faults, openTickets, lastClosed, stateOf });
@@ -340,7 +429,11 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
         // Lanterns stay on the ticket once listed; one that has its power back
         // is marked inactive rather than dropped, so the crew sees the whole job.
         const merged = [
-          ...[...current.values()].map((l) => ({ ...l, active: freshKeys.has(key(l.identity_key)) || !isClearedFor(stateOf(l.identity_key), 'site') })),
+          ...[...current.values()].map((l) => ({
+            ...l,
+            active:
+              freshKeys.has(key(l.identity_key)) || !isClearedFor(stateOf(l.identity_key), 'site'),
+          })),
           ...added,
         ].sort((a, b) => key(a.identity_key).localeCompare(key(b.identity_key)));
         changes.lanterns = merged;
@@ -353,18 +446,27 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
         const title = problemTitleFor(item.lead, ticket.title);
         if (item.lead.active_rule_id !== ticket.rule_id || title !== ticket.title) {
           const toController = item.lead.active_rule_id === 'R17' && ticket.rule_id === 'R08';
-          const why = toController ? ' The lantern is told to switch on, but its controller does not switch the lamp on. Check the controller, not the lamp.' : '';
+          const why = toController
+            ? ' The lantern is told to switch on, but its controller does not switch the lamp on. Check the controller, not the lamp.'
+            : '';
           await addTicketEvent(ticket.id, 'fault_changed', {
             // Only the rule changed (an R08 ticket already titled as the
             // controller's before 22 Oct): say so, not "X changed to X".
-            note: title === ticket.title
-              ? `Filed under ${item.lead.active_rule_id} "${title}" (was ${ticket.rule_id}): one rule per problem.${why}`
-              : `The problem changed from "${ticket.title}" to "${title}".${why}`,
-            data: { from: ticket.rule_id, to: item.lead.active_rule_id, from_title: ticket.title, to_title: title },
+            note:
+              title === ticket.title
+                ? `Filed under ${item.lead.active_rule_id} "${title}" (was ${ticket.rule_id}): one rule per problem.${why}`
+                : `The problem changed from "${ticket.title}" to "${title}".${why}`,
+            data: {
+              from: ticket.rule_id,
+              to: item.lead.active_rule_id,
+              from_title: ticket.title,
+              to_title: title,
+            },
           });
           changes.rule_id = item.lead.active_rule_id;
           changes.title = title;
-          changes.priority = ticket.priority === 'P1' ? 'P1' : priorityForRule(item.lead.active_rule_id);
+          changes.priority =
+            ticket.priority === 'P1' ? 'P1' : priorityForRule(item.lead.active_rule_id);
         }
       }
       await MaintenanceTicket.update(changes, { where: { id: ticket.id } });
@@ -375,7 +477,9 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
     const creates = plan.create.slice(0, MAX_CREATES_PER_RUN);
     result.deferred = plan.create.length - creates.length;
     if (creates.length) {
-      const places = await lookupLanternPlaces(creates.flatMap((item) => item.faults.map((f) => f.identity_key)));
+      const places = await lookupLanternPlaces(
+        creates.flatMap((item) => item.faults.map((f) => f.identity_key)),
+      );
       for (const item of creates) {
         const lead = item.lead;
         const leadPlace = places.get(key(lead.identity_key)) || {};
@@ -389,12 +493,14 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
             scope: item.scope,
             category: item.category,
             rule_id: lead.active_rule_id,
-            title: isStreet ? `${problemTitle(lead.active_rule_id)} on ${street}` : problemTitleFor(lead),
+            title: isStreet
+              ? `${problemTitle(lead.active_rule_id)} on ${street}`
+              : problemTitleFor(lead),
             priority: priorityForRule(lead.active_rule_id),
             dedupe_key: item.key,
             identity_key: isStreet ? null : key(lead.identity_key),
-            node_id: isStreet ? null : (lead.node_id || leadPlace.node_id || lead.identity_key),
-            lantern_id: isStreet ? null : (leadPlace.lantern_id || null),
+            node_id: isStreet ? null : lead.node_id || leadPlace.node_id || lead.identity_key,
+            lantern_id: isStreet ? null : leadPlace.lantern_id || null,
             group_id: street,
             parlimen: leadPlace.parlimen || null,
             lat: Number.isFinite(Number(leadPlace.lat)) ? Number(leadPlace.lat) : null,
@@ -421,19 +527,22 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
     }
 
     for (const item of plan.reopen) {
-      const [count] = await MaintenanceTicket.update({
-        status: 'todo',
-        resolution: null,
-        resolution_note: null,
-        resolved_at: null,
-        resolved_by_name: null,
-        started_at: null,
-        held_at: null,
-        hold_reason: null,
-        hold_note: null,
-        fault_last_seen_at: new Date(item.lastSeen),
-        last_reading_at: new Date(item.lastSeen),
-      }, { where: { id: item.ticket.id, status: 'resolved' } });
+      const [count] = await MaintenanceTicket.update(
+        {
+          status: 'todo',
+          resolution: null,
+          resolution_note: null,
+          resolved_at: null,
+          resolved_by_name: null,
+          started_at: null,
+          held_at: null,
+          hold_reason: null,
+          hold_note: null,
+          fault_last_seen_at: new Date(item.lastSeen),
+          last_reading_at: new Date(item.lastSeen),
+        },
+        { where: { id: item.ticket.id, status: 'resolved' } },
+      );
       if (count) {
         await addTicketEvent(item.ticket.id, 'reopened', {
           note: `Reopened automatically: a reading at ${time(item.lastSeen)}, after the ticket was closed, still shows "${problemTitleFor(item.lead, item.ticket.title)}".`,
@@ -443,18 +552,22 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
     }
 
     for (const item of plan.resolve) {
-      const [count] = await MaintenanceTicket.update({
-        status: 'resolved',
-        resolution: 'fault_cleared',
-        resolved_at: now,
-        resolved_by_name: SYSTEM_ACTOR,
-        ...(item.clearedAt ? { last_reading_at: new Date(item.clearedAt) } : {}),
-      }, { where: { id: item.ticket.id, status: { [Op.in]: OPEN_STATUSES } } });
+      const [count] = await MaintenanceTicket.update(
+        {
+          status: 'resolved',
+          resolution: 'fault_cleared',
+          resolved_at: now,
+          resolved_by_name: SYSTEM_ACTOR,
+          ...(item.clearedAt ? { last_reading_at: new Date(item.clearedAt) } : {}),
+        },
+        { where: { id: item.ticket.id, status: { [Op.in]: OPEN_STATUSES } } },
+      );
       if (count) {
         await addTicketEvent(item.ticket.id, 'auto_resolved', {
-          note: item.ticket.scope === 'street'
-            ? `Resolved automatically: every lantern on the street reports normally again${item.clearedAt ? ` (latest reading ${time(item.clearedAt)})` : ''}.`
-            : `Resolved automatically: the lantern reports normally again${item.clearedAt ? ` (reading at ${time(item.clearedAt)})` : ''}.`,
+          note:
+            item.ticket.scope === 'street'
+              ? `Resolved automatically: every lantern on the street reports normally again${item.clearedAt ? ` (latest reading ${time(item.clearedAt)})` : ''}.`
+              : `Resolved automatically: the lantern reports normally again${item.clearedAt ? ` (reading at ${time(item.clearedAt)})` : ''}.`,
         });
         result.resolved += 1;
       }
@@ -468,14 +581,17 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
       const state = stateOf(ticket.identity_key);
       const readingMs = ms(state?.last_source_timestamp);
       if (Number.isFinite(readingMs) && readingMs !== ms(ticket.last_reading_at)) {
-        await MaintenanceTicket.update({ last_reading_at: new Date(readingMs) }, { where: { id: ticket.id } });
+        await MaintenanceTicket.update(
+          { last_reading_at: new Date(readingMs) },
+          { where: { id: ticket.id } },
+        );
       }
     }
 
     if (result.created || result.resolved || result.reopened || result.deferred) {
       console.log(
-        `[maintenance-sync] created=${result.created} resolved=${result.resolved} reopened=${result.reopened} `
-        + `updated=${result.updated}${result.deferred ? ` deferred=${result.deferred}` : ''} (fresh faults ${faults.length})`
+        `[maintenance-sync] created=${result.created} resolved=${result.resolved} reopened=${result.reopened} ` +
+          `updated=${result.updated}${result.deferred ? ` deferred=${result.deferred}` : ''} (fresh faults ${faults.length})`,
       );
     }
     return result;
@@ -489,10 +605,17 @@ export function startMaintenanceTicketCron() {
     console.log('[maintenance-sync] automatic tickets disabled by MAINTENANCE_AUTO_TICKETS');
     return;
   }
-  const run = () => runMaintenanceTicketSync().catch((error) => console.warn('[maintenance-sync] run failed:', error.message));
+  const run = () =>
+    runMaintenanceTicketSync().catch((error) =>
+      console.warn('[maintenance-sync] run failed:', error.message),
+    );
   setTimeout(() => {
     void run();
-    setInterval(() => { void run(); }, RUN_INTERVAL_MS).unref?.();
+    setInterval(() => {
+      void run();
+    }, RUN_INTERVAL_MS).unref?.();
   }, FIRST_RUN_DELAY_MS).unref?.();
-  console.log(`[maintenance-sync] automatic tickets every ${Math.round(RUN_INTERVAL_MS / 1000)} s, first run in ${FIRST_RUN_DELAY_MS / 1000} s`);
+  console.log(
+    `[maintenance-sync] automatic tickets every ${Math.round(RUN_INTERVAL_MS / 1000)} s, first run in ${FIRST_RUN_DELAY_MS / 1000} s`,
+  );
 }

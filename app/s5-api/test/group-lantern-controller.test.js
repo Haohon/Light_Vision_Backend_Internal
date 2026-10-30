@@ -12,12 +12,20 @@ import { getGroupEui64s } from '../src/controllers/groupLanternController.js';
 test('a failed group lookup is answered with a 500, not left hanging', async () => {
   const originalFindOne = Group.findOne;
   const originalConsoleError = console.error;
-  Group.findOne = async () => { throw new Error('database unavailable'); };
+  Group.findOne = async () => {
+    throw new Error('database unavailable');
+  };
   console.error = () => {};
   const sent = {};
   const res = {
-    status(code) { sent.status = code; return this; },
-    json(body) { sent.body = body; return this; },
+    status(code) {
+      sent.status = code;
+      return this;
+    },
+    json(body) {
+      sent.body = body;
+      return this;
+    },
   };
   try {
     await getGroupEui64s({ params: { groupId: 'S_JKL' } }, res);

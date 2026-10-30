@@ -4,15 +4,14 @@ import Alert from '../models/Alert.js';
 export async function listAlerts(req, res, next) {
   try {
     const alerts = await Alert.findAll({
-      order: [['createdAt', 'DESC']],  // sort by createdAt descending
-      limit: 200                        // limit results
+      order: [['createdAt', 'DESC']], // sort by createdAt descending
+      limit: 200, // limit results
     });
     res.json(alerts);
   } catch (e) {
     next(e);
   }
 }
-
 
 /*import Alert from '../models/Alert.js';
 

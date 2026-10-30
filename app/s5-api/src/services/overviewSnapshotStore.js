@@ -36,10 +36,16 @@ async function ensureTable() {
 
 export async function encodeOverviewSnapshot(snapshot = {}) {
   const points = Array.isArray(snapshot.points) ? snapshot.points : [];
-  const members = [await gzipAsync(`${JSON.stringify({ response: snapshot.response ?? null, density: snapshot.density ?? null })}\n`)];
+  const members = [
+    await gzipAsync(
+      `${JSON.stringify({ response: snapshot.response ?? null, density: snapshot.density ?? null })}\n`,
+    ),
+  ];
   for (let index = 0; index < points.length; index += POINTS_PER_LINE) {
     await yieldToRequests();
-    members.push(await gzipAsync(`${JSON.stringify(points.slice(index, index + POINTS_PER_LINE))}\n`));
+    members.push(
+      await gzipAsync(`${JSON.stringify(points.slice(index, index + POINTS_PER_LINE))}\n`),
+    );
   }
   // Concatenated gzip members read back as one stream.
   return Buffer.concat(members);
@@ -67,30 +73,45 @@ export async function decodeOverviewSnapshot(body) {
 
 export async function saveOverviewSnapshot(cacheKey, builtAtMs, snapshot) {
   const body = await encodeOverviewSnapshot(snapshot);
-  await sequelize.query(`
+  await sequelize.query(
+    `
     INSERT INTO ${TABLE} (cache_key, built_at, saved_at, point_count, body)
     VALUES (:cacheKey, :builtAt, now(), :pointCount, :body)
     ON CONFLICT (cache_key) DO UPDATE SET
       built_at = excluded.built_at, saved_at = excluded.saved_at,
       point_count = excluded.point_count, body = excluded.body
-  `, {
-    replacements: { cacheKey, builtAt: new Date(builtAtMs), pointCount: snapshot.points?.length || 0, body },
-  });
+  `,
+    {
+      replacements: {
+        cacheKey,
+        builtAt: new Date(builtAtMs),
+        pointCount: snapshot.points?.length || 0,
+        body,
+      },
+    },
+  );
   return body.length;
 }
 
 // The snapshots saved within maxAgeMs, newest first, each decoded in turn.
 export async function loadOverviewSnapshots({ maxAgeMs }) {
   await ensureTable();
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT cache_key, built_at, body FROM ${TABLE}
     WHERE saved_at > now() - make_interval(secs => :seconds)
     ORDER BY saved_at DESC
-  `, { replacements: { seconds: Math.round(maxAgeMs / 1000) }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { seconds: Math.round(maxAgeMs / 1000) }, type: QueryTypes.SELECT },
+  );
   const snapshots = [];
   for (const row of rows) {
     try {
-      snapshots.push({ cacheKey: row.cache_key, builtAt: new Date(row.built_at).getTime(), snapshot: await decodeOverviewSnapshot(row.body) });
+      snapshots.push({
+        cacheKey: row.cache_key,
+        builtAt: new Date(row.built_at).getTime(),
+        snapshot: await decodeOverviewSnapshot(row.body),
+      });
     } catch (error) {
       console.warn(`[overview-store] ${row.cache_key} unreadable:`, error.message);
     }

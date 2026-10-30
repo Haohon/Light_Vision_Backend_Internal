@@ -78,7 +78,8 @@ export const MEMBER_EVIDENCE = Object.freeze({
   SILENT: 'silent', // went silent at the cut, presumed dark
 });
 const CONFIRMED_EVIDENCE = new Set([MEMBER_EVIDENCE.E2, MEMBER_EVIDENCE.NO_MAINS]);
-export const isConfirmedMember = (member = {}) => CONFIRMED_EVIDENCE.has(member.evidence || MEMBER_EVIDENCE.E2);
+export const isConfirmedMember = (member = {}) =>
+  CONFIRMED_EVIDENCE.has(member.evidence || MEMBER_EVIDENCE.E2);
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000; // Malaysia keeps no daylight saving.
 const MINUTE_MS = 60 * 1000;
@@ -97,9 +98,14 @@ const mytMinute = (ms) => {
   return date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
 };
 const mytClock = (ms) => new Date(ms + MYT_OFFSET_MS).toISOString().slice(11, 16);
-const upper = (value) => String(value ?? '').trim().toUpperCase();
-const scopePart = (value, fallback = 'UNKNOWN') => upper(value || fallback)
-  .replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+const upper = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
+const scopePart = (value, fallback = 'UNKNOWN') =>
+  upper(value || fallback)
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || fallback;
 const finiteNumber = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -110,10 +116,16 @@ const finiteNumber = (value) => {
 
 // When the node sent it: its own timestamp when believable, else arrival.
 export function cutTimeMs({ sourceTimestamp, receivedAt } = {}) {
-  const received = Date.parse(receivedAt instanceof Date ? receivedAt.toISOString() : receivedAt || '');
+  const received = Date.parse(
+    receivedAt instanceof Date ? receivedAt.toISOString() : receivedAt || '',
+  );
   const source = Date.parse(sourceTimestamp || '');
-  if (Number.isFinite(source) && Number.isFinite(received)
-    && source <= received + MINUTE_MS && received - source <= CLOCK_TRUST_MS) {
+  if (
+    Number.isFinite(source) &&
+    Number.isFinite(received) &&
+    source <= received + MINUTE_MS &&
+    received - source <= CLOCK_TRUST_MS
+  ) {
     return source;
   }
   if (Number.isFinite(received)) return received;
@@ -127,7 +139,7 @@ export function isUnexpectedCut(cutMs, window = {}, rule = CLUSTER_RULE) {
   if (on === null || off === null || on === off) return false;
   const minute = mytMinute(cutMs);
   const wraps = on > off;
-  const lit = wraps ? (minute >= on || minute < off) : (minute >= on && minute < off);
+  const lit = wraps ? minute >= on || minute < off : minute >= on && minute < off;
   if (!lit) return false;
   const untilOff = wraps ? (minute < off ? off - minute : off + 1440 - minute) : off - minute;
   return untilOff > rule.switchOffGraceMinutes;
@@ -147,7 +159,7 @@ export function distanceMeters(a, b) {
   const lat1 = (Number(a.lat) * Math.PI) / 180;
   const lat2 = (Number(b.lat) * Math.PI) / 180;
   const dLat = lat2 - lat1;
-  const dLon = ((Number(b.lon) - Number(a.lon)) * Math.PI) / 180 * Math.cos((lat1 + lat2) / 2);
+  const dLon = (((Number(b.lon) - Number(a.lon)) * Math.PI) / 180) * Math.cos((lat1 + lat2) / 2);
   return 6371000 * Math.sqrt(dLat * dLat + dLon * dLon);
 }
 
@@ -165,7 +177,8 @@ export function standTogether(a, b, rule = CLUSTER_RULE) {
  */
 export function clusterAround(seed, cuts = [], rule = CLUSTER_RULE, minimum = rule.minLanterns) {
   const pool = cuts.filter((cut) => Math.abs(cut.cutMs - seed.cutMs) <= rule.windowMs);
-  const linked = (a, b) => Math.abs(a.cutMs - b.cutMs) <= rule.windowMs && standTogether(a, b, rule);
+  const linked = (a, b) =>
+    Math.abs(a.cutMs - b.cutMs) <= rule.windowMs && standTogether(a, b, rule);
   const members = [seed];
   const seen = new Set([seed.identityKey]);
   for (let index = 0; index < members.length; index += 1) {
@@ -194,7 +207,10 @@ export function silenceThresholdMs(readingTimesMs = [], rule = CLUSTER_RULE) {
   if (gaps.length < 2) return rule.silentDefaultMinutes * MINUTE_MS;
   gaps.sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)];
-  const bounded = Math.min(rule.silentMaxMinutes * MINUTE_MS, Math.max(rule.silentMinMinutes * MINUTE_MS, median * rule.silentGapMultiplier));
+  const bounded = Math.min(
+    rule.silentMaxMinutes * MINUTE_MS,
+    Math.max(rule.silentMinMinutes * MINUTE_MS, median * rule.silentGapMultiplier),
+  );
   return bounded;
 }
 
@@ -205,19 +221,34 @@ export function silenceThresholdMs(readingTimesMs = [], rule = CLUSTER_RULE) {
  * { reason } when it does not join.
  */
 export function judgeSilentNeighbour({
-  readings = [], startMs, nowMs, timetableOn, gatewayHeardMs, rule = CLUSTER_RULE,
+  readings = [],
+  startMs,
+  nowMs,
+  timetableOn,
+  gatewayHeardMs,
+  rule = CLUSTER_RULE,
 } = {}) {
   if (!timetableOn) return { reason: 'timetable_off' };
   const before = readings.filter((reading) => reading.atMs < startMs);
   const after = readings.filter((reading) => reading.atMs >= startMs);
   if (after.some((reading) => upper(reading.ack) === 'E2')) return { reason: 'sent_e2' }; // joins as E2
-  if (after.some((reading) => finiteNumber(reading.vrms) !== null && reading.vrms >= MAINS_MIN_VOLTS)) {
+  if (
+    after.some((reading) => finiteNumber(reading.vrms) !== null && reading.vrms >= MAINS_MIN_VOLTS)
+  ) {
     return { reason: 'still_has_mains' };
   }
-  const thresholdMs = silenceThresholdMs(before.map((reading) => reading.atMs), rule);
-  const last = before.length ? before.reduce((latest, reading) => (reading.atMs > latest.atMs ? reading : latest)) : null;
-  const wasReporting = last && startMs - last.atMs <= thresholdMs
-    && finiteNumber(last.vrms) !== null && last.vrms >= MAINS_MIN_VOLTS;
+  const thresholdMs = silenceThresholdMs(
+    before.map((reading) => reading.atMs),
+    rule,
+  );
+  const last = before.length
+    ? before.reduce((latest, reading) => (reading.atMs > latest.atMs ? reading : latest))
+    : null;
+  const wasReporting =
+    last &&
+    startMs - last.atMs <= thresholdMs &&
+    finiteNumber(last.vrms) !== null &&
+    last.vrms >= MAINS_MIN_VOLTS;
   if (!wasReporting) return { reason: 'not_reporting_before' };
   if (after.length) return { evidence: MEMBER_EVIDENCE.NO_MAINS, thresholdMs };
   if (nowMs - startMs < thresholdMs) return { wait: true, thresholdMs };
@@ -232,7 +263,9 @@ export function judgeSilentNeighbour({
 // Rules 2 and 5: enough E2s to start, enough lanterns in all.
 export function formsGroup(members = [], rule = CLUSTER_RULE) {
   const confirmed = members.filter(isConfirmedMember).length;
-  const e2 = members.filter((member) => (member.evidence || MEMBER_EVIDENCE.E2) === MEMBER_EVIDENCE.E2).length;
+  const e2 = members.filter(
+    (member) => (member.evidence || MEMBER_EVIDENCE.E2) === MEMBER_EVIDENCE.E2,
+  ).length;
   return e2 >= rule.minConfirmed && confirmed >= 1 && members.length >= rule.minLanterns;
 }
 
@@ -248,7 +281,8 @@ export function streetCounts(members = []) {
     .sort((a, b) => b.count - a.count || a.group_id.localeCompare(b.group_id));
 }
 
-export const clusterName = (streets = []) => streets.map((street) => street.group_id).join(' + ') || 'Blackout';
+export const clusterName = (streets = []) =>
+  streets.map((street) => street.group_id).join(' + ') || 'Blackout';
 
 const clockDistance = (a, b) => {
   const diff = Math.abs(a - b) % 1440;
@@ -269,11 +303,17 @@ export function recurringStreak({ cutMs, memberIds = [], previousCuts = [], rule
   let since = null;
   for (let back = 1; back <= rule.recurrenceLookbackDays; back += 1) {
     const dayStart = today - back * DAY_MS;
-    const hits = new Set(previousCuts
-      .filter((cut) => memberSet.has(upper(cut.identityKey))
-        && cut.cutMs >= dayStart && cut.cutMs < dayStart + DAY_MS
-        && clockDistance(mytMinute(cut.cutMs), clock) <= rule.recurrenceToleranceMinutes)
-      .map((cut) => upper(cut.identityKey)));
+    const hits = new Set(
+      previousCuts
+        .filter(
+          (cut) =>
+            memberSet.has(upper(cut.identityKey)) &&
+            cut.cutMs >= dayStart &&
+            cut.cutMs < dayStart + DAY_MS &&
+            clockDistance(mytMinute(cut.cutMs), clock) <= rule.recurrenceToleranceMinutes,
+        )
+        .map((cut) => upper(cut.identityKey)),
+    );
     if (hits.size < needed) break;
     days += 1;
     since = mytDate(dayStart);
@@ -291,7 +331,10 @@ export function recurringStreak({ cutMs, memberIds = [], previousCuts = [], rule
  */
 export function afterMainsReading(payload = {}, identityKey, rule = CLUSTER_RULE) {
   const id = upper(identityKey);
-  const members = (payload.members || []).map((member) => ({ ...member, evidence: member.evidence || MEMBER_EVIDENCE.E2 }));
+  const members = (payload.members || []).map((member) => ({
+    ...member,
+    evidence: member.evidence || MEMBER_EVIDENCE.E2,
+  }));
   const member = members.find((entry) => upper(entry.identity_key) === id);
   if (!member) return { action: 'none', payload };
   const restored = new Set((payload.restored_ids || []).map(upper));
@@ -299,7 +342,11 @@ export function afterMainsReading(payload = {}, identityKey, rule = CLUSTER_RULE
     const remaining = members.filter((entry) => upper(entry.identity_key) !== id);
     const next = { ...payloadFromMembers(payload, remaining), restored_ids: [...restored] };
     if (remaining.length < rule.minLanterns) {
-      return { action: 'resolve', reason: restored.size ? 'power_restored' : 'not_confirmed', payload: next };
+      return {
+        action: 'resolve',
+        reason: restored.size ? 'power_restored' : 'not_confirmed',
+        payload: next,
+      };
     }
     return { action: 'leave', payload: next };
   }
@@ -373,7 +420,10 @@ function payloadFor(base, members) {
 
 // Rebuild a stored payload around a new member list (stored member views).
 function payloadFromMembers(payload, memberViews) {
-  return payloadFor(payload, memberViews.map(cutFromMember).sort((a, b) => a.cutMs - b.cutMs));
+  return payloadFor(
+    payload,
+    memberViews.map(cutFromMember).sort((a, b) => a.cutMs - b.cutMs),
+  );
 }
 
 /* ------------------------------------------------------------ state -- */
@@ -393,13 +443,18 @@ export const blackoutClusterRevision = () => revision;
 function withLock(key, task) {
   const previous = locks.get(key) || Promise.resolve();
   const next = previous.then(task, task);
-  locks.set(key, next.catch(() => {}));
+  locks.set(
+    key,
+    next.catch(() => {}),
+  );
   return next;
 }
 
 function rememberCut(cut, nowMs) {
-  recentCuts = recentCuts
-    .filter((entry) => nowMs - entry.receivedMs <= RECENT_CUT_KEEP_MS && entry.identityKey !== cut.identityKey);
+  recentCuts = recentCuts.filter(
+    (entry) =>
+      nowMs - entry.receivedMs <= RECENT_CUT_KEEP_MS && entry.identityKey !== cut.identityKey,
+  );
   recentCuts.push(cut);
   return recentCuts;
 }
@@ -440,13 +495,18 @@ async function refreshMemberIndex() {
 }
 
 async function memberIndexNow() {
-  if (!memberIndex || Date.now() - memberIndexAt >= MEMBER_INDEX_TTL_MS) return refreshMemberIndex();
+  if (!memberIndex || Date.now() - memberIndexAt >= MEMBER_INDEX_TTL_MS)
+    return refreshMemberIndex();
   return memberIndex;
 }
 
 async function gatewayParlimen(gateway) {
   if (!gateway) return null;
-  const row = await OTBR.findOne({ where: { otbr_id: gateway }, attributes: ['parlimen'], raw: true }).catch(() => null);
+  const row = await OTBR.findOne({
+    where: { otbr_id: gateway },
+    attributes: ['parlimen'],
+    raw: true,
+  }).catch(() => null);
   return row?.parlimen || null;
 }
 
@@ -465,9 +525,13 @@ export function majorityParlimen(values = []) {
 }
 
 async function membersParlimen(members) {
-  const ids = [...new Set(members.map((member) => upper(member.nodeId || member.identityKey)).filter(Boolean))];
+  const ids = [
+    ...new Set(members.map((member) => upper(member.nodeId || member.identityKey)).filter(Boolean)),
+  ];
   if (!ids.length) return null;
-  const rows = await sequelize.query(`
+  const rows = await sequelize
+    .query(
+      `
     SELECT coalesce(
       nullif(btrim(d.parlimen), ''),
       nullif(btrim(s.parliament), ''),
@@ -481,10 +545,13 @@ async function membersParlimen(members) {
     ) d ON true
     LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
     LEFT JOIN selmos_node_statuses s ON s.node_id = i.k
-  `, { replacements: { ids }, type: QueryTypes.SELECT }).catch((error) => {
-    console.warn('[blackout-cluster] member parliaments unavailable:', error.message);
-    return [];
-  });
+  `,
+      { replacements: { ids }, type: QueryTypes.SELECT },
+    )
+    .catch((error) => {
+      console.warn('[blackout-cluster] member parliaments unavailable:', error.message);
+      return [];
+    });
   return majorityParlimen(rows.map((row) => row.parlimen));
 }
 
@@ -493,21 +560,26 @@ const DEVICES_CACHE_MS = 10 * MINUTE_MS;
 let devicesCache = null;
 async function locatedDevices(nowMs) {
   if (devicesCache && nowMs - devicesCache.at < DEVICES_CACHE_MS) return devicesCache.rows;
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT node_id, eui64, lantern_id, group_id, otbr_id, lat, lon
     FROM devices
     WHERE lat IS NOT NULL AND lon IS NOT NULL AND node_id IS NOT NULL
-  `, { type: QueryTypes.SELECT });
-  const located = rows.map((row) => ({
-    identityKey: upper(row.lantern_id || row.eui64 || row.node_id),
-    nodeId: upper(row.node_id),
-    lanternId: row.lantern_id || null,
-    eui64: row.eui64 || null,
-    groupId: row.group_id || null,
-    gateway: row.otbr_id || null,
-    lat: finiteNumber(row.lat),
-    lon: finiteNumber(row.lon),
-  })).filter(hasCoordinates);
+  `,
+    { type: QueryTypes.SELECT },
+  );
+  const located = rows
+    .map((row) => ({
+      identityKey: upper(row.lantern_id || row.eui64 || row.node_id),
+      nodeId: upper(row.node_id),
+      lanternId: row.lantern_id || null,
+      eui64: row.eui64 || null,
+      groupId: row.group_id || null,
+      gateway: row.otbr_id || null,
+      lat: finiteNumber(row.lat),
+      lon: finiteNumber(row.lon),
+    }))
+    .filter(hasCoordinates);
   devicesCache = { at: nowMs, rows: located };
   return located;
 }
@@ -517,12 +589,17 @@ async function locatedDevices(nowMs) {
 async function gatewayLastHeardMs(gateway, sinceMs, devices) {
   const known = gatewayHeard.get(gateway);
   if (Number.isFinite(known) && known >= sinceMs) return known;
-  const nodeIds = devices.filter((device) => device.gateway === gateway).map((device) => device.nodeId);
+  const nodeIds = devices
+    .filter((device) => device.gateway === gateway)
+    .map((device) => device.nodeId);
   if (!nodeIds.length) return known ?? null;
-  const [row] = await sequelize.query(`
+  const [row] = await sequelize.query(
+    `
     SELECT max(created_at) AS last_at FROM heartbeats
     WHERE upper(node_id) IN (:nodeIds) AND created_at >= :since
-  `, { replacements: { nodeIds, since: new Date(sinceMs) }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { nodeIds, since: new Date(sinceMs) }, type: QueryTypes.SELECT },
+  );
   const last = row?.last_at ? new Date(row.last_at).getTime() : null;
   if (Number.isFinite(last)) noteGateway(gateway, last);
   return Number.isFinite(last) ? last : (known ?? null);
@@ -532,36 +609,64 @@ async function gatewayLastHeardMs(gateway, sinceMs, devices) {
  * Rule 4 for a group or a pair of E2s: the neighbours that went dark with it.
  * Reads the neighbours' readings from 3 hours before the cut (indexed by node).
  */
-async function findSilentMembers({ confirmed, startMs, nowMs, excludeIds = new Set(), rule = CLUSTER_RULE, resolveWindow = resolveSwitchWindow }) {
+async function findSilentMembers({
+  confirmed,
+  startMs,
+  nowMs,
+  excludeIds = new Set(),
+  rule = CLUSTER_RULE,
+  resolveWindow = resolveSwitchWindow,
+}) {
   const devices = await locatedDevices(nowMs);
   const anchors = confirmed.filter(hasCoordinates);
   if (!anchors.length) return [];
-  const taken = new Set([...excludeIds, ...confirmed.map((member) => member.identityKey)].map(upper));
-  const neighbours = devices.filter((device) => !taken.has(device.identityKey)
-    && anchors.some((anchor) => distanceMeters(anchor, device) <= rule.linkMeters));
+  const taken = new Set(
+    [...excludeIds, ...confirmed.map((member) => member.identityKey)].map(upper),
+  );
+  const neighbours = devices.filter(
+    (device) =>
+      !taken.has(device.identityKey) &&
+      anchors.some((anchor) => distanceMeters(anchor, device) <= rule.linkMeters),
+  );
   if (!neighbours.length) return [];
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT upper(node_id) AS node_id, created_at, vrms, ack_code
     FROM heartbeats
     WHERE upper(node_id) IN (:nodeIds) AND created_at >= :from
-  `, {
-    replacements: { nodeIds: [...new Set(neighbours.map((device) => device.nodeId))], from: new Date(startMs - rule.silentHistoryMs) },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: {
+        nodeIds: [...new Set(neighbours.map((device) => device.nodeId))],
+        from: new Date(startMs - rule.silentHistoryMs),
+      },
+      type: QueryTypes.SELECT,
+    },
+  );
   const byNode = new Map();
   for (const row of rows) {
     const list = byNode.get(row.node_id) || [];
-    list.push({ atMs: new Date(row.created_at).getTime(), vrms: finiteNumber(row.vrms), ack: row.ack_code });
+    list.push({
+      atMs: new Date(row.created_at).getTime(),
+      vrms: finiteNumber(row.vrms),
+      ack: row.ack_code,
+    });
     byNode.set(row.node_id, list);
   }
   const joined = [];
   const gatewayTimes = new Map();
   for (const device of neighbours) {
     const window = await resolveWindow(device.identityKey, {
-      eui64: device.eui64, lantern_id: device.lanternId, node_id: device.nodeId, group_id: device.groupId,
+      eui64: device.eui64,
+      lantern_id: device.lanternId,
+      node_id: device.nodeId,
+      group_id: device.groupId,
     });
     if (!gatewayTimes.has(device.gateway)) {
-      gatewayTimes.set(device.gateway, device.gateway ? await gatewayLastHeardMs(device.gateway, startMs, devices) : null);
+      gatewayTimes.set(
+        device.gateway,
+        device.gateway ? await gatewayLastHeardMs(device.gateway, startMs, devices) : null,
+      );
     }
     const verdict = judgeSilentNeighbour({
       readings: byNode.get(device.nodeId) || [],
@@ -572,7 +677,13 @@ async function findSilentMembers({ confirmed, startMs, nowMs, excludeIds = new S
       rule,
     });
     if (!verdict.evidence) continue;
-    joined.push({ ...device, cutMs: startMs, receivedMs: nowMs, offMinute: window.offMinute, evidence: verdict.evidence });
+    joined.push({
+      ...device,
+      cutMs: startMs,
+      receivedMs: nowMs,
+      offMinute: window.offMinute,
+      evidence: verdict.evidence,
+    });
   }
   return joined;
 }
@@ -581,21 +692,26 @@ async function findSilentMembers({ confirmed, startMs, nowMs, excludeIds = new S
 async function previousCutsFor(members, beforeMs, rule = CLUSTER_RULE) {
   const nodeIds = [...new Set(members.map((member) => upper(member.nodeId || member.identityKey)))];
   if (!nodeIds.length) return [];
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT upper(node_id) AS node_id, created_at
     FROM heartbeats
     WHERE upper(node_id) IN (:nodeIds)
       AND ack_code = 'E2'
       AND created_at >= :from AND created_at < :to
-  `, {
-    replacements: {
-      nodeIds,
-      from: new Date(mytMidnightMs(beforeMs) - (rule.recurrenceLookbackDays + 1) * DAY_MS),
-      to: new Date(mytMidnightMs(beforeMs)),
+  `,
+    {
+      replacements: {
+        nodeIds,
+        from: new Date(mytMidnightMs(beforeMs) - (rule.recurrenceLookbackDays + 1) * DAY_MS),
+        to: new Date(mytMidnightMs(beforeMs)),
+      },
+      type: QueryTypes.SELECT,
     },
-    type: QueryTypes.SELECT,
-  });
-  const identityByNode = new Map(members.map((member) => [upper(member.nodeId || member.identityKey), member.identityKey]));
+  );
+  const identityByNode = new Map(
+    members.map((member) => [upper(member.nodeId || member.identityKey), member.identityKey]),
+  );
   return rows.map((row) => ({
     identityKey: identityByNode.get(upper(row.node_id)) || upper(row.node_id),
     cutMs: new Date(row.created_at).getTime(),
@@ -605,31 +721,37 @@ async function previousCutsFor(members, beforeMs, rule = CLUSTER_RULE) {
 // The members' own No power alerts, so they are not listed nine more times.
 async function mergeMemberAlerts(identities, clusterAlertId) {
   if (!identities.length) return;
-  await DeviceAlert.update({ merged_into_id: clusterAlertId }, {
-    where: {
-      id: { [Op.ne]: clusterAlertId },
-      status: { [Op.in]: OPEN },
-      merged_into_id: null,
-      [Op.or]: identities.flatMap((id) => [
-        { alert_key: `streetlight:v2:${upper(id)}:R12` },
-        { alert_key: `power_loss:${upper(id)}` },
-      ]),
+  await DeviceAlert.update(
+    { merged_into_id: clusterAlertId },
+    {
+      where: {
+        id: { [Op.ne]: clusterAlertId },
+        status: { [Op.in]: OPEN },
+        merged_into_id: null,
+        [Op.or]: identities.flatMap((id) => [
+          { alert_key: `streetlight:v2:${upper(id)}:R12` },
+          { alert_key: `power_loss:${upper(id)}` },
+        ]),
+      },
     },
-  });
+  );
 }
 
 async function unmergeMemberAlerts(identities, clusterAlertId) {
   if (!identities.length) return;
-  await DeviceAlert.update({ merged_into_id: null }, {
-    where: {
-      merged_into_id: clusterAlertId,
-      status: { [Op.in]: OPEN },
-      [Op.or]: identities.flatMap((id) => [
-        { alert_key: `streetlight:v2:${upper(id)}:R12` },
-        { alert_key: `power_loss:${upper(id)}` },
-      ]),
+  await DeviceAlert.update(
+    { merged_into_id: null },
+    {
+      where: {
+        merged_into_id: clusterAlertId,
+        status: { [Op.in]: OPEN },
+        [Op.or]: identities.flatMap((id) => [
+          { alert_key: `streetlight:v2:${upper(id)}:R12` },
+          { alert_key: `power_loss:${upper(id)}` },
+        ]),
+      },
     },
-  });
+  );
 }
 
 // The open group these lanterns belong to: shares a member, or started in the
@@ -672,7 +794,9 @@ async function recentlyResolvedCovering(members, rule) {
       ...isClusterAlertWhere(),
       status: 'resolved',
       merged_into_id: null,
-      first_seen_at: { [Op.between]: [new Date(earliest - rule.windowMs), new Date(earliest + rule.windowMs)] },
+      first_seen_at: {
+        [Op.between]: [new Date(earliest - rule.windowMs), new Date(earliest + rule.windowMs)],
+      },
     },
   });
   return resolved.find((alert) => resolvedGroupCovers(alert, members, rule)) || null;
@@ -680,13 +804,18 @@ async function recentlyResolvedCovering(members, rule) {
 
 async function addMembers(existing, members, { nowMs, io }) {
   const payload = existing.latest_payload || {};
-  const known = new Map((payload.members || []).map((member) => [upper(member.identity_key), cutFromMember(member)]));
+  const known = new Map(
+    (payload.members || []).map((member) => [upper(member.identity_key), cutFromMember(member)]),
+  );
   const added = [];
   for (const member of members) {
     const current = known.get(member.identityKey);
     // A silent member that later turns out to have sent E2 is upgraded.
     if (!current || (!isConfirmedMember(current) && isConfirmedMember(member))) {
-      known.set(member.identityKey, current ? { ...member, cutMs: Math.min(current.cutMs, member.cutMs) } : member);
+      known.set(
+        member.identityKey,
+        current ? { ...member, cutMs: Math.min(current.cutMs, member.cutMs) } : member,
+      );
       added.push(member);
     }
   }
@@ -700,18 +829,26 @@ async function addMembers(existing, members, { nowMs, io }) {
     last_seen_at: new Date(nowMs),
     latest_payload: next,
   });
-  await mergeMemberAlerts(added.map((member) => member.identityKey), existing.id);
+  await mergeMemberAlerts(
+    added.map((member) => member.identityKey),
+    existing.id,
+  );
   io?.emit?.('device_alert_update', deviceAlertToNotification(existing));
   return existing;
 }
 
 async function createGroup(members, { nowMs, io, rule }) {
-  const sorted = [...members].sort((a, b) => a.cutMs - b.cutMs || a.identityKey.localeCompare(b.identityKey));
+  const sorted = [...members].sort(
+    (a, b) => a.cutMs - b.cutMs || a.identityKey.localeCompare(b.identityKey),
+  );
   const earliest = sorted[0].cutMs;
   const confirmed = sorted.filter(isConfirmedMember);
-  const parlimen = await membersParlimen(sorted)
-    || await gatewayParlimen(sorted.map((member) => member.gateway).find(Boolean));
-  const offMinute = sorted.map((member) => member.offMinute).find((value) => finiteNumber(value) !== null) ?? 7 * 60;
+  const parlimen =
+    (await membersParlimen(sorted)) ||
+    (await gatewayParlimen(sorted.map((member) => member.gateway).find(Boolean)));
+  const offMinute =
+    sorted.map((member) => member.offMinute).find((value) => finiteNumber(value) !== null) ??
+    7 * 60;
   const switchOffMs = switchOffAfter(earliest, offMinute);
   let recurrence = { days: 0, since: null };
   try {
@@ -766,7 +903,10 @@ async function createGroup(members, { nowMs, io, rule }) {
     count: sorted.length,
     latest_payload: payload,
   });
-  await mergeMemberAlerts(sorted.map((member) => member.identityKey), alert.id);
+  await mergeMemberAlerts(
+    sorted.map((member) => member.identityKey),
+    alert.id,
+  );
   io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   return alert;
 }
@@ -775,7 +915,7 @@ async function upsertCluster(members, { nowMs, io, rule }) {
   const open = await activeClusterAlerts();
   const existing = findExistingGroup(open, members, rule);
   // Already recorded and ended: not a group again (resolvedGroupCovers).
-  if (!existing && await recentlyResolvedCovering(members, rule)) return null;
+  if (!existing && (await recentlyResolvedCovering(members, rule))) return null;
   const alert = existing
     ? await addMembers(existing, members, { nowMs, io })
     : await createGroup(members, { nowMs, io, rule });
@@ -805,11 +945,16 @@ async function resolveCluster(alert, { reason, endedMs, io }) {
   const members = (payload.member_ids || []).map(upper);
   // Its cuts are recorded now: out of the pool, so they cannot form it again.
   const memberSet = new Set(members);
-  recentCuts = recentCuts.filter((cut) => !(memberSet.has(upper(cut.identityKey)) && cut.cutMs <= endedMs));
+  recentCuts = recentCuts.filter(
+    (cut) => !(memberSet.has(upper(cut.identityKey)) && cut.cutMs <= endedMs),
+  );
   // Anyone still dark is a lantern problem of its own and is listed again --
   // at the switch-off too: its No power alert stays open until the rule engine
   // sees mains, as the map shows it (user rules 2026-10-08 and 19 Oct).
-  await unmergeMemberAlerts(members.filter((id) => !restored.has(id)), alert.id);
+  await unmergeMemberAlerts(
+    members.filter((id) => !restored.has(id)),
+    alert.id,
+  );
   io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   revision += 1;
   memberIndex = null;
@@ -821,10 +966,15 @@ async function resolveCluster(alert, { reason, endedMs, io }) {
  * recordPowerCut builds them; it ends at `endedMs` for `reason`, with
  * `restoredIds` the members whose mains came back first.
  */
-export async function rebuildPastGroup(members, { endedMs, reason, restoredIds = [], rule = CLUSTER_RULE } = {}) {
+export async function rebuildPastGroup(
+  members,
+  { endedMs, reason, restoredIds = [], rule = CLUSTER_RULE } = {},
+) {
   const alert = await createGroup(members, { nowMs: endedMs, io: null, rule });
   if (restoredIds.length) {
-    await alert.update({ latest_payload: { ...alert.latest_payload, restored_ids: restoredIds.map(upper) } });
+    await alert.update({
+      latest_payload: { ...alert.latest_payload, restored_ids: restoredIds.map(upper) },
+    });
   }
   await resolveCluster(alert, { reason, endedMs, io: null });
   return alert;
@@ -837,21 +987,27 @@ export async function rebuildPastGroup(members, { endedMs, reason, restoredIds =
  *   identityKey, nodeId, lanternId, groupId, gateway, lat, lon,
  *   sourceTimestamp (the node's), receivedAt, profileInput.
  */
-export async function recordPowerCut(event = {}, {
-  now = new Date(),
-  io = null,
-  rule = CLUSTER_RULE,
-  resolveWindow = resolveSwitchWindow,
-} = {}) {
+export async function recordPowerCut(
+  event = {},
+  { now = new Date(), io = null, rule = CLUSTER_RULE, resolveWindow = resolveSwitchWindow } = {},
+) {
   const identityKey = upper(event.identityKey);
   if (!identityKey) return { outcome: 'skipped' };
   const nowMs = new Date(now).getTime();
   noteGateway(event.gateway, nowMs);
-  const cutMs = cutTimeMs({ sourceTimestamp: event.sourceTimestamp, receivedAt: event.receivedAt || now });
-  if (!Number.isFinite(cutMs)) return { outcome: 'skipped' };
-  const window = await resolveWindow(identityKey, event.profileInput || {
-    lantern_id: event.lanternId || null, node_id: event.nodeId || identityKey, group_id: event.groupId || null,
+  const cutMs = cutTimeMs({
+    sourceTimestamp: event.sourceTimestamp,
+    receivedAt: event.receivedAt || now,
   });
+  if (!Number.isFinite(cutMs)) return { outcome: 'skipped' };
+  const window = await resolveWindow(
+    identityKey,
+    event.profileInput || {
+      lantern_id: event.lanternId || null,
+      node_id: event.nodeId || identityKey,
+      group_id: event.groupId || null,
+    },
+  );
   if (!isUnexpectedCut(cutMs, window, rule)) return { outcome: 'expected' };
 
   const cut = {
@@ -878,7 +1034,11 @@ export async function recordPowerCut(event = {}, {
       await addMembers(existing, confirmed, { nowMs, io });
       revision += 1;
       memberIndex = null;
-      return { outcome: 'grouped', alertId: existing.id, members: existing.latest_payload?.member_count };
+      return {
+        outcome: 'grouped',
+        alertId: existing.id,
+        members: existing.latest_payload?.member_count,
+      };
     }
     // Enough E2s on their own; otherwise the minute check looks for silent
     // neighbours once their silence can be judged.
@@ -894,7 +1054,10 @@ export async function recordPowerCut(event = {}, {
  * group's lantern with mains: a silent member leaves (it was never cut), a
  * confirmed one counts towards the group's end.
  */
-export async function recordMainsReading(event = {}, { now = new Date(), io = null, rule = CLUSTER_RULE } = {}) {
+export async function recordMainsReading(
+  event = {},
+  { now = new Date(), io = null, rule = CLUSTER_RULE } = {},
+) {
   const nowMs = new Date(now).getTime();
   noteGateway(event.gateway, nowMs);
   const identityKey = upper(event.identityKey);
@@ -933,7 +1096,11 @@ export async function recordMainsReading(event = {}, { now = new Date(), io = nu
  *   - add silent neighbours to open groups, once their silence can be judged;
  *   - start a group from a pair of E2s that silent neighbours bring to 3.
  */
-export async function tickBlackoutClusters({ now = new Date(), io = null, rule = CLUSTER_RULE } = {}) {
+export async function tickBlackoutClusters({
+  now = new Date(),
+  io = null,
+  rule = CLUSTER_RULE,
+} = {}) {
   const nowMs = new Date(now).getTime();
   const open = await activeClusterAlerts();
   let closed = 0;
@@ -943,9 +1110,13 @@ export async function tickBlackoutClusters({ now = new Date(), io = null, rule =
   for (const alert of open) {
     const switchOffMs = Date.parse(alert.latest_payload?.switch_off_at || '');
     if (Number.isFinite(switchOffMs) && nowMs >= switchOffMs) {
-      await withLock(`alert:${alert.id}`, () => resolveCluster(alert, {
-        reason: 'scheduled_switch_off', endedMs: switchOffMs, io,
-      }));
+      await withLock(`alert:${alert.id}`, () =>
+        resolveCluster(alert, {
+          reason: 'scheduled_switch_off',
+          endedMs: switchOffMs,
+          io,
+        }),
+      );
       closed += 1;
     } else {
       await alert.update({ last_seen_at: new Date(nowMs) });
@@ -954,7 +1125,9 @@ export async function tickBlackoutClusters({ now = new Date(), io = null, rule =
   }
 
   await withLock(CLUSTER_LOCK, async () => {
-    const inGroups = new Set(stillOpen.flatMap((alert) => (alert.latest_payload?.member_ids || []).map(upper)));
+    const inGroups = new Set(
+      stillOpen.flatMap((alert) => (alert.latest_payload?.member_ids || []).map(upper)),
+    );
     // Open groups: look for silent neighbours while it can still matter.
     for (const alert of stillOpen) {
       const payload = alert.latest_payload || {};
@@ -962,7 +1135,13 @@ export async function tickBlackoutClusters({ now = new Date(), io = null, rule =
       if (!Number.isFinite(startedMs) || nowMs - startedMs > rule.silentSearchMs) continue;
       const confirmed = (payload.members || []).map(cutFromMember).filter(isConfirmedMember);
       try {
-        const silent = await findSilentMembers({ confirmed, startMs: startedMs, nowMs, excludeIds: inGroups, rule });
+        const silent = await findSilentMembers({
+          confirmed,
+          startMs: startedMs,
+          nowMs,
+          excludeIds: inGroups,
+          rule,
+        });
         if (silent.length) {
           await withLock(`alert:${alert.id}`, () => addMembers(alert, silent, { nowMs, io }));
           silent.forEach((member) => inGroups.add(member.identityKey));
@@ -977,13 +1156,24 @@ export async function tickBlackoutClusters({ now = new Date(), io = null, rule =
     const seen = new Set();
     for (const cut of recentCuts) {
       if (seen.has(cut.identityKey) || inGroups.has(cut.identityKey)) continue;
-      const confirmed = clusterAround(cut, recentCuts.filter((entry) => !inGroups.has(entry.identityKey)), rule, rule.minConfirmed);
+      const confirmed = clusterAround(
+        cut,
+        recentCuts.filter((entry) => !inGroups.has(entry.identityKey)),
+        rule,
+        rule.minConfirmed,
+      );
       if (!confirmed) continue;
       confirmed.forEach((member) => seen.add(member.identityKey));
       const startMs = confirmed[0].cutMs;
       if (nowMs >= switchOffAfter(startMs, confirmed[0].offMinute ?? 7 * 60)) continue;
       try {
-        const silent = await findSilentMembers({ confirmed, startMs, nowMs, excludeIds: inGroups, rule });
+        const silent = await findSilentMembers({
+          confirmed,
+          startMs,
+          nowMs,
+          excludeIds: inGroups,
+          rule,
+        });
         const members = [...confirmed, ...silent];
         if (!formsGroup(members, rule)) continue;
         const alert = await upsertCluster(members, { nowMs, io, rule });
@@ -1047,7 +1237,11 @@ let overlayCache = null;
  * power, until they report again).
  */
 export async function loadBlackoutClusterOverlay(nowMs = Date.now()) {
-  if (overlayCache && overlayCache.revision === revision && nowMs - overlayCache.at < OVERLAY_CACHE_MS) {
+  if (
+    overlayCache &&
+    overlayCache.revision === revision &&
+    nowMs - overlayCache.at < OVERLAY_CACHE_MS
+  ) {
     return overlayCache.value;
   }
   const rows = await DeviceAlert.findAll({
@@ -1069,7 +1263,10 @@ export async function loadBlackoutClusterOverlay(nowMs = Date.now()) {
     active.push(view);
     for (const id of view.member_ids) memberToActive.set(upper(id), view);
   }
-  active.sort((a, b) => b.member_count - a.member_count || String(a.started_at).localeCompare(String(b.started_at)));
+  active.sort(
+    (a, b) =>
+      b.member_count - a.member_count || String(a.started_at).localeCompare(String(b.started_at)),
+  );
   const value = { active, memberToActive };
   overlayCache = { at: nowMs, revision, value };
   return value;
@@ -1096,19 +1293,26 @@ export function groupInterval(alert = {}) {
   const view = groupView(alert);
   const createdMs = msOf(alert.created_at);
   const startedMs = Number.isFinite(msOf(view.started_at)) ? msOf(view.started_at) : createdMs;
-  const endedMs = view.status === 'active'
-    ? Infinity
-    : [msOf(view.ended_at), msOf(alert.resolved_at)].find(Number.isFinite) ?? Infinity;
-  const details = new Map((alert.latest_payload?.members || []).map((member) => [
-    upper(member.identity_key || member.lantern_id || member.node_id),
-    member,
-  ]));
+  const endedMs =
+    view.status === 'active'
+      ? Infinity
+      : ([msOf(view.ended_at), msOf(alert.resolved_at)].find(Number.isFinite) ?? Infinity);
+  const details = new Map(
+    (alert.latest_payload?.members || []).map((member) => [
+      upper(member.identity_key || member.lantern_id || member.node_id),
+      member,
+    ]),
+  );
   const ids = view.member_ids.length ? view.member_ids : [...details.keys()].filter(Boolean);
   const members = ids.map((id) => {
     const member = details.get(upper(id)) || {};
     const cutMs = msOf(member.cut_at);
     return {
-      keys: [...new Set([id, member.identity_key, member.lantern_id, member.node_id].map(upper).filter(Boolean))],
+      keys: [
+        ...new Set(
+          [id, member.identity_key, member.lantern_id, member.node_id].map(upper).filter(Boolean),
+        ),
+      ],
       cutMs: Number.isFinite(cutMs) ? cutMs : startedMs,
       evidence: member.evidence || MEMBER_EVIDENCE.E2,
     };
@@ -1180,17 +1384,27 @@ async function queryGroupIntervals(fromMs, toMs, { transaction = null } = {}) {
 }
 
 // The groups that stood at some point in [from, to], earliest first.
-export async function loadBlackoutGroupsBetween(from, to, { transaction = null, nowMs = Date.now() } = {}) {
+export async function loadBlackoutGroupsBetween(
+  from,
+  to,
+  { transaction = null, nowMs = Date.now() } = {},
+) {
   const fromMs = msOf(from);
   const toMs = msOf(to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) return [];
   const horizonMs = nowMs - GROUP_HISTORY_DAYS * DAY_MS;
   let groups;
   if (fromMs >= horizonMs && !transaction) {
-    if (!groupHistoryCache
-      || groupHistoryCache.revision !== revision
-      || nowMs - groupHistoryCache.at > GROUP_HISTORY_CACHE_MS) {
-      groupHistoryCache = { at: nowMs, revision, groups: await queryGroupIntervals(horizonMs, nowMs) };
+    if (
+      !groupHistoryCache ||
+      groupHistoryCache.revision !== revision ||
+      nowMs - groupHistoryCache.at > GROUP_HISTORY_CACHE_MS
+    ) {
+      groupHistoryCache = {
+        at: nowMs,
+        revision,
+        groups: await queryGroupIntervals(horizonMs, nowMs),
+      };
     }
     groups = groupHistoryCache.groups;
   } else {
@@ -1207,8 +1421,8 @@ export function groupRecord(group = {}) {
   return record;
 }
 
-const pointKeys =(point) => [point.lantern_id, point.identity_key, point.node_id, point.eui64]
-  .map(upper).filter(Boolean);
+const pointKeys = (point) =>
+  [point.lantern_id, point.identity_key, point.node_id, point.eui64].map(upper).filter(Boolean);
 
 /*
  * Marks overview points. A lantern in an active group carries its group id

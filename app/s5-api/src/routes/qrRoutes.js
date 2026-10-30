@@ -1,8 +1,5 @@
 import { Router } from 'express';
-import {
-  redirectQrToInventory,
-  resolveQrApi,
-} from '../controllers/inventoryController.js';
+import { redirectQrToInventory, resolveQrApi } from '../controllers/inventoryController.js';
 
 export const apiQrRoutes = Router();
 export const browserQrRoutes = Router();

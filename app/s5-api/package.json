@@ -6,6 +6,8 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "lint": "eslint src test --max-warnings 0",
+    "format": "prettier --write \"src/**/*.js\" \"test/**/*.js\"",
+    "format:check": "prettier --check \"src/**/*.js\" \"test/**/*.js\"",
     "test": "NODE_ENV=test node --test test/*.test.js",
     "night:v2:backfill": "node backfillNightOperationV2.js",
     "streetlight:v2:reconcile-day-burners": "node reconcileStreetlightDayBurners.js",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "eslint": "^8.57.1",
-    "nodemon": "^3.1.0"
+    "nodemon": "^3.1.0",
+    "prettier": "3.3.3"
   }
 }

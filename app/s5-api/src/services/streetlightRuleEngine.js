@@ -47,7 +47,11 @@ const RULESET_SOURCES = [
 function rulesetFingerprint() {
   const hash = createHash('sha256');
   for (const source of RULESET_SOURCES) {
-    try { hash.update(readFileSync(new URL(source, import.meta.url))); } catch { hash.update(source); }
+    try {
+      hash.update(readFileSync(new URL(source, import.meta.url)));
+    } catch {
+      hash.update(source);
+    }
   }
   hash.update(JSON.stringify(WORKBOOK_CONFIG));
   hash.update(JSON.stringify(WORKBOOK_RULE_CATALOG));
@@ -72,16 +76,26 @@ export function classifyStreetlight(observation = {}, context = {}, config = {})
 }
 
 const HELD = new Set(['out_of_order_held', 'duplicate_held', 'quality_held']);
-const byPriority = ([a], [b]) => (RULE_CATALOG[a]?.priority ?? 999) - (RULE_CATALOG[b]?.priority ?? 999) || a.localeCompare(b);
+const byPriority = ([a], [b]) =>
+  (RULE_CATALOG[a]?.priority ?? 999) - (RULE_CATALOG[b]?.priority ?? 999) || a.localeCompare(b);
 
 // The workbook latches behind a stored (or in-memory) lifecycle state. A
 // state written before the switch has only V2's single active rule, which
 // carries over as an active latch.
 function workbookStateOf(previous = {}) {
-  const stored = previous.workbook_lifecycle || previous.latest_decision?.workbook_lifecycle || null;
-  const rules = stored?.rules
-    ?? (previous.active_rule_id
-      ? { [previous.active_rule_id]: { status: 'ACTIVE', candidate_count: 0, clear_count: 0, first_active_at: previous.first_active_at ?? null } }
+  const stored =
+    previous.workbook_lifecycle || previous.latest_decision?.workbook_lifecycle || null;
+  const rules =
+    stored?.rules ??
+    (previous.active_rule_id
+      ? {
+          [previous.active_rule_id]: {
+            status: 'ACTIVE',
+            candidate_count: 0,
+            clear_count: 0,
+            first_active_at: previous.first_active_at ?? null,
+          },
+        }
       : {});
   return {
     rules,
@@ -114,7 +128,10 @@ export function reduceStreetlightLifecycle(previous = {}, decision = {}, config 
   }
   const before = previous.active_rule_id || null;
   const after = wb.active_rule_id || null;
-  const pending = Object.entries(lifecycle.rules).filter(([, latch]) => latch.status !== 'ACTIVE').sort(byPriority)[0] || null;
+  const pending =
+    Object.entries(lifecycle.rules)
+      .filter(([, latch]) => latch.status !== 'ACTIVE')
+      .sort(byPriority)[0] || null;
   let action;
   if (!before && after) action = 'activated';
   else if (before && after && before !== after) action = 'replaced';
@@ -122,10 +139,15 @@ export function reduceStreetlightLifecycle(previous = {}, decision = {}, config 
   else if (after) action = 'updated';
   else if (pending) action = 'counted';
   else action = decision.status === 'HELD' ? 'unclassified' : 'normal';
-  const status = after ? 'ACTIVE'
-    : action === 'resolved' ? 'RESOLVED'
-      : pending ? 'CANDIDATE'
-        : decision.status === 'HELD' ? 'UNKNOWN' : 'NORMAL';
+  const status = after
+    ? 'ACTIVE'
+    : action === 'resolved'
+      ? 'RESOLVED'
+      : pending
+        ? 'CANDIDATE'
+        : decision.status === 'HELD'
+          ? 'UNKNOWN'
+          : 'NORMAL';
   return {
     active_rule_id: after,
     status,
@@ -156,25 +178,43 @@ export function reduceStreetlightLifecycle(previous = {}, decision = {}, config 
 export function closeRuleLatch(previous = {}, ruleId) {
   const current = workbookStateOf(previous);
   if (!current.rules?.[ruleId]) return null;
-  const rules = Object.fromEntries(Object.entries(current.rules)
-    .filter(([id]) => id !== ruleId)
-    .map(([id, latch]) => [id, { ...latch }]));
-  const active = Object.entries(rules).filter(([, latch]) => latch.status === 'ACTIVE').sort(byPriority).map(([id]) => id);
-  const pending = Object.entries(rules).filter(([, latch]) => latch.status !== 'ACTIVE').sort(byPriority)[0] || null;
+  const rules = Object.fromEntries(
+    Object.entries(current.rules)
+      .filter(([id]) => id !== ruleId)
+      .map(([id, latch]) => [id, { ...latch }]),
+  );
+  const active = Object.entries(rules)
+    .filter(([, latch]) => latch.status === 'ACTIVE')
+    .sort(byPriority)
+    .map(([id]) => id);
+  const pending =
+    Object.entries(rules)
+      .filter(([, latch]) => latch.status !== 'ACTIVE')
+      .sort(byPriority)[0] || null;
   const before = previous.active_rule_id || null;
   const after = active[0] ?? null;
   let action = 'normal';
   if (before && after && before !== after) action = 'replaced';
   else if (before && !after) action = 'resolved';
   else if (after) action = 'updated';
-  const lifecycle = { rules, secondary_rule_ids: active.slice(1), last_received_at: current.last_received_at };
+  const lifecycle = {
+    rules,
+    secondary_rule_ids: active.slice(1),
+    last_received_at: current.last_received_at,
+  };
   return {
     active_rule_id: after,
-    status: after ? 'ACTIVE' : action === 'resolved' ? 'RESOLVED' : pending ? 'CANDIDATE' : 'NORMAL',
+    status: after
+      ? 'ACTIVE'
+      : action === 'resolved'
+        ? 'RESOLVED'
+        : pending
+          ? 'CANDIDATE'
+          : 'NORMAL',
     candidate_rule_id: pending?.[0] ?? null,
     candidate_count: Number(pending?.[1]?.candidate_count || 0),
     clear_count: Number(after ? rules[after]?.clear_count || 0 : 0),
-    first_active_at: after ? rules[after]?.first_active_at ?? null : null,
+    first_active_at: after ? (rules[after]?.first_active_at ?? null) : null,
     rule_version: RULESET_VERSION,
     config_version: RULESET_VERSION,
     action,
@@ -187,13 +227,15 @@ export function closeRuleLatch(previous = {}, ruleId) {
 // stand-ins), for callers that judge a reading outside the engine. PF is not
 // read: the workbook keeps it out of every rule and operating state.
 export function isVoltageSensorFailed(reading = {}) {
-  return deriveSignalHealth({
-    vrms: reading.vrms,
-    irms: reading.irms,
-    power_w: reading.power_w ?? reading.power,
-    zcd: reading.zcd,
-    vsensor: reading.vsensor,
-    ac_status: reading.ac_status ?? reading.acStatus,
-    ack_code_label: reading.ack ?? reading.ack_code_label,
-  }).vsen.state === 'FAIL';
+  return (
+    deriveSignalHealth({
+      vrms: reading.vrms,
+      irms: reading.irms,
+      power_w: reading.power_w ?? reading.power,
+      zcd: reading.zcd,
+      vsensor: reading.vsensor,
+      ac_status: reading.ac_status ?? reading.acStatus,
+      ack_code_label: reading.ack ?? reading.ack_code_label,
+    }).vsen.state === 'FAIL'
+  );
 }

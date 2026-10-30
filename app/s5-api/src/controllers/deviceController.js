@@ -1,4 +1,3 @@
-
 // src/controllers/deviceController.js
 import { Device, InventoryAsset, LatestHeartbeat } from '../models/index.js';
 import Otbr from '../models/OTBR.js';
@@ -7,7 +6,12 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 import sequelize from '../config/db.js';
-import { publishFTDRegistration, requestFTDDeletion, publishFtdHeartbeatPoll, publishFtdHeartbeatPollAll } from '../services/mqttHandler.js';
+import {
+  publishFTDRegistration,
+  requestFTDDeletion,
+  publishFtdHeartbeatPoll,
+  publishFtdHeartbeatPollAll,
+} from '../services/mqttHandler.js';
 import { getActiveProfileForLantern } from '../services/timeProfileService.js';
 import {
   getAllNodeStatusSummaries,
@@ -27,7 +31,10 @@ import { Op, fn, col, where as sqlWhere, QueryTypes } from 'sequelize';
 // });
 
 const normalizeEui64 = (v) =>
-  String(v || '').trim().replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  String(v || '')
+    .trim()
+    .replace(/[^0-9a-fA-F]/g, '')
+    .toUpperCase();
 
 const NODE_OTBR_OFFLINE_TIMEOUT_MS = Number(process.env.OTBR_OFFLINE_TIMEOUT_MS || 60 * 60 * 1000);
 
@@ -35,7 +42,7 @@ function isFreshOtbrLastSeen(value) {
   if (!value) return false;
 
   const ts = new Date(value).getTime();
-  return Number.isFinite(ts) && (Date.now() - ts) <= NODE_OTBR_OFFLINE_TIMEOUT_MS;
+  return Number.isFinite(ts) && Date.now() - ts <= NODE_OTBR_OFFLINE_TIMEOUT_MS;
 }
 
 const deviceCreateSchema = z.object({
@@ -86,14 +93,12 @@ export async function listDevices(req, res, next) {
     if (status) filter.status = status;
 
     // ✅ ADD THIS (optional)
-    const lanternId = lantern_id
-      ? String(lantern_id).trim().toUpperCase()
-      : null;
+    const lanternId = lantern_id ? String(lantern_id).trim().toUpperCase() : null;
     if (lanternId) filter.lantern_id = lanternId;
 
     const devices = await Device.findAll({
       where: filter,
-      order: [['node_id', 'ASC']],   // keep existing behavior
+      order: [['node_id', 'ASC']], // keep existing behavior
       limit: 1000,
     });
 
@@ -190,7 +195,9 @@ export async function createDevice(req, res, next) {
   } catch (err) {
     console.error('[createDevice] Error:', err);
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ status: 'error', message: 'Validation failed', issues: err.issues });
+      return res
+        .status(400)
+        .json({ status: 'error', message: 'Validation failed', issues: err.issues });
     }
     res.status(500).json({ status: 'error', message: 'Internal server error', error: err.message });
   }
@@ -327,21 +334,11 @@ const stageToTimeDim = (stage) => {
   };
 };
 
-
 // Fetch node locations from DB + lantern_id + active time profile
 export async function getNodeLocations(req, res) {
   try {
     const devices = await Device.findAll({
-      attributes: [
-        'node_id',
-        'eui64',
-        'status',
-        'lat',
-        'lon',
-        'group_id',
-        'otbr_id',
-        'lantern_id',
-      ],
+      attributes: ['node_id', 'eui64', 'status', 'lat', 'lon', 'group_id', 'otbr_id', 'lantern_id'],
     });
     const inventoryAssets = await InventoryAsset.findAll({
       where: {
@@ -375,10 +372,7 @@ export async function getNodeLocations(req, res) {
       const j = dev.toJSON();
       if (j.lat == null || j.lon == null) continue;
 
-      const euiNorm = (j.eui64 || '')
-        .toString()
-        .replace(/^0x/i, '')
-        .toUpperCase();
+      const euiNorm = (j.eui64 || '').toString().replace(/^0x/i, '').toUpperCase();
 
       const lantern_id = (j.lantern_id || '').toUpperCase();
       const inventoryBinding =
@@ -401,17 +395,17 @@ export async function getNodeLocations(req, res) {
           console.warn(
             '[getNodeLocations] getActiveProfileForLantern failed for',
             lantern_id,
-            err.message
+            err.message,
           );
         }
       }
 
-      const s_on  = stageToTimeDim(profile?.t_on);
-      const s1    = stageToTimeDim(profile?.t1);
-      const s2    = stageToTimeDim(profile?.t2);
-      const s3    = stageToTimeDim(profile?.t3);
-      const s4    = stageToTimeDim(profile?.t4);
-      const s5    = stageToTimeDim(profile?.t5);
+      const s_on = stageToTimeDim(profile?.t_on);
+      const s1 = stageToTimeDim(profile?.t1);
+      const s2 = stageToTimeDim(profile?.t2);
+      const s3 = stageToTimeDim(profile?.t3);
+      const s4 = stageToTimeDim(profile?.t4);
+      const s5 = stageToTimeDim(profile?.t5);
       const s_off = stageToTimeDim(profile?.t_off);
 
       result.push({
@@ -431,21 +425,21 @@ export async function getNodeLocations(req, res) {
         active_profile: activeProfileId,
 
         // time stages (string "HH:MM")
-        t_on:  s_on.time,
-        t1:    s1.time,
-        t2:    s2.time,
-        t3:    s3.time,
-        t4:    s4.time,
-        t5:    s5.time,
+        t_on: s_on.time,
+        t1: s1.time,
+        t2: s2.time,
+        t3: s3.time,
+        t4: s4.time,
+        t5: s5.time,
         t_off: s_off.time,
 
         // brightness (dim)
-        d_on:  s_on.dim,
-        d1:    s1.dim,
-        d2:    s2.dim,
-        d3:    s3.dim,
-        d4:    s4.dim,
-        d5:    s5.dim,
+        d_on: s_on.dim,
+        d1: s1.dim,
+        d2: s2.dim,
+        d3: s3.dim,
+        d4: s4.dim,
+        d5: s5.dim,
         d_off: s_off.dim,
       });
     }
@@ -456,7 +450,6 @@ export async function getNodeLocations(req, res) {
     res.status(500).json({ error: 'Failed to fetch node locations' });
   }
 }
-
 
 // Fallback: read node locations from JSON file
 export async function getNodeLocationsFromFile(req, res) {
@@ -497,29 +490,42 @@ function normalizeAckStatus(raw, fallback = 'H1') {
   const text = String(raw).trim().toUpperCase();
   if (!text) return fallback;
 
-  if ([
-    'H1', 'H2', 'H3', 'H4',
-    'E1', 'E2', 'E3', 'E4',
-    'NO1', 'NO2', 'NO3',
-    'OFFLINE',
-  ].includes(text)) {
+  if (
+    ['H1', 'H2', 'H3', 'H4', 'E1', 'E2', 'E3', 'E4', 'NO1', 'NO2', 'NO3', 'OFFLINE'].includes(text)
+  ) {
     return text === 'OFFLINE' ? 'Offline' : text;
   }
 
   const map = {
-    '0X10': 'H1', '10': 'H1',
-    '0X11': 'H2', '11': 'H2',
-    '0X12': 'H3', '12': 'H3',
-    '0X13': 'H4', '13': 'H4',
+    '0X10': 'H1',
+    10: 'H1',
+    '0X11': 'H2',
+    11: 'H2',
+    '0X12': 'H3',
+    12: 'H3',
+    '0X13': 'H4',
+    13: 'H4',
 
-    '0X30': 'E1', '30': 'E1', '48': 'E1',
-    '0X31': 'E2', '31': 'E2', '49': 'E2',
-    '0X32': 'E3', '32': 'E3',
-    '0X33': 'E4', '33': 'E4',
+    '0X30': 'E1',
+    30: 'E1',
+    48: 'E1',
+    '0X31': 'E2',
+    31: 'E2',
+    49: 'E2',
+    '0X32': 'E3',
+    32: 'E3',
+    '0X33': 'E4',
+    33: 'E4',
 
-    '0X50': 'NO1', '50': 'NO1', '80': 'NO1',
-    '0X51': 'NO2', '51': 'NO2', '81': 'NO2',
-    '0X52': 'NO3', '52': 'NO3', '82': 'NO3',
+    '0X50': 'NO1',
+    50: 'NO1',
+    80: 'NO1',
+    '0X51': 'NO2',
+    51: 'NO2',
+    81: 'NO2',
+    '0X52': 'NO3',
+    52: 'NO3',
+    82: 'NO3',
   };
 
   return map[text] || fallback;
@@ -563,7 +569,7 @@ async function findLatestStoredHeartbeatProfiles(ids) {
          SELECT auto_profile, created_at FROM heartbeats
           WHERE node_id = a.id ORDER BY created_at DESC LIMIT 1
        ) h`,
-    { replacements: { aliases }, type: QueryTypes.SELECT }
+    { replacements: { aliases }, type: QueryTypes.SELECT },
   );
 
   return new Map(rows.map((row) => [row.node_id, row]));
@@ -684,7 +690,9 @@ export async function getLatestHeartbeats(req, res) {
       const lanternFault =
         typeof j.lantern_fault === 'number'
           ? j.lantern_fault
-          : (j.lantern_fault != null ? Number(j.lantern_fault) : null);
+          : j.lantern_fault != null
+            ? Number(j.lantern_fault)
+            : null;
 
       const isFaultyLantern = lanternFault === 1 || lanternStatus === 'FAULTY';
 
@@ -692,20 +700,22 @@ export async function getLatestHeartbeats(req, res) {
       const rawOtbr = dev ? dev.otbr_id : null;
 
       const finalGroup =
-        typeof rawGroup === 'string' && rawGroup.trim() !== ''
-          ? rawGroup.trim()
-          : null;
+        typeof rawGroup === 'string' && rawGroup.trim() !== '' ? rawGroup.trim() : null;
 
       const finalOtbr =
-        typeof rawOtbr === 'string' && rawOtbr.trim() !== ''
-          ? rawOtbr.trim()
-          : null;
+        typeof rawOtbr === 'string' && rawOtbr.trim() !== '' ? rawOtbr.trim() : null;
 
       const statusCode = normalizeAckStatus(j.status || j.ack_code || 'H1', 'H1');
       const ackCode = normalizeAckStatus(j.ack_code || statusCode, statusCode);
 
       const status_counts_24h = withStatusCounts
-        ? getStatusSummaryForAliases(statusSummaryAggregate, canonicalKey, finalEui64, finalNodeId, hbKey)
+        ? getStatusSummaryForAliases(
+            statusSummaryAggregate,
+            canonicalKey,
+            finalEui64,
+            finalNodeId,
+            hbKey,
+          )
         : undefined;
 
       out[canonicalKey] = {
@@ -749,11 +759,14 @@ export async function getLatestHeartbeats(req, res) {
         aliases: [canonicalKey, finalEui64, finalNodeId, hbKey].filter(Boolean),
         status_counts_24h,
       };
-      if (j.auto_profile == null) profileFallbacks.push([canonicalKey, [finalEui64, finalNodeId, hbKey]]);
+      if (j.auto_profile == null)
+        profileFallbacks.push([canonicalKey, [finalEui64, finalNodeId, hbKey]]);
     }
 
     if (profileFallbacks.length) {
-      const profiles = await findLatestStoredHeartbeatProfiles(profileFallbacks.flatMap(([, ids]) => ids));
+      const profiles = await findLatestStoredHeartbeatProfiles(
+        profileFallbacks.flatMap(([, ids]) => ids),
+      );
       for (const [key, ids] of profileFallbacks) {
         const stored = newestStoredProfile(profiles, ...ids);
         if (out[key] && out[key].auto_profile == null && stored.auto_profile != null) {
@@ -781,12 +794,11 @@ export async function getLatestHeartbeats(req, res) {
         {};
 
       const isOnline =
-        (
-          otbr.online === true ||
+        (otbr.online === true ||
           otbr.isOnline === true ||
           otbr.is_online === true ||
-          String(otbr.status || '').toLowerCase() === 'online'
-        ) && isFreshOtbrLastSeen(otbr.last_seen_at);
+          String(otbr.status || '').toLowerCase() === 'online') &&
+        isFreshOtbrLastSeen(otbr.last_seen_at);
 
       const statusCode = isOnline
         ? normalizeAckStatus(selfHb.ack_code || selfHb.status || otbr.status || 'H1', 'H1')
@@ -794,28 +806,40 @@ export async function getLatestHeartbeats(req, res) {
 
       const tsMs = normalizeTsMs(
         selfHb.ts_ms ||
-        selfHb.timestamp_ms ||
-        dataset.last_self_heartbeat_at ||
-        otbr.last_seen_at ||
-        otbr.updatedAt ||
-        otbr.updated_at
+          selfHb.timestamp_ms ||
+          dataset.last_self_heartbeat_at ||
+          otbr.last_seen_at ||
+          otbr.updatedAt ||
+          otbr.updated_at,
       );
 
-      const vrms = selfHb.vrms != null
-        ? toFiniteNumber(selfHb.vrms)
-        : (selfHb.vrms_x100 != null ? toFiniteNumber(selfHb.vrms_x100) / 100 : null);
+      const vrms =
+        selfHb.vrms != null
+          ? toFiniteNumber(selfHb.vrms)
+          : selfHb.vrms_x100 != null
+            ? toFiniteNumber(selfHb.vrms_x100) / 100
+            : null;
 
-      const irms = selfHb.irms != null
-        ? toFiniteNumber(selfHb.irms)
-        : (selfHb.irms_x100 != null ? toFiniteNumber(selfHb.irms_x100) / 100 : null);
+      const irms =
+        selfHb.irms != null
+          ? toFiniteNumber(selfHb.irms)
+          : selfHb.irms_x100 != null
+            ? toFiniteNumber(selfHb.irms_x100) / 100
+            : null;
 
-      const pwr = selfHb.pwr != null
-        ? toFiniteNumber(selfHb.pwr)
-        : (selfHb.pwr_x10 != null ? toFiniteNumber(selfHb.pwr_x10) / 10 : null);
+      const pwr =
+        selfHb.pwr != null
+          ? toFiniteNumber(selfHb.pwr)
+          : selfHb.pwr_x10 != null
+            ? toFiniteNumber(selfHb.pwr_x10) / 10
+            : null;
 
-      const pf = selfHb.pf != null
-        ? toFiniteNumber(selfHb.pf)
-        : (selfHb.pf_x100 != null ? toFiniteNumber(selfHb.pf_x100) / 100 : null);
+      const pf =
+        selfHb.pf != null
+          ? toFiniteNumber(selfHb.pf)
+          : selfHb.pf_x100 != null
+            ? toFiniteNumber(selfHb.pf_x100) / 100
+            : null;
 
       const brightness = selfHb.brightness != null ? toFiniteNumber(selfHb.brightness) : null;
 
@@ -824,15 +848,23 @@ export async function getLatestHeartbeats(req, res) {
         : undefined;
 
       const locationPayload = safeJsonObject(dataset.last_location_register) || {};
-      const lat = toFiniteNumber(otbr.lat ?? otbr.latitude ?? locationPayload.lat ?? locationPayload.latitude);
-      const lon = toFiniteNumber(otbr.lon ?? otbr.longitude ?? locationPayload.lon ?? locationPayload.longitude);
+      const lat = toFiniteNumber(
+        otbr.lat ?? otbr.latitude ?? locationPayload.lat ?? locationPayload.latitude,
+      );
+      const lon = toFiniteNumber(
+        otbr.lon ?? otbr.longitude ?? locationPayload.lon ?? locationPayload.longitude,
+      );
       const persistedHb = out[eui64] || (otbrId ? out[normalizeId(otbrId)] : null) || {};
-      const classifiedValue = (field, fallback = null) => persistedHb[field] ?? selfHb[field] ?? fallback;
+      const classifiedValue = (field, fallback = null) =>
+        persistedHb[field] ?? selfHb[field] ?? fallback;
       const availabilityStatus = isOnline
         ? classifiedValue('availability_status', 'ONLINE')
         : 'OFFLINE';
       const lanternFaultStatus = classifiedValue('lantern_fault_status', 'NORMAL');
-      const lanternFault = lanternFaultStatus === 'ACTIVE' || Number(classifiedValue('lantern_fault', 0)) === 1 ? 1 : 0;
+      const lanternFault =
+        lanternFaultStatus === 'ACTIVE' || Number(classifiedValue('lantern_fault', 0)) === 1
+          ? 1
+          : 0;
 
       out[eui64] = {
         node_id: eui64,
@@ -851,7 +883,10 @@ export async function getLatestHeartbeats(req, res) {
         lon,
         reported_time: selfHb.timestamp ?? selfHb.reported_time ?? null,
         ts_ms: tsMs,
-        lantern_status: classifiedValue('lantern_status', lanternFault ? 'FAULTY' : isOnline ? 'HEALTHY' : 'UNKNOWN'),
+        lantern_status: classifiedValue(
+          'lantern_status',
+          lanternFault ? 'FAULTY' : isOnline ? 'HEALTHY' : 'UNKNOWN',
+        ),
         lantern_fault: lanternFault,
         lantern_warning: classifiedValue('lantern_warning'),
         lantern_fault_code: classifiedValue('lantern_fault_code'),
@@ -902,9 +937,18 @@ const HEATMAP_REPLAY_CACHE_MS = 60 * 1000;
 const heatmapReplayInFlight = new Map();
 const heatmapReplayCache = new Map();
 // One lantern asked for by its node id or EUI: only its own heartbeats.
-const replayNodeFilter = (query = {}) => [...new Set([query.node_id, query.eui64]
-  .map((value) => String(value ?? '').trim().replace(/^0x/i, '').toUpperCase())
-  .filter((value) => value && !['DEFAULT', 'NULL', '-'].includes(value)))];
+const replayNodeFilter = (query = {}) => [
+  ...new Set(
+    [query.node_id, query.eui64]
+      .map((value) =>
+        String(value ?? '')
+          .trim()
+          .replace(/^0x/i, '')
+          .toUpperCase(),
+      )
+      .filter((value) => value && !['DEFAULT', 'NULL', '-'].includes(value)),
+  ),
+];
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function getKualaLumpurDateParts(date = new Date()) {
@@ -957,7 +1001,7 @@ function parseReplayRange(query) {
     return { error: 'Replay end must be after start' };
   }
 
-  if ((endMs - startMs) > HEATMAP_REPLAY_MAX_WINDOW_MS) {
+  if (endMs - startMs > HEATMAP_REPLAY_MAX_WINDOW_MS) {
     return { error: 'Replay range must be 24 hours or less' };
   }
 
@@ -1003,7 +1047,10 @@ export async function getNetworkHeatmapReplay(req, res) {
     if (!build) {
       if (!nodes.length && heatmapReplayInFlight.size >= HEATMAP_REPLAY_MAX_CONCURRENT) {
         res.set('Retry-After', '30');
-        return res.status(503).json({ error: 'heatmap_replay_busy', message: 'The heatmap replay is busy. Try again shortly.' });
+        return res.status(503).json({
+          error: 'heatmap_replay_busy',
+          message: 'The heatmap replay is busy. Try again shortly.',
+        });
       }
       build = buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlimen, nodes });
       heatmapReplayInFlight.set(key, build);
@@ -1011,7 +1058,8 @@ export async function getNetworkHeatmapReplay(req, res) {
         .then((body) => {
           heatmapReplayCache.set(key, { at: Date.now(), body });
           for (const [cachedKey, entry] of heatmapReplayCache) {
-            if (Date.now() - entry.at >= HEATMAP_REPLAY_CACHE_MS) heatmapReplayCache.delete(cachedKey);
+            if (Date.now() - entry.at >= HEATMAP_REPLAY_CACHE_MS)
+              heatmapReplayCache.delete(cachedKey);
           }
         })
         .catch(() => {})
@@ -1067,11 +1115,11 @@ async function buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlim
         parlimen,
         nodes,
       },
-    }
+    },
   );
 
   const frames = Array.from({ length: frameCount }, (_, index) =>
-    makeEmptyReplayFrame(startMs + index * bucketMs, bucketMs)
+    makeEmptyReplayFrame(startMs + index * bucketMs, bucketMs),
   );
 
   let skippedNoLocation = 0;
@@ -1096,7 +1144,7 @@ async function buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlim
 
     const frameIndex = Math.min(
       frames.length - 1,
-      Math.max(0, Math.floor((createdMs - startMs) / bucketMs))
+      Math.max(0, Math.floor((createdMs - startMs) / bucketMs)),
     );
 
     const eui64 = normalizeId(row.eui64);
@@ -1145,11 +1193,11 @@ async function buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlim
   };
 }
 
-
-
-
 function normalizeHexId(value) {
-  return String(value || '').trim().replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  return String(value || '')
+    .trim()
+    .replace(/[^0-9a-fA-F]/g, '')
+    .toUpperCase();
 }
 
 async function findDeviceForPoll({ targetType, targetValue, paramId }) {
@@ -1196,8 +1244,11 @@ async function findDeviceForPoll({ targetType, targetValue, paramId }) {
 export async function pollNodeFtdHeartbeat(req, res, next) {
   try {
     const body = req.body || {};
-    const targetType = String(body.target_type || (body.target_eui64 || body.eui64 ? 'eui64' : '')).trim().toLowerCase();
-    const targetValue = body.target_value || body.target_eui64 || body.eui64 || body.node_id || req.params.id;
+    const targetType = String(body.target_type || (body.target_eui64 || body.eui64 ? 'eui64' : ''))
+      .trim()
+      .toLowerCase();
+    const targetValue =
+      body.target_value || body.target_eui64 || body.eui64 || body.node_id || req.params.id;
     const requestId = body.request_id || null;
     const reason = body.reason || 'manual_poll';
     const targetIpv6 = body.target_ipv6 || body.ftd_ipv6 || null;
@@ -1281,8 +1332,6 @@ export async function pollNodeFtdHeartbeat(req, res, next) {
   }
 }
 
-
-
 /**
  * POST /api/devices/poll-all-heartbeats
  *
@@ -1351,19 +1400,12 @@ export async function pollAllNodeFtdHeartbeats(req, res, next) {
   }
 }
 
-async function deleteRowsByNormalizedIdentity({
-  transaction,
-  eui64,
-  node_id,
-  lantern_id,
-}) {
+async function deleteRowsByNormalizedIdentity({ transaction, eui64, node_id, lantern_id }) {
   const euiUp = normalizeEui64(eui64);
   const nodeUp = normalizeEui64(node_id || eui64);
   const lanternUp = lantern_id ? String(lantern_id).trim().toUpperCase() : null;
 
-  const identityValues = Array.from(
-    new Set([euiUp, nodeUp].filter(Boolean))
-  );
+  const identityValues = Array.from(new Set([euiUp, nodeUp].filter(Boolean)));
 
   const summary = [];
 
@@ -1394,7 +1436,7 @@ async function deleteRowsByNormalizedIdentity({
     {
       replacements: { targetColumns },
       transaction,
-    }
+    },
   );
 
   for (const colInfo of columns) {
@@ -1441,7 +1483,7 @@ async function deleteRowsByNormalizedIdentity({
         AND table_name NOT IN ('devices')
       ORDER BY table_name
       `,
-      { transaction }
+      { transaction },
     );
 
     for (const colInfo of lanternColumns) {
@@ -1601,8 +1643,6 @@ export async function deleteDevice(req, res, next) {
 //     return res.json({ message: `Device ${euiUp} deleted successfully` });
 //   } catch (err) { next(err); }
 // }
-
-
 
 //Set Lantern ID for device by EUI64 modal
 // POST /api/devices/set-lantern-id

@@ -38,7 +38,8 @@ export function heldOnTime(decision = {}, dataSource = null) {
   const observedMs = Date.parse(decision.source_timestamp || '');
   const arrivedMs = Date.parse(decision.received_at || '');
   if (!Number.isFinite(observedMs) || !Number.isFinite(arrivedMs)) return false;
-  const staleMs = streetlightConfigForSource(dataSource || decision.data_source).staleSeconds * 1000;
+  const staleMs =
+    streetlightConfigForSource(dataSource || decision.data_source).staleSeconds * 1000;
   const lagMs = arrivedMs - observedMs;
   return lagMs <= staleMs && -lagMs <= DEVICE_CLOCK_AHEAD_TOLERANCE_MS;
 }
@@ -67,8 +68,8 @@ export async function checkRuleEngineGate({ lookbackMinutes = LOOKBACK_MINUTES }
   };
   if (held.length) {
     console.warn(
-      `[rule-engine-gate] ${held.length} lantern(s) had an on-time reading held as stale in the last ${lookbackMinutes} min;`
-        + ' the quality gate disagrees with its own limits. Examples:',
+      `[rule-engine-gate] ${held.length} lantern(s) had an on-time reading held as stale in the last ${lookbackMinutes} min;` +
+        ' the quality gate disagrees with its own limits. Examples:',
       JSON.stringify(lastResult.examples),
     );
   }
@@ -80,8 +81,10 @@ export function ruleEngineGateStatus() {
 }
 
 export function startRuleEngineGateWatchdog() {
-  const run = () => checkRuleEngineGate()
-    .catch((error) => console.warn('[rule-engine-gate] check failed:', error.message));
+  const run = () =>
+    checkRuleEngineGate().catch((error) =>
+      console.warn('[rule-engine-gate] check failed:', error.message),
+    );
   setTimeout(run, FIRST_CHECK_AFTER_MS).unref?.();
   setInterval(run, CHECK_EVERY_MS).unref?.();
 }

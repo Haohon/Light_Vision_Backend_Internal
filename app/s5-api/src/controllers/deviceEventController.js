@@ -18,7 +18,16 @@ function validDate(value) {
 function buildWhere(query = {}) {
   const where = {};
 
-  for (const field of ['type', 'event_code', 'event_name', 'severity', 'state', 'source', 'eui64', 'otbr_id']) {
+  for (const field of [
+    'type',
+    'event_code',
+    'event_name',
+    'severity',
+    'state',
+    'source',
+    'eui64',
+    'otbr_id',
+  ]) {
     if (query[field]) where[field] = String(query[field]).trim();
   }
 
@@ -37,9 +46,10 @@ export async function listDeviceEvents(req, res, next) {
   try {
     const limit = clampInt(req.query.limit, 100, 1, 500);
     const page = clampInt(req.query.page, 1, 1, 1000000);
-    const offset = req.query.offset !== undefined
-      ? clampInt(req.query.offset, 0, 0, 1000000)
-      : (page - 1) * limit;
+    const offset =
+      req.query.offset !== undefined
+        ? clampInt(req.query.offset, 0, 0, 1000000)
+        : (page - 1) * limit;
     const where = buildWhere(req.query);
 
     const { rows, count } = await DeviceEvent.findAndCountAll({

@@ -66,7 +66,7 @@ function buildKwhWhere(query = {}, forcedNodeId = null) {
     and.push(
       sequelizeWhere(reportTimeExpr, {
         [Op.gte]: new Date(query.from),
-      })
+      }),
     );
   }
 
@@ -74,7 +74,7 @@ function buildKwhWhere(query = {}, forcedNodeId = null) {
     and.push(
       sequelizeWhere(reportTimeExpr, {
         [Op.lt]: new Date(query.to),
-      })
+      }),
     );
   }
 
@@ -85,7 +85,7 @@ function buildKwhWhere(query = {}, forcedNodeId = null) {
     and.push(
       sequelizeWhere(reportTimeExpr, {
         [Op.gte]: fromDate,
-      })
+      }),
     );
   }
 

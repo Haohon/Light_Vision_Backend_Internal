@@ -17,7 +17,12 @@ import {
 | the map can tell a dead lamp from a controller holding a good one off.
 */
 
-const r08 = (id) => ({ identity_key: id, node_id: id, active_rule_id: 'R08', lifecycle_status: 'ACTIVE' });
+const r08 = (id) => ({
+  identity_key: id,
+  node_id: id,
+  active_rule_id: 'R08',
+  lifecycle_status: 'ACTIVE',
+});
 
 test('only active lamp-not-lighting rows are looked up, and they get on/dim/off', async () => {
   resetLampFaultNodeOutputsCache();
@@ -51,7 +56,10 @@ test('only active lamp-not-lighting rows are looked up, and they get on/dim/off'
 test('answers are cached for a minute', async () => {
   resetLampFaultNodeOutputsCache();
   let calls = 0;
-  const query = async () => { calls += 1; return [{ identity_key: 'ADAB', on_ctrl: 0, dim_ctrl: 1, off_ctrl: 1 }]; };
+  const query = async () => {
+    calls += 1;
+    return [{ identity_key: 'ADAB', on_ctrl: 0, dim_ctrl: 1, off_ctrl: 1 }];
+  };
   const t0 = Date.parse('2026-10-13T03:00:00Z');
   await applyLampFaultNodeOutputs([r08('ADAB')], { nowMs: t0, query });
   await applyLampFaultNodeOutputs([r08('ADAB')], { nowMs: t0 + 30_000, query });
@@ -85,9 +93,14 @@ test('history: each moment is judged by the latest reading told ON before it, an
   let calls = 0;
   const query = async (identities, ats) => {
     calls += 1;
-    return identities.map((identity, index) => (identity === '7C6B'
-      ? { identity_key: identity, at: ats[index], on_ctrl: '1', dim_ctrl: '1', off_ctrl: '1' }
-      : identity === '7CCD' ? { identity_key: identity, at: ats[index], on_ctrl: '0', dim_ctrl: '1', off_ctrl: '1' } : null))
+    return identities
+      .map((identity, index) =>
+        identity === '7C6B'
+          ? { identity_key: identity, at: ats[index], on_ctrl: '1', dim_ctrl: '1', off_ctrl: '1' }
+          : identity === '7CCD'
+            ? { identity_key: identity, at: ats[index], on_ctrl: '0', dim_ctrl: '1', off_ctrl: '1' }
+            : null,
+      )
       .filter(Boolean);
   };
   const pairs = [
@@ -98,11 +111,18 @@ test('history: each moment is judged by the latest reading told ON before it, an
   ];
   const found = await controllerOutputsAt(pairs, { nowMs, query });
   assert.equal(found.get(controllerOutputsKey('7CCD', at2200)), '0/1/1');
-  assert.equal(found.get(controllerOutputsKey('7CCD', at1100)), '0/1/1', 'a daytime hour reads the night before');
+  assert.equal(
+    found.get(controllerOutputsKey('7CCD', at1100)),
+    '0/1/1',
+    'a daytime hour reads the night before',
+  );
   assert.equal(found.get(controllerOutputsKey('7C6B', at2200)), '1/1/1');
-  assert.equal(found.get(controllerOutputsKey('SELM', at2200)), null, 'no reading told ON: cannot say');
+  assert.equal(
+    found.get(controllerOutputsKey('SELM', at2200)),
+    null,
+    'no reading told ON: cannot say',
+  );
   assert.equal(isControllerHoldingLampOff(found.get(controllerOutputsKey('7CCD', at2200))), true);
   await controllerOutputsAt(pairs, { nowMs: nowMs + 3_600_000, query });
   assert.equal(calls, 1, 'past moments are not read again');
 });
-

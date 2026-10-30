@@ -20,10 +20,24 @@ import { faultCheckSummary, loadLanternStates } from '../services/lanternStateSe
 const PRIORITIES = new Set(['P1', 'P2', 'P3']);
 const RESOLVE_OUTCOMES = new Set(['repaired', 'no_fault_found', 'duplicate', 'cancelled']);
 const HOLD_REASONS = new Set([
-  'ACCESS_RESTRICTED', 'UTILITY_COORDINATION', 'PARTS_AWAITING', 'SAFETY_HAZARD',
-  'WEATHER_DELAY', 'APPROVAL_PENDING', 'OTHER',
+  'ACCESS_RESTRICTED',
+  'UTILITY_COORDINATION',
+  'PARTS_AWAITING',
+  'SAFETY_HAZARD',
+  'WEATHER_DELAY',
+  'APPROVAL_PENDING',
+  'OTHER',
 ]);
-const CREW_COLORS = new Set(['sky', 'violet', 'emerald', 'amber', 'rose', 'teal', 'indigo', 'orange']);
+const CREW_COLORS = new Set([
+  'sky',
+  'violet',
+  'emerald',
+  'amber',
+  'rose',
+  'teal',
+  'indigo',
+  'orange',
+]);
 const DEFAULT_RESOLVED_DAYS = 7;
 const MAX_RESOLVED_DAYS = 90;
 
@@ -32,7 +46,10 @@ const text = (value, maxLength = 255) => {
   return trimmed ? trimmed.slice(0, maxLength) : null;
 };
 const actorName = (user) => user?.display_name || user?.username || 'Unknown user';
-const actor = (req) => ({ actorName: actorName(req.accountUser), actorId: req.accountUser?.id ? String(req.accountUser.id) : null });
+const actor = (req) => ({
+  actorName: actorName(req.accountUser),
+  actorId: req.accountUser?.id ? String(req.accountUser.id) : null,
+});
 const idParam = (value) => {
   const parsed = Number.parseInt(value, 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -101,7 +118,10 @@ export function serializeTicket(ticket, index) {
     lng: row.lng,
     lanterns: Array.isArray(row.lanterns) ? row.lanterns : [],
     crew: crew ? { id: crew.id, name: crew.name, color: crew.color, active: crew.active } : null,
-    members: memberIds.map((id) => index.members.get(id)).filter(Boolean).map(memberJson),
+    members: memberIds
+      .map((id) => index.members.get(id))
+      .filter(Boolean)
+      .map(memberJson),
     hold_reason: row.hold_reason,
     hold_note: row.hold_note,
     resolution: row.resolution,
@@ -121,17 +141,24 @@ export function serializeTicket(ticket, index) {
   };
 }
 
-const countStatuses = (tickets) => tickets.reduce((counts, ticket) => {
-  counts[ticket.status] = (counts[ticket.status] || 0) + 1;
-  return counts;
-}, { todo: 0, in_progress: 0, on_hold: 0, resolved: 0 });
+const countStatuses = (tickets) =>
+  tickets.reduce(
+    (counts, ticket) => {
+      counts[ticket.status] = (counts[ticket.status] || 0) + 1;
+      return counts;
+    },
+    { todo: 0, in_progress: 0, on_hold: 0, resolved: 0 },
+  );
 
 // GET /api/maintenance/tickets?resolved_days=7
 // Every open ticket, plus the ones resolved in the last N days. Nothing drops
 // off the board while it is open.
 export async function listTickets(req, res, next) {
   try {
-    const days = Math.min(MAX_RESOLVED_DAYS, Math.max(1, Number.parseInt(req.query.resolved_days, 10) || DEFAULT_RESOLVED_DAYS));
+    const days = Math.min(
+      MAX_RESOLVED_DAYS,
+      Math.max(1, Number.parseInt(req.query.resolved_days, 10) || DEFAULT_RESOLVED_DAYS),
+    );
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const [rows, index] = await Promise.all([
       MaintenanceTicket.findAll({
@@ -146,7 +173,12 @@ export async function listTickets(req, res, next) {
       loadCrewIndex(),
     ]);
     const tickets = rows.map((row) => serializeTicket(row, index));
-    return res.json({ tickets, counts: countStatuses(tickets), resolved_days: days, generated_at: new Date().toISOString() });
+    return res.json({
+      tickets,
+      counts: countStatuses(tickets),
+      resolved_days: days,
+      generated_at: new Date().toISOString(),
+    });
   } catch (error) {
     return next(error);
   }
@@ -161,7 +193,14 @@ async function findTicket(id) {
 async function ticketWithHistory(ticket) {
   const [index, events] = await Promise.all([
     loadCrewIndex(),
-    MaintenanceTicketEvent.findAll({ where: { ticket_id: ticket.id }, order: [['created_at', 'ASC'], ['id', 'ASC']], raw: true }),
+    MaintenanceTicketEvent.findAll({
+      where: { ticket_id: ticket.id },
+      order: [
+        ['created_at', 'ASC'],
+        ['id', 'ASC'],
+      ],
+      raw: true,
+    }),
   ]);
   return {
     ticket: serializeTicket(ticket, index),
@@ -186,13 +225,20 @@ export async function getTicket(req, res, next) {
 }
 
 async function validateAssignment(crewId, memberIds) {
-  if (crewId === null || crewId === undefined || crewId === '') return { crew: null, memberIds: [] };
+  if (crewId === null || crewId === undefined || crewId === '')
+    return { crew: null, memberIds: [] };
   const crew = await MaintenanceCrew.findByPk(Number(crewId));
   if (!crew || !crew.active) throw httpError(400, 'That crew does not exist or has been removed');
-  const ids = [...new Set((Array.isArray(memberIds) ? memberIds : []).map(Number).filter(Number.isInteger))];
+  const ids = [
+    ...new Set((Array.isArray(memberIds) ? memberIds : []).map(Number).filter(Number.isInteger)),
+  ];
   if (!ids.length) return { crew, memberIds: [] };
-  const members = await MaintenanceCrewMember.findAll({ where: { id: { [Op.in]: ids }, crew_id: crew.id, active: true }, raw: true });
-  if (members.length !== ids.length) throw httpError(400, 'Every assigned person must be an active member of the crew');
+  const members = await MaintenanceCrewMember.findAll({
+    where: { id: { [Op.in]: ids }, crew_id: crew.id, active: true },
+    raw: true,
+  });
+  if (members.length !== ids.length)
+    throw httpError(400, 'Every assigned person must be an active member of the crew');
   return { crew, memberIds: ids, members };
 }
 
@@ -256,15 +302,24 @@ export async function updateTicket(req, res, next) {
     if (body.title !== undefined && ticket.source === 'manual') {
       const title = text(body.title, 200);
       if (!title) throw httpError(400, 'The title cannot be empty');
-      if (title !== ticket.title) { changes.title = title; notes.push('title'); }
+      if (title !== ticket.title) {
+        changes.title = title;
+        notes.push('title');
+      }
     }
     if (body.description !== undefined) {
       const description = text(body.description, 4000);
-      if (description !== ticket.description) { changes.description = description; notes.push('description'); }
+      if (description !== ticket.description) {
+        changes.description = description;
+        notes.push('description');
+      }
     }
     if (Object.keys(changes).length) {
       await ticket.update(changes);
-      await addTicketEvent(ticket.id, 'edited', { ...actor(req), note: `Changed ${notes.join(', ')}.` });
+      await addTicketEvent(ticket.id, 'edited', {
+        ...actor(req),
+        note: `Changed ${notes.join(', ')}.`,
+      });
     }
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
@@ -276,12 +331,18 @@ export async function updateTicket(req, res, next) {
 export async function assignTicket(req, res, next) {
   try {
     const ticket = await findTicket(idParam(req.params.id));
-    const { crew, memberIds, members = [] } = await validateAssignment(req.body?.crew_id, req.body?.member_ids);
+    const {
+      crew,
+      memberIds,
+      members = [],
+    } = await validateAssignment(req.body?.crew_id, req.body?.member_ids);
     await ticket.update({ crew_id: crew?.id || null, member_ids: memberIds });
     const people = members.map((member) => member.name).join(', ');
     await addTicketEvent(ticket.id, 'assigned', {
       ...actor(req),
-      note: crew ? `Assigned to ${crew.name}${people ? ` (${people})` : ''}.` : 'Crew assignment removed.',
+      note: crew
+        ? `Assigned to ${crew.name}${people ? ` (${people})` : ''}.`
+        : 'Crew assignment removed.',
       data: { crew_id: crew?.id || null, member_ids: memberIds },
     });
     return res.json(await ticketWithHistory(ticket));
@@ -290,11 +351,19 @@ export async function assignTicket(req, res, next) {
   }
 }
 
-const STATUS_WORDS = { todo: 'in To-do', in_progress: 'in progress', on_hold: 'on hold', resolved: 'resolved' };
+const STATUS_WORDS = {
+  todo: 'in To-do',
+  in_progress: 'in progress',
+  on_hold: 'on hold',
+  resolved: 'resolved',
+};
 
 function requireStatus(ticket, allowed, action) {
   if (!allowed.includes(ticket.status)) {
-    throw httpError(409, `This ticket is ${STATUS_WORDS[ticket.status] || ticket.status}, so it cannot be ${action}`);
+    throw httpError(
+      409,
+      `This ticket is ${STATUS_WORDS[ticket.status] || ticket.status}, so it cannot be ${action}`,
+    );
   }
 }
 
@@ -303,8 +372,17 @@ export async function startTicket(req, res, next) {
   try {
     const ticket = await findTicket(idParam(req.params.id));
     requireStatus(ticket, ['todo', 'on_hold'], 'started');
-    await ticket.update({ status: 'in_progress', started_at: ticket.started_at || new Date(), held_at: null, hold_reason: null, hold_note: null });
-    await addTicketEvent(ticket.id, 'started', { ...actor(req), note: text(req.body?.note, 2000) || 'Work started.' });
+    await ticket.update({
+      status: 'in_progress',
+      started_at: ticket.started_at || new Date(),
+      held_at: null,
+      hold_reason: null,
+      hold_note: null,
+    });
+    await addTicketEvent(ticket.id, 'started', {
+      ...actor(req),
+      note: text(req.body?.note, 2000) || 'Work started.',
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -317,7 +395,10 @@ export async function returnTicketToTodo(req, res, next) {
     const ticket = await findTicket(idParam(req.params.id));
     requireStatus(ticket, ['in_progress', 'on_hold'], 'moved back to To-do');
     await ticket.update({ status: 'todo', held_at: null, hold_reason: null, hold_note: null });
-    await addTicketEvent(ticket.id, 'returned', { ...actor(req), note: text(req.body?.note, 2000) || 'Moved back to To-do.' });
+    await addTicketEvent(ticket.id, 'returned', {
+      ...actor(req),
+      note: text(req.body?.note, 2000) || 'Moved back to To-do.',
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -332,8 +413,17 @@ export async function holdTicket(req, res, next) {
     const reason = HOLD_REASONS.has(req.body?.reason) ? req.body.reason : null;
     if (!reason) throw httpError(400, 'Choose why the work is on hold');
     const note = text(req.body?.note, 2000);
-    await ticket.update({ status: 'on_hold', held_at: new Date(), hold_reason: reason, hold_note: note });
-    await addTicketEvent(ticket.id, 'held', { ...actor(req), note: note || null, data: { reason } });
+    await ticket.update({
+      status: 'on_hold',
+      held_at: new Date(),
+      hold_reason: reason,
+      hold_note: note,
+    });
+    await addTicketEvent(ticket.id, 'held', {
+      ...actor(req),
+      note: note || null,
+      data: { reason },
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -345,8 +435,17 @@ export async function resumeTicket(req, res, next) {
   try {
     const ticket = await findTicket(idParam(req.params.id));
     requireStatus(ticket, ['on_hold'], 'resumed');
-    await ticket.update({ status: 'in_progress', started_at: ticket.started_at || new Date(), held_at: null, hold_reason: null, hold_note: null });
-    await addTicketEvent(ticket.id, 'resumed', { ...actor(req), note: text(req.body?.note, 2000) || 'Work resumed.' });
+    await ticket.update({
+      status: 'in_progress',
+      started_at: ticket.started_at || new Date(),
+      held_at: null,
+      hold_reason: null,
+      hold_note: null,
+    });
+    await addTicketEvent(ticket.id, 'resumed', {
+      ...actor(req),
+      note: text(req.body?.note, 2000) || 'Work resumed.',
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -369,10 +468,15 @@ export async function resolveTicket(req, res, next) {
       resolved_by_name: actorName(req.accountUser),
       held_at: null,
     });
-    const watch = ticket.source === 'auto' && (outcome === 'repaired' || outcome === 'no_fault_found')
-      ? ' If a later reading still shows the fault, the ticket reopens by itself.'
-      : '';
-    await addTicketEvent(ticket.id, 'resolved', { ...actor(req), note: `${note || 'Closed.'}${watch}`, data: { outcome } });
+    const watch =
+      ticket.source === 'auto' && (outcome === 'repaired' || outcome === 'no_fault_found')
+        ? ' If a later reading still shows the fault, the ticket reopens by itself.'
+        : '';
+    await addTicketEvent(ticket.id, 'resolved', {
+      ...actor(req),
+      note: `${note || 'Closed.'}${watch}`,
+      data: { outcome },
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -386,12 +490,29 @@ export async function reopenTicket(req, res, next) {
     requireStatus(ticket, ['resolved'], 'reopened');
     if (ticket.dedupe_key) {
       const other = await MaintenanceTicket.findOne({
-        where: { dedupe_key: ticket.dedupe_key, status: { [Op.in]: OPEN_STATUSES }, id: { [Op.ne]: ticket.id } },
+        where: {
+          dedupe_key: ticket.dedupe_key,
+          status: { [Op.in]: OPEN_STATUSES },
+          id: { [Op.ne]: ticket.id },
+        },
       });
-      if (other) throw httpError(409, `MT-${String(other.id).padStart(5, '0')} is already open for this problem`);
+      if (other)
+        throw httpError(
+          409,
+          `MT-${String(other.id).padStart(5, '0')} is already open for this problem`,
+        );
     }
-    await ticket.update({ status: 'todo', resolution: null, resolution_note: null, resolved_at: null, resolved_by_name: null });
-    await addTicketEvent(ticket.id, 'reopened', { ...actor(req), note: text(req.body?.note, 2000) || 'Reopened.' });
+    await ticket.update({
+      status: 'todo',
+      resolution: null,
+      resolution_note: null,
+      resolved_at: null,
+      resolved_by_name: null,
+    });
+    await addTicketEvent(ticket.id, 'reopened', {
+      ...actor(req),
+      note: text(req.body?.note, 2000) || 'Reopened.',
+    });
     return res.json(await ticketWithHistory(ticket));
   } catch (error) {
     return sendError(res, next, error);
@@ -460,7 +581,12 @@ async function assertUniqueCrewName(name, exceptId = null) {
     where: {
       active: true,
       ...(exceptId ? { id: { [Op.ne]: exceptId } } : {}),
-      [Op.and]: [MaintenanceCrew.sequelize.where(MaintenanceCrew.sequelize.fn('lower', MaintenanceCrew.sequelize.col('name')), name.toLowerCase())],
+      [Op.and]: [
+        MaintenanceCrew.sequelize.where(
+          MaintenanceCrew.sequelize.fn('lower', MaintenanceCrew.sequelize.col('name')),
+          name.toLowerCase(),
+        ),
+      ],
     },
   });
   if (clash) throw httpError(409, `A crew called "${clash.name}" already exists`);
@@ -519,10 +645,15 @@ export async function removeCrew(req, res, next) {
     const crew = await findCrew(idParam(req.params.id));
     await crew.update({ active: false });
     await MaintenanceCrewMember.update({ active: false }, { where: { crew_id: crew.id } });
-    const open = await MaintenanceTicket.findAll({ where: { crew_id: crew.id, status: { [Op.in]: OPEN_STATUSES } } });
+    const open = await MaintenanceTicket.findAll({
+      where: { crew_id: crew.id, status: { [Op.in]: OPEN_STATUSES } },
+    });
     for (const ticket of open) {
       await ticket.update({ crew_id: null, member_ids: [] });
-      await addTicketEvent(ticket.id, 'assigned', { ...actor(req), note: `Unassigned: the crew ${crew.name} was removed.` });
+      await addTicketEvent(ticket.id, 'assigned', {
+        ...actor(req),
+        note: `Unassigned: the crew ${crew.name} was removed.`,
+      });
     }
     return res.json({ crews: await crewsWithMembers(), unassigned: open.length });
   } catch (error) {
@@ -550,7 +681,8 @@ export async function addCrewMember(req, res, next) {
 
 async function findMember(crewId, memberId) {
   const member = memberId ? await MaintenanceCrewMember.findByPk(memberId) : null;
-  if (!member || !member.active || member.crew_id !== crewId) throw httpError(404, 'Crew member not found');
+  if (!member || !member.active || member.crew_id !== crewId)
+    throw httpError(404, 'Crew member not found');
   return member;
 }
 
@@ -581,10 +713,13 @@ export async function removeCrewMember(req, res, next) {
     const crew = await findCrew(idParam(req.params.id));
     const member = await findMember(crew.id, idParam(req.params.memberId));
     await member.update({ active: false });
-    const open = await MaintenanceTicket.findAll({ where: { crew_id: crew.id, status: { [Op.in]: OPEN_STATUSES } } });
+    const open = await MaintenanceTicket.findAll({
+      where: { crew_id: crew.id, status: { [Op.in]: OPEN_STATUSES } },
+    });
     for (const ticket of open) {
       const ids = Array.isArray(ticket.member_ids) ? ticket.member_ids : [];
-      if (ids.includes(member.id)) await ticket.update({ member_ids: ids.filter((id) => id !== member.id) });
+      if (ids.includes(member.id))
+        await ticket.update({ member_ids: ids.filter((id) => id !== member.id) });
     }
     return res.json({ crews: await crewsWithMembers() });
   } catch (error) {

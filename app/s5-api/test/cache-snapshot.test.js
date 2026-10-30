@@ -22,9 +22,19 @@ test('settled entries are saved and restored, and need no query after a restart'
   let queries = 0;
   const query = async (identities, ats) => {
     queries += 1;
-    return identities.map((identity, index) => ({ identity_key: identity, at: ats[index], on_ctrl: '0', dim_ctrl: '0', off_ctrl: '1' }));
+    return identities.map((identity, index) => ({
+      identity_key: identity,
+      at: ats[index],
+      on_ctrl: '0',
+      dim_ctrl: '0',
+      off_ctrl: '1',
+    }));
   };
-  const pairs = [{ identity: '6A33', atMs: NIGHT }, { identity: '7D68', atMs: NIGHT }, { identity: 'RECENT', atMs: NOW - 60_000 }];
+  const pairs = [
+    { identity: '6A33', atMs: NIGHT },
+    { identity: '7D68', atMs: NIGHT },
+    { identity: 'RECENT', atMs: NOW - 60_000 },
+  ];
   const before = await controllerOutputsAt(pairs, { nowMs: NOW, query });
   assert.equal(queries, 1);
   const saved = controllerOutputsSnapshot({ nowMs: NOW });
@@ -41,9 +51,19 @@ test('settled entries are saved and restored, and need no query after a restart'
 
 test('a restored snapshot never overrides what was cached since', async () => {
   resetControllerOutputsAtCache();
-  const query = async (identities, ats) => identities.map((identity, index) => ({ identity_key: identity, at: ats[index], on_ctrl: '1', dim_ctrl: '1', off_ctrl: '1' }));
+  const query = async (identities, ats) =>
+    identities.map((identity, index) => ({
+      identity_key: identity,
+      at: ats[index],
+      on_ctrl: '1',
+      dim_ctrl: '1',
+      off_ctrl: '1',
+    }));
   await controllerOutputsAt([{ identity: '6A33', atMs: NIGHT }], { nowMs: NOW, query });
   restoreControllerOutputs([[`6A33|${NIGHT}`, '0/0/0'], ['bad'], null], { nowMs: NOW });
-  const result = await controllerOutputsAt([{ identity: '6A33', atMs: NIGHT }], { nowMs: NOW, query: async () => assert.fail('no query expected') });
+  const result = await controllerOutputsAt([{ identity: '6A33', atMs: NIGHT }], {
+    nowMs: NOW,
+    query: async () => assert.fail('no query expected'),
+  });
   assert.notEqual(result.get(`6A33|${NIGHT}`), '0/0/0');
 });

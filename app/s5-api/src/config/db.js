@@ -14,7 +14,6 @@ console.log('DB_PASS:', process.env.DB_PASS ? '***' : undefined, typeof process.
 console.log('DB_HOST:', process.env.DB_HOST);
 console.log('DB_PORT:', process.env.DB_PORT);
 
-
 // Initialize Sequelize
 const sequelize = new Sequelize(
   process.env.DB_NAME,
@@ -31,7 +30,7 @@ const sequelize = new Sequelize(
       idle: Number(process.env.DB_POOL_IDLE_MS) || 10000,
       acquire: Number(process.env.DB_POOL_ACQUIRE_MS) || 30000,
     },
-  }
+  },
 );
 
 // ✅ Move debug logs here

@@ -27,7 +27,10 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PUBLIC_WRITES = [/^\/api\/account\/(login|register|logout)$/];
 
 export const WRITE_PERMISSIONS = Object.freeze([
-  [/^\/api\/(devices|ota|lamp_control|commission|commissioning|otbrs?|lanterns|groups|inventory)(\/|$)/, 'assets.manage'],
+  [
+    /^\/api\/(devices|ota|lamp_control|commission|commissioning|otbrs?|lanterns|groups|inventory)(\/|$)/,
+    'assets.manage',
+  ],
   [/^\/api\/(profiles|time_profile)(\/|$)/, 'schedules.manage'],
   [/^\/api\/alerts(\/|$)/, 'incidents.manage'],
   [/^\/api\/analytics\/night-operation-daily\/generate$/, 'reports.export'],
@@ -36,8 +39,15 @@ export const WRITE_PERMISSIONS = Object.freeze([
 // The path a route sees, in one spelling: Express matches routes without
 // regard to case or a trailing slash, so neither may slip past the patterns.
 export function normalizedApiPath(req) {
-  const raw = `${req.baseUrl || ''}${req.path || ''}` || String(req.originalUrl || req.url || '').split('?')[0];
-  return raw.toLowerCase().replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+  const raw =
+    `${req.baseUrl || ''}${req.path || ''}` ||
+    String(req.originalUrl || req.url || '').split('?')[0];
+  return (
+    raw
+      .toLowerCase()
+      .replace(/\/{2,}/g, '/')
+      .replace(/\/+$/, '') || '/'
+  );
 }
 
 export function writePermissionFor(path) {

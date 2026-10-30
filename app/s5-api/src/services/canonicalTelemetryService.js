@@ -11,7 +11,11 @@ import sequelize from '../config/db.js';
 
 const CANONICAL_DATA_SOURCE = 'CANONICAL_HEARTBEAT_V1';
 
-const normalize = (value) => String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+const normalize = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 /**
  * Most recent canonical observation for each of `identities`.
@@ -35,7 +39,8 @@ export async function fetchLatestCanonicalTelemetry(identities = []) {
   // owned nodes, against 0.5s walking each identity backwards to its newest
   // canonical row (verified identical, 2026-09-25). ARRAY[...] because
   // Sequelize expands an array replacement into a bare comma list.
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT
       o.identity_key,
       o.node_id,
@@ -52,10 +57,12 @@ export async function fetchLatestCanonicalTelemetry(identities = []) {
       ORDER BY c.source_timestamp DESC, c.received_at DESC
       LIMIT 1
     ) o
-  `, {
-    replacements: { keys, dataSource: CANONICAL_DATA_SOURCE },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { keys, dataSource: CANONICAL_DATA_SOURCE },
+      type: QueryTypes.SELECT,
+    },
+  );
 
   const byIdentity = new Map();
   for (const row of rows) {
@@ -63,12 +70,12 @@ export async function fetchLatestCanonicalTelemetry(identities = []) {
     const reading = {
       identity_key: row.identity_key,
       node_id: row.node_id,
-      source_timestamp: row.source_timestamp instanceof Date
-        ? row.source_timestamp.toISOString()
-        : row.source_timestamp,
-      received_at: row.received_at instanceof Date
-        ? row.received_at.toISOString()
-        : row.received_at,
+      source_timestamp:
+        row.source_timestamp instanceof Date
+          ? row.source_timestamp.toISOString()
+          : row.source_timestamp,
+      received_at:
+        row.received_at instanceof Date ? row.received_at.toISOString() : row.received_at,
       parse_ok: row.parse_ok,
       vrms: payload.vrms ?? null,
       irms: payload.irms ?? null,

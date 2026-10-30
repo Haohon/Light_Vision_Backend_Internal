@@ -19,7 +19,10 @@ import { SELMOS_SOURCE_TIMEZONE_OFFSET } from './selmosService.js';
 const ACTIVE_LANTERN_RULES = Object.freeze(['R08', 'R09']);
 const RECOVERY_RULE_BY_ACTIVE_RULE = Object.freeze({ R08: 'R02', R09: 'R03' });
 
-const normalizeIdentity = (value) => String(value || '').trim().toUpperCase();
+const normalizeIdentity = (value) =>
+  String(value || '')
+    .trim()
+    .toUpperCase();
 
 const increment = (target, key) => {
   const normalized = String(key || 'UNKNOWN');
@@ -43,20 +46,22 @@ function observationPayload(row = {}) {
 
 export function buildStoredSelmosRecoveryObservation(row = {}, state = {}) {
   const receivedAt = row.raw_synced_at || row.last_synced_at || row.updated_at || new Date();
-  const rawPayload = row.raw_payload
-    && typeof row.raw_payload === 'object'
-    && !Array.isArray(row.raw_payload)
-    ? row.raw_payload
-    : {};
-  const canonical = normalizeSelmosObservation({
-    ...row,
-    raw_payload: rawPayload,
-  }, {
-    sourceTimezoneOffset: SELMOS_SOURCE_TIMEZONE_OFFSET,
-    receivedAt,
-    dimCtrlIsPercent: false,
-    commandSemanticsConfirmed: false,
-  });
+  const rawPayload =
+    row.raw_payload && typeof row.raw_payload === 'object' && !Array.isArray(row.raw_payload)
+      ? row.raw_payload
+      : {};
+  const canonical = normalizeSelmosObservation(
+    {
+      ...row,
+      raw_payload: rawPayload,
+    },
+    {
+      sourceTimezoneOffset: SELMOS_SOURCE_TIMEZONE_OFFSET,
+      receivedAt,
+      dimCtrlIsPercent: false,
+      commandSemanticsConfirmed: false,
+    },
+  );
   const identityKey = normalizeIdentity(state.identity_key || row.node_id);
   return {
     id: null,
@@ -106,9 +111,11 @@ export function evaluateLanternRecoveryObservation(state = {}, observationRow = 
     ...observationPayload(observationRow),
     data_source: observationRow.data_source || observationPayload(observationRow).data_source,
     source_timestamp: asIso(
-      observationRow.source_timestamp || observationPayload(observationRow).source_timestamp
+      observationRow.source_timestamp || observationPayload(observationRow).source_timestamp,
     ),
-    received_at: asIso(observationRow.received_at || observationPayload(observationRow).received_at),
+    received_at: asIso(
+      observationRow.received_at || observationPayload(observationRow).received_at,
+    ),
   };
   const sourceTimestampMs = new Date(observation.source_timestamp || 0).getTime();
   const previousTimestampMs = new Date(state.last_source_timestamp || 0).getTime();
@@ -120,7 +127,7 @@ export function evaluateLanternRecoveryObservation(state = {}, observationRow = 
   const decision = classifyStreetlight(
     observation,
     recoveryContext(activeRuleId, observation, options),
-    config
+    config,
   );
   if (!decision.quality?.classifiable) {
     return { eligible: false, reason: decision.quality?.reason || 'not_classifiable', decision };
@@ -159,7 +166,7 @@ export function planLanternRecoveryObservations(state, observations = []) {
       ...observationPayload(observation),
       data_source: observation.data_source || observationPayload(observation).data_source,
       source_timestamp: asIso(
-        observation.source_timestamp || observationPayload(observation).source_timestamp
+        observation.source_timestamp || observationPayload(observation).source_timestamp,
       ),
       received_at: asIso(observation.received_at || observationPayload(observation).received_at),
     };
@@ -170,27 +177,24 @@ export function planLanternRecoveryObservations(state, observations = []) {
       continue;
     }
     const config = streetlightConfigForSource(payload.data_source);
-    const decision = classifyStreetlight(
-      payload,
-      recoveryContext(activeRuleId, payload),
-      config
-    );
+    const decision = classifyStreetlight(payload, recoveryContext(activeRuleId, payload), config);
     if (!decision.quality?.classifiable) {
       lastReason = decision.quality?.reason || 'not_classifiable';
       continue;
     }
     const transition = reduceStreetlightLifecycle(workingState, decision, config);
     finalEvaluation = { observation, decision, transition, config };
-    if (!recovery
-      && workingState.active_rule_id === activeRuleId
-      && decision.primary_rule_id === requiredRuleId
-      && transition.action === 'resolved') {
+    if (
+      !recovery &&
+      workingState.active_rule_id === activeRuleId &&
+      decision.primary_rule_id === requiredRuleId &&
+      transition.action === 'resolved'
+    ) {
       recovery = finalEvaluation;
     }
     workingState = { ...workingState, ...transition };
-    lastReason = decision.primary_rule_id === requiredRuleId
-      ? transition.action
-      : 'recovery_rule_mismatch';
+    lastReason =
+      decision.primary_rule_id === requiredRuleId ? transition.action : 'recovery_rule_mismatch';
   }
   if (!recovery) return { proposal: null, reason: lastReason };
   if (workingState.active_rule_id) {
@@ -227,7 +231,8 @@ async function loadActiveLanternStates({ identityKeys = [], limit = null } = {})
 async function loadNewerObservations(states = []) {
   if (!states.length) return new Map();
   const identities = states.map((state) => state.identity_key);
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT o.*
     FROM canonical_node_observations o
     JOIN streetlight_rule_states s ON s.identity_key = o.identity_key
@@ -236,10 +241,12 @@ async function loadNewerObservations(states = []) {
       AND s.active_rule_id IN ('R08', 'R09')
       AND o.source_timestamp > s.last_source_timestamp
     ORDER BY o.identity_key ASC, o.source_timestamp ASC, o.id ASC
-  `, {
-    replacements: { identities },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { identities },
+      type: QueryTypes.SELECT,
+    },
+  );
   const byIdentity = new Map();
   for (const row of rows) {
     const key = normalizeIdentity(row.identity_key);
@@ -278,24 +285,33 @@ async function appendNewerStoredSelmosObservations(states = [], byIdentity = new
     if (!Number.isFinite(sourceMs) || sourceMs <= previousMs) continue;
     const key = normalizeIdentity(state.identity_key);
     const existing = byIdentity.get(key) || [];
-    const alreadyCanonical = existing.some((candidate) => (
-      String(candidate.data_source || '') === observation.data_source
-      && new Date(candidate.source_timestamp || 0).getTime() === sourceMs
-      && String(candidate.message_id || '') === String(observation.message_id || '')
-    ));
+    const alreadyCanonical = existing.some(
+      (candidate) =>
+        String(candidate.data_source || '') === observation.data_source &&
+        new Date(candidate.source_timestamp || 0).getTime() === sourceMs &&
+        String(candidate.message_id || '') === String(observation.message_id || ''),
+    );
     if (!alreadyCanonical) existing.push(observation);
-    existing.sort((left, right) => (
-      new Date(left.source_timestamp || 0).getTime() - new Date(right.source_timestamp || 0).getTime()
-      || Number(left.id || Number.MAX_SAFE_INTEGER) - Number(right.id || Number.MAX_SAFE_INTEGER)
-    ));
+    existing.sort(
+      (left, right) =>
+        new Date(left.source_timestamp || 0).getTime() -
+          new Date(right.source_timestamp || 0).getTime() ||
+        Number(left.id || Number.MAX_SAFE_INTEGER) - Number(right.id || Number.MAX_SAFE_INTEGER),
+    );
     byIdentity.set(key, existing);
   }
   return byIdentity;
 }
 
 async function loadMetadata(states = []) {
-  const identities = [...new Set(states.flatMap((state) => [state.identity_key, state.node_id])
-    .map(normalizeIdentity).filter(Boolean))];
+  const identities = [
+    ...new Set(
+      states
+        .flatMap((state) => [state.identity_key, state.node_id])
+        .map(normalizeIdentity)
+        .filter(Boolean),
+    ),
+  ];
   if (!identities.length) return new Map();
   const rows = await SelmosNodeStatus.findAll({
     attributes: ['node_id', 'parliament', 'street_code'],
@@ -331,8 +347,10 @@ async function applyProposal(proposal) {
     });
     if (!current) return { applied: false, reason: 'state_missing' };
     const currentValues = current.get({ plain: true });
-    if (currentValues.status !== 'ACTIVE'
-      || currentValues.active_rule_id !== proposal.state.active_rule_id) {
+    if (
+      currentValues.status !== 'ACTIVE' ||
+      currentValues.active_rule_id !== proposal.state.active_rule_id
+    ) {
       return { applied: false, reason: 'state_changed' };
     }
 
@@ -341,46 +359,54 @@ async function applyProposal(proposal) {
       let observation = proposedObservation.id
         ? await CanonicalNodeObservation.findByPk(proposedObservation.id, { transaction })
         : null;
-      if (!observation && proposedObservation.reconciliation_source === 'selmos_node_status_raw_snapshot') {
+      if (
+        !observation &&
+        proposedObservation.reconciliation_source === 'selmos_node_status_raw_snapshot'
+      ) {
         const payload = observationPayload(proposedObservation);
         observation = await CanonicalNodeObservation.findOne({
           where: {
             identity_key: currentValues.identity_key,
             data_source: proposedObservation.data_source,
             source_timestamp: proposedObservation.source_timestamp,
-            message_id: proposedObservation.message_id == null
-              ? { [Op.is]: null }
-              : proposedObservation.message_id,
+            message_id:
+              proposedObservation.message_id == null
+                ? { [Op.is]: null }
+                : proposedObservation.message_id,
           },
           transaction,
         });
         if (!observation) {
-          observation = await CanonicalNodeObservation.create({
-            identity_key: currentValues.identity_key,
-            node_id: proposedObservation.node_id || currentValues.node_id,
-            data_source: proposedObservation.data_source,
-            source_timestamp: proposedObservation.source_timestamp,
-            received_at: proposedObservation.received_at,
-            message_id: proposedObservation.message_id || null,
-            parse_ok: proposedObservation.parse_ok === true,
-            parse_errors: proposedObservation.parse_errors || [],
-            normalizer_version: proposedObservation.normalizer_version,
-            canonical_payload: payload,
-            raw_payload: proposedObservation.raw_payload || payload.raw_input || null,
-            raw_text: null,
-          }, { transaction });
+          observation = await CanonicalNodeObservation.create(
+            {
+              identity_key: currentValues.identity_key,
+              node_id: proposedObservation.node_id || currentValues.node_id,
+              data_source: proposedObservation.data_source,
+              source_timestamp: proposedObservation.source_timestamp,
+              received_at: proposedObservation.received_at,
+              message_id: proposedObservation.message_id || null,
+              parse_ok: proposedObservation.parse_ok === true,
+              parse_errors: proposedObservation.parse_errors || [],
+              normalizer_version: proposedObservation.normalizer_version,
+              canonical_payload: payload,
+              raw_payload: proposedObservation.raw_payload || payload.raw_input || null,
+              raw_text: null,
+            },
+            { transaction },
+          );
         }
       }
       if (!observation) return { applied: false, reason: 'observation_missing' };
       observations.push(observation);
     }
-    observations.sort((left, right) => (
-      new Date(left.source_timestamp || 0).getTime() - new Date(right.source_timestamp || 0).getTime()
-      || Number(left.id) - Number(right.id)
-    ));
+    observations.sort(
+      (left, right) =>
+        new Date(left.source_timestamp || 0).getTime() -
+          new Date(right.source_timestamp || 0).getTime() || Number(left.id) - Number(right.id),
+    );
     const replayed = planLanternRecoveryObservations(
       currentValues,
-      observations.map((observation) => observation.get({ plain: true }))
+      observations.map((observation) => observation.get({ plain: true })),
     );
     if (!replayed.proposal) return { applied: false, reason: replayed.reason };
     const recovery = replayed.proposal.recovery;
@@ -400,34 +426,40 @@ async function applyProposal(proposal) {
       observation_id: finalObservation.id,
     };
     const finalDecision = lifecycleDecision(final.decision, finalTransition);
-    await StreetlightRuleEvent.create({
-      identity_key: currentValues.identity_key,
-      node_id: recoveryObservation.node_id || currentValues.node_id,
-      data_source: recoveryObservation.data_source,
-      rule_id: currentValues.active_rule_id,
-      transition: 'RESOLVED',
-      occurred_at: occurredAt,
-      source_timestamp: recoveryObservation.source_timestamp,
-      rule_version: recovery.decision.engine_version,
-      config_version: recovery.decision.config_version,
-      evidence: recoveryDecision,
-      observation_id: recoveryObservation.id,
-    }, { transaction });
+    await StreetlightRuleEvent.create(
+      {
+        identity_key: currentValues.identity_key,
+        node_id: recoveryObservation.node_id || currentValues.node_id,
+        data_source: recoveryObservation.data_source,
+        rule_id: currentValues.active_rule_id,
+        transition: 'RESOLVED',
+        occurred_at: occurredAt,
+        source_timestamp: recoveryObservation.source_timestamp,
+        rule_version: recovery.decision.engine_version,
+        config_version: recovery.decision.config_version,
+        evidence: recoveryDecision,
+        observation_id: recoveryObservation.id,
+      },
+      { transaction },
+    );
 
-    await current.update({
-      data_source: finalObservation.data_source || currentValues.data_source,
-      active_rule_id: null,
-      status: finalState.status,
-      candidate_rule_id: null,
-      candidate_count: 0,
-      clear_count: 0,
-      first_active_at: null,
-      last_source_timestamp: finalState.last_source_timestamp,
-      last_evaluated_at: finalState.last_evaluated_at,
-      rule_version: final.decision.engine_version,
-      config_version: final.decision.config_version,
-      latest_decision: finalDecision,
-    }, { transaction });
+    await current.update(
+      {
+        data_source: finalObservation.data_source || currentValues.data_source,
+        active_rule_id: null,
+        status: finalState.status,
+        candidate_rule_id: null,
+        candidate_count: 0,
+        clear_count: 0,
+        first_active_at: null,
+        last_source_timestamp: finalState.last_source_timestamp,
+        last_evaluated_at: finalState.last_evaluated_at,
+        rule_version: final.decision.engine_version,
+        config_version: final.decision.config_version,
+        latest_decision: finalDecision,
+      },
+      { transaction },
+    );
 
     const alertKey = `streetlight:v2:${currentValues.identity_key}:${currentValues.active_rule_id}`;
     const alerts = await DeviceAlert.findAll({
@@ -440,20 +472,23 @@ async function applyProposal(proposal) {
     });
     const resolvedAt = new Date();
     for (const alert of alerts) {
-      await alert.update({
-        status: 'resolved',
-        state: 'cleared',
-        alarm: false,
-        resolved_at: resolvedAt,
-        resolved_by: 'streetlight_v2_reconciliation',
-        latest_payload: {
-          ...(alert.latest_payload || {}),
-          resolution_reason: 'healthy_lantern_observation',
-          recovery_rule_id: recovery.decision.primary_rule_id,
-          recovery_observation_id: recoveryObservation.id,
-          reconciled_at: resolvedAt.toISOString(),
+      await alert.update(
+        {
+          status: 'resolved',
+          state: 'cleared',
+          alarm: false,
+          resolved_at: resolvedAt,
+          resolved_by: 'streetlight_v2_reconciliation',
+          latest_payload: {
+            ...(alert.latest_payload || {}),
+            resolution_reason: 'healthy_lantern_observation',
+            recovery_rule_id: recovery.decision.primary_rule_id,
+            recovery_observation_id: recoveryObservation.id,
+            reconciled_at: resolvedAt.toISOString(),
+          },
         },
-      }, { transaction });
+        { transaction },
+      );
     }
 
     return {
@@ -506,7 +541,7 @@ export async function reconcileActiveLanternFaults({
     increment(beforeByRule, state.active_rule_id);
     const planned = planLanternRecoveryObservations(
       state,
-      observationsByIdentity.get(normalizeIdentity(state.identity_key)) || []
+      observationsByIdentity.get(normalizeIdentity(state.identity_key)) || [],
     );
     if (!planned.proposal) {
       increment(skippedByReason, planned.reason);
@@ -529,7 +564,8 @@ export async function reconcileActiveLanternFaults({
   }
   const applied = applyResults.filter((result) => result.applied);
   const applySkippedByReason = {};
-  applyResults.filter((result) => !result.applied)
+  applyResults
+    .filter((result) => !result.applied)
     .forEach((result) => increment(applySkippedByReason, result.reason));
 
   const afterStates = apply ? await loadActiveLanternStates({ identityKeys, limit: null }) : [];

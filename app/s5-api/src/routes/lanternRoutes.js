@@ -4,7 +4,7 @@ import {
   getLanternById,
   getLanternByEui64,
   getLanternList,
-  getLanternGPSByEui64, 
+  getLanternGPSByEui64,
 } from '../controllers/lanternController.js';
 
 const router = Router();

@@ -1,8 +1,5 @@
 // s5-api/src/services/otbrCommissioningAdapter.js
-import {
-  publishFTDRegistration,
-  publishOtbrCommission,
-} from './mqttHandler.js';
+import { publishFTDRegistration, publishOtbrCommission } from './mqttHandler.js';
 
 export const OTBR_TYPES = {
   NODE_OTBR: 'NODE_OTBR',
@@ -17,13 +14,7 @@ export const OTBR_TYPES = {
  * Any legacy Raspberry Pi naming is normalized to R5_OTBR.
  */
 export function normalizeOtbrType(otbr) {
-  const raw = String(
-    otbr?.otbr_type ||
-    otbr?.type ||
-    otbr?.platform ||
-    otbr?.mode ||
-    ''
-  )
+  const raw = String(otbr?.otbr_type || otbr?.type || otbr?.platform || otbr?.mode || '')
     .trim()
     .toUpperCase()
     .replace(/-/g, '_');
@@ -61,11 +52,7 @@ export function normalizeOtbrType(otbr) {
  *   Uses existing publishFTDRegistration()
  *   Topic: otbr/{otbr_id}/register_ftd
  */
-export async function sendCommissioningToOtbr({
-  otbr,
-  request_id,
-  targets,
-}) {
+export async function sendCommissioningToOtbr({ otbr, request_id, targets }) {
   if (!otbr) {
     throw new Error('OTBR is required');
   }

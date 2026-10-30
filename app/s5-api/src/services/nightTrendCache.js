@@ -70,28 +70,43 @@ async function createCache() {
       RETURN NULL;
     END $$
   `);
-  const [{ present }] = await sequelize.query(`
+  const [{ present }] = await sequelize.query(
+    `
     SELECT count(*)::int AS present FROM pg_trigger
     WHERE tgrelid = 'night_operation_lantern_daily'::regclass
       AND tgname IN ('night_trend_mark_changed', 'night_trend_forget_all')
-  `, { type: QueryTypes.SELECT });
+  `,
+    { type: QueryTypes.SELECT },
+  );
   if (present === 2) return;
   // Never hold up the night job (or start-up) for this: without the lock in
   // 3 s, try again later and serve uncached meanwhile.
   await sequelize.transaction(async (transaction) => {
     await sequelize.query("SET LOCAL lock_timeout = '3s'", { transaction });
-    await sequelize.query('DROP TRIGGER IF EXISTS night_trend_mark_changed ON night_operation_lantern_daily', { transaction });
-    await sequelize.query('DROP TRIGGER IF EXISTS night_trend_forget_all ON night_operation_lantern_daily', { transaction });
-    await sequelize.query(`
+    await sequelize.query(
+      'DROP TRIGGER IF EXISTS night_trend_mark_changed ON night_operation_lantern_daily',
+      { transaction },
+    );
+    await sequelize.query(
+      'DROP TRIGGER IF EXISTS night_trend_forget_all ON night_operation_lantern_daily',
+      { transaction },
+    );
+    await sequelize.query(
+      `
       CREATE TRIGGER night_trend_mark_changed
       AFTER INSERT OR UPDATE OR DELETE ON night_operation_lantern_daily
       FOR EACH ROW EXECUTE FUNCTION night_trend_mark_changed()
-    `, { transaction });
-    await sequelize.query(`
+    `,
+      { transaction },
+    );
+    await sequelize.query(
+      `
       CREATE TRIGGER night_trend_forget_all
       AFTER TRUNCATE ON night_operation_lantern_daily
       FOR EACH STATEMENT EXECUTE FUNCTION night_trend_forget_all()
-    `, { transaction });
+    `,
+      { transaction },
+    );
     // Rows kept before the trigger stood cannot be vouched for.
     await sequelize.query(`DELETE FROM ${ROWS}`, { transaction });
   });
@@ -101,12 +116,15 @@ async function createCache() {
 // RETRY_SETUP_MS; until then the trend is built as before, uncached.
 export async function nightTrendCacheReady() {
   if (!setup && Date.now() - setupFailedAt >= RETRY_SETUP_MS) {
-    setup = createCache().then(() => true, (error) => {
-      console.warn('[night-trend-cache] not available:', error.message);
-      setupFailedAt = Date.now();
-      setup = null;
-      return false;
-    });
+    setup = createCache().then(
+      () => true,
+      (error) => {
+        console.warn('[night-trend-cache] not available:', error.message);
+        setupFailedAt = Date.now();
+        setup = null;
+        return false;
+      },
+    );
   }
   return setup ? setup : false;
 }
@@ -115,14 +133,17 @@ export async function nightTrendCacheReady() {
 // row is still good.
 export async function readNightTrendRows({ scope, logic, dates }) {
   if (!dates.length || !(await nightTrendCacheReady())) return new Map();
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT c.operation_date::text AS operation_date, c.row
     FROM ${ROWS} c
     WHERE c.scope = :scope
       AND c.logic = :logic
       AND c.operation_date IN (:dates)
       AND c.changes = (SELECT count(*) FROM ${CHANGES} x WHERE x.operation_date = c.operation_date)
-  `, { replacements: { scope, logic, dates }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { scope, logic, dates }, type: QueryTypes.SELECT },
+  );
   return new Map(rows.map((row) => [row.operation_date, row.row]));
 }
 
@@ -131,26 +152,35 @@ export async function readNightTrendRows({ scope, logic, dates }) {
 // time), never a stale row passing as current.
 export async function nightChangeCounts(dates) {
   if (!dates.length || !(await nightTrendCacheReady())) return null;
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT d::date::text AS operation_date,
       (SELECT count(*) FROM ${CHANGES} x WHERE x.operation_date = d::date)::int AS changes
     FROM unnest(CAST(:dates AS date[])) AS d
-  `, { replacements: { dates: `{${dates.join(',')}}` }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { dates: `{${dates.join(',')}}` }, type: QueryTypes.SELECT },
+  );
   return new Map(rows.map((row) => [row.operation_date, row.changes]));
 }
 
 export async function storeNightTrendRow({ scope, logic, date, changes, row }) {
-  await sequelize.query(`
+  await sequelize.query(
+    `
     INSERT INTO ${ROWS} (scope, logic, operation_date, changes, built_at, row)
     VALUES (:scope, :logic, :date, :changes, now(), CAST(:row AS jsonb))
     ON CONFLICT (scope, logic, operation_date) DO UPDATE
       SET changes = excluded.changes, built_at = excluded.built_at, row = excluded.row
-  `, { replacements: { scope, logic, date, changes, row: row ? JSON.stringify(row) : null } });
+  `,
+    { replacements: { scope, logic, date, changes, row: row ? JSON.stringify(row) : null } },
+  );
 }
 
 // Rows built by code that is no longer running, kept for a day in case of a
 // roll-back.
 export async function forgetOtherLogic(logic) {
   if (!(await nightTrendCacheReady())) return;
-  await sequelize.query(`DELETE FROM ${ROWS} WHERE logic <> :logic AND built_at < now() - interval '1 day'`, { replacements: { logic } });
+  await sequelize.query(
+    `DELETE FROM ${ROWS} WHERE logic <> :logic AND built_at < now() - interval '1 day'`,
+    { replacements: { logic } },
+  );
 }

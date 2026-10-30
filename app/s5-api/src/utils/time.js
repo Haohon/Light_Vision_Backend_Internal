@@ -13,7 +13,8 @@ export function ensureTsMs(payload) {
   if (Number.isFinite(ts) && ts > 0) return ts > 1e12 ? ts : Math.round(ts * 1000);
 
   // 3) ISO-ish fields (with timezone)
-  const iso = payload?.updated_at || payload?.created_at || payload?.time_stamp || payload?.last_seen;
+  const iso =
+    payload?.updated_at || payload?.created_at || payload?.time_stamp || payload?.last_seen;
   if (typeof iso === 'string') {
     const p = Date.parse(iso);
     if (!Number.isNaN(p)) return p;

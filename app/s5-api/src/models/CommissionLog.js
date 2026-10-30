@@ -44,7 +44,7 @@ const CommissionLog = sequelize.define(
   {
     tableName: 'commission_logs',
     timestamps: false,
-  }
+  },
 );
 
 export default CommissionLog;

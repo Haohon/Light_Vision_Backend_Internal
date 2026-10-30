@@ -10,39 +10,17 @@ function normalizeLanternPayload(body = {}) {
   return {
     ...body,
 
-    lantern_id:
-      body.lantern_id ??
-      body.lanternId ??
-      body.lanternID ??
-      '',
+    lantern_id: body.lantern_id ?? body.lanternId ?? body.lanternID ?? '',
 
-    eui64:
-      body.eui64 ??
-      body.EUI64 ??
-      body.target_value ??
-      '',
+    eui64: body.eui64 ?? body.EUI64 ?? body.target_value ?? '',
 
-    node_class:
-      body.node_class ??
-      body.nodeClass ??
-      body.node_type ??
-      body.nodeType ??
-      'NODE_FTD',
+    node_class: body.node_class ?? body.nodeClass ?? body.node_type ?? body.nodeType ?? 'NODE_FTD',
 
-    otbr_id:
-      body.otbr_id ??
-      body.otbrId ??
-      '',
+    otbr_id: body.otbr_id ?? body.otbrId ?? '',
 
-    lat:
-      body.lat ??
-      body.location_lat ??
-      null,
+    lat: body.lat ?? body.location_lat ?? null,
 
-    lon:
-      body.lon ??
-      body.location_lon ??
-      null,
+    lon: body.lon ?? body.location_lon ?? null,
   };
 }
 

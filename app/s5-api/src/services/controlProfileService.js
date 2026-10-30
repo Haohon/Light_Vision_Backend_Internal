@@ -35,13 +35,20 @@ const LAMP_COMMANDS = Object.freeze({ 0: 'OFF', 1: 'ON', 2: 'DIM' });
 const GROUP_OWNER_PREFIX = '__GROUP__:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
-const storedOverridesEnabled = () => ['1', 'true', 'yes', 'on'].includes(
-  String(process.env.CONTROL_PROFILE_STORED_OVERRIDES || '').trim().toLowerCase(),
-);
-const upper = (value) => String(value ?? '').trim().toUpperCase();
+const storedOverridesEnabled = () =>
+  ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.CONTROL_PROFILE_STORED_OVERRIDES || '')
+      .trim()
+      .toLowerCase(),
+  );
+const upper = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 const stageMinute = (stage) => Number(stage?.h || 0) * 60 + Number(stage?.m || 0);
 const isStageEnabled = (key, stage) => !OPTIONAL_STAGE_KEYS.has(key) || stage?.en === true;
-const mytMinuteOfDay = (atMs) => Math.floor((((atMs + MYT_OFFSET_MS) % 86400000) + 86400000) % 86400000 / 60000);
+const mytMinuteOfDay = (atMs) =>
+  Math.floor(((((atMs + MYT_OFFSET_MS) % 86400000) + 86400000) % 86400000) / 60000);
 
 // Brightness to target: 0 is OFF, 100 or more ON, anything between DIM.
 export const targetForLevel = (level) => {
@@ -60,11 +67,14 @@ export function controlTargetAt(profile = {}, atMs = Date.now()) {
   const onMinute = stageMinute(profile.t_on);
   const offMinute = stageMinute(profile.t_off);
   const wraps = onMinute > offMinute;
-  const inWindow = wraps ? (minute >= onMinute || minute < offMinute) : (minute >= onMinute && minute < offMinute);
+  const inWindow = wraps
+    ? minute >= onMinute || minute < offMinute
+    : minute >= onMinute && minute < offMinute;
   if (!inWindow) return { target: 'OFF', level: 0, stage: 't_off' };
   const activeMinute = wraps && minute < offMinute ? minute + 1440 : minute;
-  const stages = STAGE_KEYS
-    .filter((key) => key !== 't_off' && profile[key] && isStageEnabled(key, profile[key]))
+  const stages = STAGE_KEYS.filter(
+    (key) => key !== 't_off' && profile[key] && isStageEnabled(key, profile[key]),
+  )
     .map((key) => {
       let at = stageMinute(profile[key]);
       if (wraps && at < onMinute) at += 1440;
@@ -93,12 +103,15 @@ async function readStoredOverrides() {
   const rows = await LanternProfile.findAll({ raw: true });
   for (const row of rows) {
     const set = Array.isArray(row.profiles) ? row.profiles : [];
-    const index = Number.isInteger(Number(row.active_profile)) ? Number(row.active_profile) : DEFAULT_CONTROL_PROFILE;
+    const index = Number.isInteger(Number(row.active_profile))
+      ? Number(row.active_profile)
+      : DEFAULT_CONTROL_PROFILE;
     const profile = set.find((entry) => Number(entry?.p_id) === index) || set[index];
     if (!profile) continue;
     const owner = String(row.lantern_id || '');
     const entry = { index, profile };
-    if (owner.startsWith(GROUP_OWNER_PREFIX)) groups[upper(owner.slice(GROUP_OWNER_PREFIX.length))] = entry;
+    if (owner.startsWith(GROUP_OWNER_PREFIX))
+      groups[upper(owner.slice(GROUP_OWNER_PREFIX.length))] = entry;
     else if (owner) lanterns[upper(owner)] = entry;
   }
   return { lanterns, groups };
@@ -135,7 +148,12 @@ export function manualCommandOf(point = {}, nowMs = Date.now()) {
   const command = LAMP_COMMANDS[Number(point.lamp_ctrl)];
   if (!command || point.lamp_ctrl === null || point.lamp_ctrl === undefined) return null;
   const seenMs = Date.parse(point.last_seen || '');
-  if (!Number.isFinite(seenMs) || isAheadOfClock(seenMs, nowMs) || nowMs - seenMs > MANUAL_MAX_AGE_MS) return null;
+  if (
+    !Number.isFinite(seenMs) ||
+    isAheadOfClock(seenMs, nowMs) ||
+    nowMs - seenMs > MANUAL_MAX_AGE_MS
+  )
+    return null;
   return command;
 }
 
@@ -164,7 +182,8 @@ export function controlOf(point = {}, controlProfiles = {}, nowMs = Date.now()) 
 }
 
 // Out of service under a field report: not expected to light, not counted.
-const isOutOfService = (point = {}) => Boolean(point.field_report_id) || point.field_report_hidden === true;
+const isOutOfService = (point = {}) =>
+  Boolean(point.field_report_id) || point.field_report_hidden === true;
 
 export function countControlTargets(points = [], controlProfiles = {}, nowMs = Date.now()) {
   const counts = { ON: 0, DIM: 0, OFF: 0, TIMETABLE: 0, MANUAL: 0 };

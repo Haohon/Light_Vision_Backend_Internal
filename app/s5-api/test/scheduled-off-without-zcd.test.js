@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { classifyStreetlightV2, DEFAULT_V2_CONFIG } from '../src/services/streetlightRuleEngineV2.js';
+import {
+  classifyStreetlightV2,
+  DEFAULT_V2_CONFIG,
+} from '../src/services/streetlightRuleEngineV2.js';
 
 /*
  * SELMOS's bulk status feed carries no ZCD register, and the rule ladder's
@@ -29,11 +32,12 @@ const observation = (overrides = {}) => ({
   ...overrides,
 });
 
-const classify = (obs, context = {}) => classifyStreetlightV2(
-  obs,
-  { now: new Date(), effective_command: 'OFF', ...context },
-  DEFAULT_V2_CONFIG,
-);
+const classify = (obs, context = {}) =>
+  classifyStreetlightV2(
+    obs,
+    { now: new Date(), effective_command: 'OFF', ...context },
+    DEFAULT_V2_CONFIG,
+  );
 
 test('the daytime feeder cut is Normal OFF even when ZCD is absent', () => {
   const decision = classify(observation(), { expected_on: false });

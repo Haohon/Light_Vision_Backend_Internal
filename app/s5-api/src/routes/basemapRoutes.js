@@ -9,7 +9,7 @@ router.get('/:theme/:zoom/:x/:y.png', async (req, res) => {
       String(req.params.theme || '').toLowerCase(),
       req.params.zoom,
       req.params.x,
-      req.params.y
+      req.params.y,
     );
     return res
       .status(200)

@@ -11,14 +11,21 @@ import { RULE_CATALOG, RULESET_VERSION } from '../../services/streetlightRuleEng
 import { CLUSTER_KIND } from '../../services/blackoutClusterService.js';
 import { optionalAccountUser } from '../../middleware/accountAccess.js';
 import { seesMapDiagnostics } from '../../config/accountPermissions.js';
-import { BLACKOUT_CONFIG, isWithinBlackoutActiveWindow } from '../../services/blackoutClassifier.js';
+import {
+  BLACKOUT_CONFIG,
+  isWithinBlackoutActiveWindow,
+} from '../../services/blackoutClassifier.js';
 import {
   isFreshObservationTime,
   isUsableObservationTime,
   LIVE_HEARTBEAT_FRESH_SECONDS,
   toNumber,
 } from './shared.js';
-import { buildLanternVisualizationResponse, incidentSeverity, queryLanternVisualizationRows } from './visualizationRows.js';
+import {
+  buildLanternVisualizationResponse,
+  incidentSeverity,
+  queryLanternVisualizationRows,
+} from './visualizationRows.js';
 import { sendOverviewWire, withFreshOverviewOverlay } from './overviewOverlay.js';
 import {
   countOverviewWarnings,
@@ -57,13 +64,14 @@ function refreshOverviewSnapshotInBackground(query, key) {
   overviewBackgroundRefreshes.add(key);
   // Same handler, discarded response: the side effect wanted is the cache
   // write, exactly as overviewWarmCron does it.
-  const res = { json: () => {}, status() { return this; } };
+  const res = {
+    json: () => {},
+    status() {
+      return this;
+    },
+  };
   overviewRefreshLane = overviewRefreshLane
-    .then(() => lanternOverview(
-      { query: { ...query }, forceOverviewRebuild: true },
-      res,
-      () => {},
-    ))
+    .then(() => lanternOverview({ query: { ...query }, forceOverviewRebuild: true }, res, () => {}))
     .catch((error) => {
       console.warn('[overview] background refresh failed:', error?.message || error);
     })
@@ -94,12 +102,20 @@ export async function lanternOverview(req, res, next) {
       if (cachedOverview.shouldRefresh) {
         refreshOverviewSnapshotInBackground(query, cachedOverview.key);
       }
-      const freshSnapshot = await withFreshOverviewOverlay(cachedOverview.snapshot, cachedOverview.key, overlayOptions);
+      const freshSnapshot = await withFreshOverviewOverlay(
+        cachedOverview.snapshot,
+        cachedOverview.key,
+        overlayOptions,
+      );
       return sendOverviewWire(req, res, freshSnapshot, query, cachedOverview.key, overlayOptions);
     }
     if (cachedOverview.inFlight) {
       const sharedSnapshot = await cachedOverview.inFlight;
-      const freshSnapshot = await withFreshOverviewOverlay(sharedSnapshot, cachedOverview.key, overlayOptions);
+      const freshSnapshot = await withFreshOverviewOverlay(
+        sharedSnapshot,
+        cachedOverview.key,
+        overlayOptions,
+      );
       return sendOverviewWire(req, res, freshSnapshot, query, cachedOverview.key, overlayOptions);
     }
     pendingBuild = beginOverviewSnapshotBuild(cachedOverview.key);
@@ -130,7 +146,11 @@ export async function lanternOverview(req, res, next) {
       const operationalGroup = String(props.blackout_group_id || props.group_id || '').trim();
       const zoneName = operationalGroup || jalanName || parlimenName || 'Unknown';
       const zoneKey = `${parlimenName.toUpperCase()}|${zoneName.toUpperCase()}`;
-      const status = resolveOverviewLanternStatus(props, resolveOverviewControllerStatus(props, nowMs), nowMs);
+      const status = resolveOverviewLanternStatus(
+        props,
+        resolveOverviewControllerStatus(props, nowMs),
+        nowMs,
+      );
       const latestMs = Date.parse(props.latest_update_at || '');
 
       if (!zoneMap.has(zoneKey)) {
@@ -193,7 +213,16 @@ export async function lanternOverview(req, res, next) {
       if (!Number.isNaN(latestMs)) zone.latest_ms = Math.max(zone.latest_ms, latestMs);
 
       const rawIssue = String(status || '').toLowerCase();
-      const isDisplayIssue = ['blackout', 'power_loss', 'supply_fault', 'faulty', 'day_burning', 'node_fault', 'sensor_fault', 'asset_fault'].includes(rawIssue);
+      const isDisplayIssue = [
+        'blackout',
+        'power_loss',
+        'supply_fault',
+        'faulty',
+        'day_burning',
+        'node_fault',
+        'sensor_fault',
+        'asset_fault',
+      ].includes(rawIssue);
 
       if (isDisplayIssue) {
         const type = rawIssue === 'power_cut' ? 'power_loss' : rawIssue;
@@ -230,52 +259,56 @@ export async function lanternOverview(req, res, next) {
       }
     }
 
-    let zones = [...zoneMap.values()].map((zone) => {
-      const availability = zone.total > 0
-        ? ((zone.total - zone.offline) / zone.total) * 100
-        : 0;
-      return {
-        zone_id: zone.zone_id,
-        zone_name: zone.zone_name,
-        jalan: zone.jalan,
-        parlimen: zone.parlimen,
-        total: zone.total,
-        expected_on: zone.expected_on,
-        active: zone.active,
-        on: zone.on,
-        off: zone.off,
-        offline: zone.offline,
-        blackout: zone.blackout,
-        power_loss: zone.power_loss,
-        supply_fault: zone.supply_fault,
-        day_burner: zone.day_burner,
-        node_fault: zone.node_fault,
-        sensor_fault: zone.sensor_fault,
-        asset_fault: zone.asset_fault,
-        dim: zone.dim,
-        faulty: zone.faulty,
-        under_observation: zone.under_observation,
-        availability_percent: Number(availability.toFixed(1)),
-        severity: overviewSeverity({
-          blackout: zone.blackout,
-          powerLoss: zone.power_loss,
-          supplyFault: zone.supply_fault,
-          faulty: zone.faulty,
+    let zones = [...zoneMap.values()]
+      .map((zone) => {
+        const availability = zone.total > 0 ? ((zone.total - zone.offline) / zone.total) * 100 : 0;
+        return {
+          zone_id: zone.zone_id,
+          zone_name: zone.zone_name,
+          jalan: zone.jalan,
+          parlimen: zone.parlimen,
           total: zone.total,
-        }),
-        center: zone.coord_count
-          ? { lat: Number((zone.lat_sum / zone.coord_count).toFixed(6)), lng: Number((zone.lon_sum / zone.coord_count).toFixed(6)) }
-          : null,
-        latest_update: zone.latest_ms ? new Date(zone.latest_ms).toISOString() : null,
-      };
-    }).sort((a, b) =>
-      b.blackout - a.blackout ||
-      b.power_loss - a.power_loss ||
-      b.supply_fault - a.supply_fault ||
-      b.faulty - a.faulty ||
-      (b.blackout + b.faulty) - (a.blackout + a.faulty) ||
-      a.zone_name.localeCompare(b.zone_name)
-    );
+          expected_on: zone.expected_on,
+          active: zone.active,
+          on: zone.on,
+          off: zone.off,
+          offline: zone.offline,
+          blackout: zone.blackout,
+          power_loss: zone.power_loss,
+          supply_fault: zone.supply_fault,
+          day_burner: zone.day_burner,
+          node_fault: zone.node_fault,
+          sensor_fault: zone.sensor_fault,
+          asset_fault: zone.asset_fault,
+          dim: zone.dim,
+          faulty: zone.faulty,
+          under_observation: zone.under_observation,
+          availability_percent: Number(availability.toFixed(1)),
+          severity: overviewSeverity({
+            blackout: zone.blackout,
+            powerLoss: zone.power_loss,
+            supplyFault: zone.supply_fault,
+            faulty: zone.faulty,
+            total: zone.total,
+          }),
+          center: zone.coord_count
+            ? {
+                lat: Number((zone.lat_sum / zone.coord_count).toFixed(6)),
+                lng: Number((zone.lon_sum / zone.coord_count).toFixed(6)),
+              }
+            : null,
+          latest_update: zone.latest_ms ? new Date(zone.latest_ms).toISOString() : null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.blackout - a.blackout ||
+          b.power_loss - a.power_loss ||
+          b.supply_fault - a.supply_fault ||
+          b.faulty - a.faulty ||
+          b.blackout + b.faulty - (a.blackout + a.faulty) ||
+          a.zone_name.localeCompare(b.zone_name),
+      );
 
     // Blackout is a persisted group lifecycle. Overlay active database
     // incidents onto the live electrical snapshot so all screens consume the
@@ -288,20 +321,19 @@ export async function lanternOverview(req, res, next) {
           source: 'streetlight_v2',
           status: { [Op.in]: ['active', 'acknowledged'] },
           last_seen_at: {
-            [Op.gte]: new Date(
-              nowMs - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000
-            ),
+            [Op.gte]: new Date(nowMs - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000),
             [Op.lte]: evaluatedAt,
           },
         },
         order: [['last_seen_at', 'DESC']],
         raw: true,
       });
-      const normalizedScope = (value) => String(value || '')
-        .trim()
-        .toUpperCase()
-        .replace(/^PARLIMEN\s+/, '')
-        .replace(/[^A-Z0-9]+/g, '');
+      const normalizedScope = (value) =>
+        String(value || '')
+          .trim()
+          .toUpperCase()
+          .replace(/^PARLIMEN\s+/, '')
+          .replace(/[^A-Z0-9]+/g, '');
       // Stored blackout rows are lifecycle history. More than one older row
       // can remain active/acknowledged for the same group, but the live
       // overview must expose only the newest lifecycle per parliament/group.
@@ -311,12 +343,12 @@ export async function lanternOverview(req, res, next) {
         // A blackout group (blackoutClusterService) is its own list, not a
         // street's blackout: it can span streets and is sent separately.
         if (candidatePayload.kind === CLUSTER_KIND) continue;
-        const candidateSource = String(
-          candidate.source || candidatePayload.source || ''
-        ).trim().toLowerCase();
+        const candidateSource = String(candidate.source || candidatePayload.source || '')
+          .trim()
+          .toLowerCase();
         if (
-          candidateSource.includes('selmos')
-          && !isWithinBlackoutActiveWindow(
+          candidateSource.includes('selmos') &&
+          !isWithinBlackoutActiveWindow(
             candidatePayload.latest_supporting_observation_at,
             evaluatedAt,
           )
@@ -324,14 +356,20 @@ export async function lanternOverview(req, res, next) {
           continue;
         }
         const candidateGroup = normalizedScope(candidate.group_id || candidatePayload.group_id);
-        const candidateParlimen = normalizedScope(candidatePayload.parlimen || candidatePayload.parliament);
+        const candidateParlimen = normalizedScope(
+          candidatePayload.parlimen || candidatePayload.parliament,
+        );
         if (!candidateGroup) continue;
         const duplicate = liveBlackouts.some((existing) => {
           const existingPayload = existing.latest_payload || {};
           const existingGroup = normalizedScope(existing.group_id || existingPayload.group_id);
-          const existingParlimen = normalizedScope(existingPayload.parlimen || existingPayload.parliament);
-          return existingGroup === candidateGroup
-            && (!existingParlimen || !candidateParlimen || existingParlimen === candidateParlimen);
+          const existingParlimen = normalizedScope(
+            existingPayload.parlimen || existingPayload.parliament,
+          );
+          return (
+            existingGroup === candidateGroup &&
+            (!existingParlimen || !candidateParlimen || existingParlimen === candidateParlimen)
+          );
         });
         if (!duplicate) liveBlackouts.push(candidate);
       }
@@ -344,15 +382,19 @@ export async function lanternOverview(req, res, next) {
           const payload = candidate.latest_payload || {};
           const candidateGroup = normalizedScope(candidate.group_id || payload.group_id);
           const candidateParlimen = normalizedScope(payload.parlimen || payload.parliament);
-          return candidateGroup
-            && candidateGroup === zoneGroup
-            && (!candidateParlimen || !zoneParlimen || candidateParlimen === zoneParlimen);
+          return (
+            candidateGroup &&
+            candidateGroup === zoneGroup &&
+            (!candidateParlimen || !zoneParlimen || candidateParlimen === zoneParlimen)
+          );
         });
         if (!alert) return zone;
 
         matchedAlertIds.add(alert.id);
         const payload = alert.latest_payload || {};
-        const affected = Number(payload.affected_count ?? payload.peak_affected_count ?? alert.count ?? 0);
+        const affected = Number(
+          payload.affected_count ?? payload.peak_affected_count ?? alert.count ?? 0,
+        );
         const required = Number(payload.denominator_count ?? payload.total ?? zone.total ?? 0);
         return {
           ...zone,
@@ -360,7 +402,9 @@ export async function lanternOverview(req, res, next) {
           blackout_status: String(alert.status || 'active').toUpperCase(),
           blackout_affected_count: affected,
           blackout_required_count: required,
-          blackout_largest_continuous_cluster: Number(payload.largest_continuous_cluster || affected),
+          blackout_largest_continuous_cluster: Number(
+            payload.largest_continuous_cluster || affected,
+          ),
           blackout_incident_id: payload.incident_id || alert.alert_key,
           latest_update: alert.last_seen_at || zone.latest_update,
           severity: 'critical',
@@ -372,7 +416,9 @@ export async function lanternOverview(req, res, next) {
         const payload = alert.latest_payload || {};
         const groupId = alert.group_id || payload.group_id;
         if (!groupId) continue;
-        const affected = Number(payload.affected_count ?? payload.peak_affected_count ?? alert.count ?? 0);
+        const affected = Number(
+          payload.affected_count ?? payload.peak_affected_count ?? alert.count ?? 0,
+        );
         const required = Number(payload.denominator_count ?? payload.total ?? 0);
         zones.push({
           zone_id: `BLACKOUT_${normalizedScope(payload.parlimen)}_${normalizedScope(groupId)}`,
@@ -389,7 +435,9 @@ export async function lanternOverview(req, res, next) {
           blackout_status: String(alert.status || 'active').toUpperCase(),
           blackout_affected_count: affected,
           blackout_required_count: required,
-          blackout_largest_continuous_cluster: Number(payload.largest_continuous_cluster || affected),
+          blackout_largest_continuous_cluster: Number(
+            payload.largest_continuous_cluster || affected,
+          ),
           blackout_incident_id: payload.incident_id || alert.alert_key,
           power_loss: Number(payload.status_counts?.power_loss || affected),
           supply_fault: Number(payload.status_counts?.supply_fault || 0),
@@ -399,7 +447,8 @@ export async function lanternOverview(req, res, next) {
           dim: 0,
           faulty: Number(payload.status_counts?.faulty || 0),
           under_observation: 0,
-          availability_percent: required > 0 ? Number((((required - affected) / required) * 100).toFixed(1)) : 0,
+          availability_percent:
+            required > 0 ? Number((((required - affected) / required) * 100).toFixed(1)) : 0,
           severity: 'critical',
           center: null,
           latest_update: alert.last_seen_at || null,
@@ -409,182 +458,210 @@ export async function lanternOverview(req, res, next) {
       console.warn('[analytics] active blackout overlay failed:', blackoutError.message);
     }
 
-    const incidents = [...incidentMap.values()].map((incident) => ({
-      id: incident.id,
-      title: incident.title,
-      zone: incident.zone,
-      jalan: incident.jalan,
-      parlimen: incident.parlimen,
-      severity: incident.severity,
-      type: incident.type,
-      count: incident.count,
-      duration_minutes: minutesSince(new Date(incident.earliest_ms).toISOString(), nowMs),
-      lat: incident.coord_count ? Number((incident.lat_sum / incident.coord_count).toFixed(6)) : null,
-      lng: incident.coord_count ? Number((incident.lon_sum / incident.coord_count).toFixed(6)) : null,
-      last_seen: incident.latest_ms ? new Date(incident.latest_ms).toISOString() : null,
-    })).sort((a, b) => {
-      const weight = { critical: 4, major: 3, warning: 2, watch: 1, normal: 0 };
-      return (weight[b.severity] || 0) - (weight[a.severity] || 0) || b.count - a.count;
-    });
-
-    const lanternLightPoints = features.map((feature) => {
-      const props = feature.properties || {};
-      const [lng, lat] = feature.geometry?.coordinates || [];
-      const lanternId = String(props.lantern_id || '').trim();
-      if (!lanternId || lanternId === '-') return null;
-
-      const hasV2Authority = String(props.classification_authority || '').toLowerCase() === 'streetlight_rule_engine_v2';
-      const expectedOn = props.expected_lantern_on === true;
-      const brightness = Math.max(0, Math.min(100, toNumber(props.brightness)));
-      const latestMs = Date.parse(props.latest_update_at || '');
-      const hasUsableTimestamp = isUsableObservationTime(latestMs, nowMs);
-      const heartbeatAgeSeconds = hasUsableTimestamp ? secondsSince(props.latest_update_at, nowMs) : null;
-      const hasFreshHeartbeat = isFreshObservationTime(latestMs, nowMs);
-      const controllerStatus = resolveOverviewControllerStatus(props, nowMs);
-      const status = resolveOverviewLanternStatus(props, controllerStatus, nowMs);
-      const lampOutputState = String(hasV2Authority
-        ? (props.lamp_state || status)
-        : status).toLowerCase();
-      const glowIntensity = lampOutputState === 'on' || lampOutputState === 'dim'
-        ? Math.max(0.45, Math.min(1, brightness > 0 ? brightness / 100 : 0.72))
-        : 0;
-
-      return {
-        lantern_id: lanternId,
-        eui64: props.eui64 || '',
-        node_id: props.node_id || '',
-        node_class: props.node_class || '',
-        group_id: props.group_id || '',
-        otbr_id: props.otbr_id || '',
-        lat,
-        lng,
-        status,
-        current_state: status,
-        lamp_state: lampOutputState,
-        controller_status: controllerStatus,
-        status_source: OVERVIEW_STATUS_SOURCE,
-        supply_status: props.supply_status || null,
-        health_status: hasV2Authority ? props.health_status || null : null,
-        fault_code: hasV2Authority ? props.fault_code || null : null,
-        fault_domain: hasV2Authority ? props.fault_domain || null : null,
-        severity: hasV2Authority ? props.severity || null : null,
-        rule_id: hasV2Authority ? props.rule_id || null : null,
-        active_rule_id: hasV2Authority ? props.active_rule_id || null : null,
-        candidate_rule_id: hasV2Authority ? props.candidate_rule_id || null : null,
-        lifecycle_status: hasV2Authority ? props.lifecycle_status || null : null,
-        rule_version: hasV2Authority ? props.rule_version || null : null,
-        config_version: hasV2Authority ? props.config_version || null : null,
-        rule_category: hasV2Authority ? props.rule_category || null : null,
-        priority: hasV2Authority ? props.priority ?? null : null,
-        lantern_faulty: hasV2Authority && props.lantern_faulty === true,
-        effective_command: hasV2Authority ? props.effective_command || null : null,
-        classification_evidence: hasV2Authority ? props.classification_evidence || null : null,
-        secondary_faults: hasV2Authority ? props.secondary_faults || null : null,
-        classification_authority: hasV2Authority ? 'streetlight_rule_engine_v2' : null,
-        unverified_fault_code: null,
-        unverified_fault_evidence: false,
-        confidence: props.confidence ?? null,
-        confidence_level: props.confidence_level || null,
-        state_reason: props.state_reason || null,
-        brightness,
-        dim_level: props.dim_level ?? props.brightness ?? null,
-        brightness_source: props.brightness_source || null,
-        expected_on: expectedOn,
-        last_seen: props.latest_update_at || null,
-        heartbeat_age_seconds: heartbeatAgeSeconds,
-        glow_intensity: Number(glowIntensity.toFixed(2)),
-        parlimen: props.parlimen || 'Unknown',
-        jalan: props.jalan || null,
-        active_profile: props.auto_profile ?? null,
-        auto_profile: props.auto_profile ?? null,
-        control_profile: props.control_profile ?? null,
-        lamp_mode: props.lamp_state || '',
-        vrms: props.vrms ?? null,
-        irms: props.irms ?? null,
-        power: props.pwr ?? null,
-        pwr: props.pwr ?? null,
-        pf: props.pf ?? null,
-        power_factor_source: props.power_factor_source || null,
-        power_factor_confidence: props.power_factor_confidence || null,
-        issue_status: props.issue_status || null,
-        is_day_burning: props.is_day_burning === true,
-        lantern_fault_code: hasV2Authority ? props.lantern_fault_code || null : null,
-        lantern_fault_label: hasV2Authority ? props.lantern_fault_label || null : null,
-        lantern_fault_status: hasV2Authority ? props.lantern_fault_status || null : 'UNVERIFIED',
-        expected_pwm: props.lantern_expected_pwm ?? null,
-        expected_state: props.lantern_expected_state || null,
-        actual_state: props.lantern_actual_state || null,
-        control_mode: props.ctrl_mode ?? null,
-        lamp_ctrl: props.lamp_ctrl ?? null,
-        // Set by refreshOverviewPointStatuses against the request's clock,
-        // which every response passes through (see overviewOffReason).
-        off_reason: null,
-        availability_status: hasFreshHeartbeat ? 'ONLINE' : 'STALE',
-        // The freshness half of the state/freshness split. `status` above is
-        // the last observed lantern state and never changes because the radio
-        // went quiet; these three say how old that observation is, and they
-        // are what the map dims and the detail card reports as OFFLINE.
-        data_freshness: lanternDataFreshness(props, nowMs),
-        is_stale: !hasFreshHeartbeat,
-        is_online: hasFreshHeartbeat,
-        classification_freshness: hasV2Authority
-          ? props.classification_freshness || (hasFreshHeartbeat ? 'FRESH' : 'STALE')
+    const incidents = [...incidentMap.values()]
+      .map((incident) => ({
+        id: incident.id,
+        title: incident.title,
+        zone: incident.zone,
+        jalan: incident.jalan,
+        parlimen: incident.parlimen,
+        severity: incident.severity,
+        type: incident.type,
+        count: incident.count,
+        duration_minutes: minutesSince(new Date(incident.earliest_ms).toISOString(), nowMs),
+        lat: incident.coord_count
+          ? Number((incident.lat_sum / incident.coord_count).toFixed(6))
           : null,
-        warning_rule_id: hasV2Authority ? props.warning_rule_id || null : null,
-        warning_label: hasV2Authority ? props.warning_label || null : null,
-        telemetry_time_status: !Number.isFinite(latestMs)
-          ? 'MISSING'
-          : !hasUsableTimestamp
-            ? 'FUTURE'
-            : hasFreshHeartbeat
-              ? 'VALID'
-              : 'STALE',
-        lantern_fault_reason: props.lantern_fault_reason || null,
-        mains_status: props.mains_status || null,
-        power_loss_status: props.power_loss_status || null,
-        power_loss_reason: props.power_loss_reason || null,
-        blackout_status: props.blackout_status || null,
-        blackout_group_id: props.blackout_group_id || null,
-        blackout_incident_id: props.blackout_incident_id || null,
-      };
-    }).filter((point) =>
-      point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lng))
-    );
+        lng: incident.coord_count
+          ? Number((incident.lon_sum / incident.coord_count).toFixed(6))
+          : null,
+        last_seen: incident.latest_ms ? new Date(incident.latest_ms).toISOString() : null,
+      }))
+      .sort((a, b) => {
+        const weight = { critical: 4, major: 3, warning: 2, watch: 1, normal: 0 };
+        return (weight[b.severity] || 0) - (weight[a.severity] || 0) || b.count - a.count;
+      });
 
-    const expectedOnCount = features.reduce((sum, feature) =>
-      sum + (feature.properties?.expected_lantern_on === true ? 1 : 0), 0);
+    const lanternLightPoints = features
+      .map((feature) => {
+        const props = feature.properties || {};
+        const [lng, lat] = feature.geometry?.coordinates || [];
+        const lanternId = String(props.lantern_id || '').trim();
+        if (!lanternId || lanternId === '-') return null;
+
+        const hasV2Authority =
+          String(props.classification_authority || '').toLowerCase() ===
+          'streetlight_rule_engine_v2';
+        const expectedOn = props.expected_lantern_on === true;
+        const brightness = Math.max(0, Math.min(100, toNumber(props.brightness)));
+        const latestMs = Date.parse(props.latest_update_at || '');
+        const hasUsableTimestamp = isUsableObservationTime(latestMs, nowMs);
+        const heartbeatAgeSeconds = hasUsableTimestamp
+          ? secondsSince(props.latest_update_at, nowMs)
+          : null;
+        const hasFreshHeartbeat = isFreshObservationTime(latestMs, nowMs);
+        const controllerStatus = resolveOverviewControllerStatus(props, nowMs);
+        const status = resolveOverviewLanternStatus(props, controllerStatus, nowMs);
+        const lampOutputState = String(
+          hasV2Authority ? props.lamp_state || status : status,
+        ).toLowerCase();
+        const glowIntensity =
+          lampOutputState === 'on' || lampOutputState === 'dim'
+            ? Math.max(0.45, Math.min(1, brightness > 0 ? brightness / 100 : 0.72))
+            : 0;
+
+        return {
+          lantern_id: lanternId,
+          eui64: props.eui64 || '',
+          node_id: props.node_id || '',
+          node_class: props.node_class || '',
+          group_id: props.group_id || '',
+          otbr_id: props.otbr_id || '',
+          lat,
+          lng,
+          status,
+          current_state: status,
+          lamp_state: lampOutputState,
+          controller_status: controllerStatus,
+          status_source: OVERVIEW_STATUS_SOURCE,
+          supply_status: props.supply_status || null,
+          health_status: hasV2Authority ? props.health_status || null : null,
+          fault_code: hasV2Authority ? props.fault_code || null : null,
+          fault_domain: hasV2Authority ? props.fault_domain || null : null,
+          severity: hasV2Authority ? props.severity || null : null,
+          rule_id: hasV2Authority ? props.rule_id || null : null,
+          active_rule_id: hasV2Authority ? props.active_rule_id || null : null,
+          candidate_rule_id: hasV2Authority ? props.candidate_rule_id || null : null,
+          lifecycle_status: hasV2Authority ? props.lifecycle_status || null : null,
+          rule_version: hasV2Authority ? props.rule_version || null : null,
+          config_version: hasV2Authority ? props.config_version || null : null,
+          rule_category: hasV2Authority ? props.rule_category || null : null,
+          priority: hasV2Authority ? (props.priority ?? null) : null,
+          lantern_faulty: hasV2Authority && props.lantern_faulty === true,
+          effective_command: hasV2Authority ? props.effective_command || null : null,
+          classification_evidence: hasV2Authority ? props.classification_evidence || null : null,
+          secondary_faults: hasV2Authority ? props.secondary_faults || null : null,
+          classification_authority: hasV2Authority ? 'streetlight_rule_engine_v2' : null,
+          unverified_fault_code: null,
+          unverified_fault_evidence: false,
+          confidence: props.confidence ?? null,
+          confidence_level: props.confidence_level || null,
+          state_reason: props.state_reason || null,
+          brightness,
+          dim_level: props.dim_level ?? props.brightness ?? null,
+          brightness_source: props.brightness_source || null,
+          expected_on: expectedOn,
+          last_seen: props.latest_update_at || null,
+          heartbeat_age_seconds: heartbeatAgeSeconds,
+          glow_intensity: Number(glowIntensity.toFixed(2)),
+          parlimen: props.parlimen || 'Unknown',
+          jalan: props.jalan || null,
+          active_profile: props.auto_profile ?? null,
+          auto_profile: props.auto_profile ?? null,
+          control_profile: props.control_profile ?? null,
+          lamp_mode: props.lamp_state || '',
+          vrms: props.vrms ?? null,
+          irms: props.irms ?? null,
+          power: props.pwr ?? null,
+          pwr: props.pwr ?? null,
+          pf: props.pf ?? null,
+          power_factor_source: props.power_factor_source || null,
+          power_factor_confidence: props.power_factor_confidence || null,
+          issue_status: props.issue_status || null,
+          is_day_burning: props.is_day_burning === true,
+          lantern_fault_code: hasV2Authority ? props.lantern_fault_code || null : null,
+          lantern_fault_label: hasV2Authority ? props.lantern_fault_label || null : null,
+          lantern_fault_status: hasV2Authority ? props.lantern_fault_status || null : 'UNVERIFIED',
+          expected_pwm: props.lantern_expected_pwm ?? null,
+          expected_state: props.lantern_expected_state || null,
+          actual_state: props.lantern_actual_state || null,
+          control_mode: props.ctrl_mode ?? null,
+          lamp_ctrl: props.lamp_ctrl ?? null,
+          // Set by refreshOverviewPointStatuses against the request's clock,
+          // which every response passes through (see overviewOffReason).
+          off_reason: null,
+          availability_status: hasFreshHeartbeat ? 'ONLINE' : 'STALE',
+          // The freshness half of the state/freshness split. `status` above is
+          // the last observed lantern state and never changes because the radio
+          // went quiet; these three say how old that observation is, and they
+          // are what the map dims and the detail card reports as OFFLINE.
+          data_freshness: lanternDataFreshness(props, nowMs),
+          is_stale: !hasFreshHeartbeat,
+          is_online: hasFreshHeartbeat,
+          classification_freshness: hasV2Authority
+            ? props.classification_freshness || (hasFreshHeartbeat ? 'FRESH' : 'STALE')
+            : null,
+          warning_rule_id: hasV2Authority ? props.warning_rule_id || null : null,
+          warning_label: hasV2Authority ? props.warning_label || null : null,
+          telemetry_time_status: !Number.isFinite(latestMs)
+            ? 'MISSING'
+            : !hasUsableTimestamp
+              ? 'FUTURE'
+              : hasFreshHeartbeat
+                ? 'VALID'
+                : 'STALE',
+          lantern_fault_reason: props.lantern_fault_reason || null,
+          mains_status: props.mains_status || null,
+          power_loss_status: props.power_loss_status || null,
+          power_loss_reason: props.power_loss_reason || null,
+          blackout_status: props.blackout_status || null,
+          blackout_group_id: props.blackout_group_id || null,
+          blackout_incident_id: props.blackout_incident_id || null,
+        };
+      })
+      .filter(
+        (point) =>
+          point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lng)),
+      );
+
+    const expectedOnCount = features.reduce(
+      (sum, feature) => sum + (feature.properties?.expected_lantern_on === true ? 1 : 0),
+      0,
+    );
     const totalLanterns = features.length;
-    const telemetryCounts = lanternLightPoints.reduce((counts, point) => {
-      const status = String(point.telemetry_time_status || 'MISSING').toUpperCase();
-      if (status in counts) {
-        counts[status] += 1;
-      } else {
-        counts.MISSING += 1;
-      }
-      return counts;
-    }, {
-      VALID: 0,
-      STALE: 0,
-      FUTURE: 0,
-      MISSING: 0,
-    });
+    const telemetryCounts = lanternLightPoints.reduce(
+      (counts, point) => {
+        const status = String(point.telemetry_time_status || 'MISSING').toUpperCase();
+        if (status in counts) {
+          counts[status] += 1;
+        } else {
+          counts.MISSING += 1;
+        }
+        return counts;
+      },
+      {
+        VALID: 0,
+        STALE: 0,
+        FUTURE: 0,
+        MISSING: 0,
+      },
+    );
     const recentHeartbeatCount = telemetryCounts.VALID;
     const noRecentHeartbeatCount = totalLanterns - recentHeartbeatCount;
-    const activeTonight = lanternLightPoints.filter((point) => ['on', 'dim'].includes(point.current_state)).length;
-    const offlineCount = lanternLightPoints.filter((point) => point.current_state === 'offline').length;
-    const availability = totalLanterns > 0
-      ? (recentHeartbeatCount / totalLanterns) * 100
-      : 0;
+    const activeTonight = lanternLightPoints.filter((point) =>
+      ['on', 'dim'].includes(point.current_state),
+    ).length;
+    const offlineCount = lanternLightPoints.filter(
+      (point) => point.current_state === 'offline',
+    ).length;
+    const availability = totalLanterns > 0 ? (recentHeartbeatCount / totalLanterns) * 100 : 0;
     // Freshness is no longer a gate here. A lantern that stopped reporting
     // keeps the fault it last held (see applyFreshRuleStateOverlay), so its
     // code must keep being counted -- dropping it made this breakdown
     // disagree with status_counts, which counts the same retained fault.
-    const faultCodes = lanternLightPoints.reduce((counts, point) => {
-      if (point.classification_authority !== 'streetlight_rule_engine_v2'
-        || String(point.lifecycle_status || '').toUpperCase() !== 'ACTIVE') return counts;
-      if (point.lantern_fault_code) counts[point.lantern_fault_code] = (counts[point.lantern_fault_code] || 0) + 1;
-      return counts;
-    }, { 'LF-01': 0, 'LF-02': 0, 'LF-03': 0, 'LF-04': 0, 'LF-05': 0 });
+    const faultCodes = lanternLightPoints.reduce(
+      (counts, point) => {
+        if (
+          point.classification_authority !== 'streetlight_rule_engine_v2' ||
+          String(point.lifecycle_status || '').toUpperCase() !== 'ACTIVE'
+        )
+          return counts;
+        if (point.lantern_fault_code)
+          counts[point.lantern_fault_code] = (counts[point.lantern_fault_code] || 0) + 1;
+        return counts;
+      },
+      { 'LF-01': 0, 'LF-02': 0, 'LF-03': 0, 'LF-04': 0, 'LF-05': 0 },
+    );
 
     const blackoutZoneCount = zones.filter((zone) => zone.blackout > 0).length;
     // Canonical, mutually-exclusive live status snapshot.  Every consumer
@@ -612,9 +689,8 @@ export async function lanternOverview(req, res, next) {
       counts[statusCountKey(point)] += 1;
       return counts;
     }, emptyStatusCounts());
-    const emptyRuleCounts = () => Object.fromEntries(
-      Object.keys(RULE_CATALOG).map((ruleId) => [ruleId, 0]),
-    );
+    const emptyRuleCounts = () =>
+      Object.fromEntries(Object.keys(RULE_CATALOG).map((ruleId) => [ruleId, 0]));
     const ruleCounts = emptyRuleCounts();
     const candidateRuleCounts = emptyRuleCounts();
     for (const point of lanternLightPoints) {
@@ -627,15 +703,16 @@ export async function lanternOverview(req, res, next) {
         ruleCounts[activeRuleId] += 1;
       } else if (lifecycle === 'NORMAL' && ['R01', 'R02', 'R03'].includes(normalRuleId)) {
         const presentedStatus = statusCountKey(point);
-        const presentedRuleId = presentedStatus === 'off'
-          ? 'R01'
-          : presentedStatus === 'on'
-            ? 'R02'
-            : presentedStatus === 'dim'
-              ? 'R03'
-              : presentedStatus === 'day_burner'
-                ? 'R04'
-                : normalRuleId;
+        const presentedRuleId =
+          presentedStatus === 'off'
+            ? 'R01'
+            : presentedStatus === 'on'
+              ? 'R02'
+              : presentedStatus === 'dim'
+                ? 'R03'
+                : presentedStatus === 'day_burner'
+                  ? 'R04'
+                  : normalRuleId;
         ruleCounts[presentedRuleId] += 1;
       }
       if (lifecycle === 'CANDIDATE' && Object.hasOwn(candidateRuleCounts, candidateRuleId)) {
@@ -649,7 +726,10 @@ export async function lanternOverview(req, res, next) {
     const parliamentMap = new Map();
     for (const point of lanternLightPoints) {
       const parlimen = String(point.parlimen || 'Unknown').trim() || 'Unknown';
-      const key = parlimen.replace(/^PARLIMEN\s+/i, '').trim().toUpperCase();
+      const key = parlimen
+        .replace(/^PARLIMEN\s+/i, '')
+        .trim()
+        .toUpperCase();
       const bucket = parliamentMap.get(key) || {
         parlimen,
         total_lanterns: 0,
@@ -670,7 +750,9 @@ export async function lanternOverview(req, res, next) {
     for (const zone of zones) {
       if (!(Number(zone.blackout) > 0)) continue;
       const key = String(zone.parlimen || 'Unknown')
-        .replace(/^PARLIMEN\s+/i, '').trim().toUpperCase();
+        .replace(/^PARLIMEN\s+/i, '')
+        .trim()
+        .toUpperCase();
       const bucket = parliamentMap.get(key);
       if (bucket) bucket.blackout_group_count += 1;
     }
@@ -681,9 +763,9 @@ export async function lanternOverview(req, res, next) {
       }))
       .sort((a, b) => a.parlimen.localeCompare(b.parlimen));
 
-    const v2EvaluatedLanterns = lanternLightPoints.filter((point) => (
-      point.classification_authority === 'streetlight_rule_engine_v2'
-    )).length;
+    const v2EvaluatedLanterns = lanternLightPoints.filter(
+      (point) => point.classification_authority === 'streetlight_rule_engine_v2',
+    ).length;
     const suppressedLegacyIssueEvidence = 0;
 
     const response = {
@@ -761,7 +843,11 @@ export async function lanternOverview(req, res, next) {
     // SELMOS merge, and blackout overlay all run before this point), so
     // re-apply the cheap rule-state overlay once more immediately before
     // responding to close that window too.
-    const freshSnapshot = await withFreshOverviewOverlay(snapshot, cachedOverview.key, overlayOptions);
+    const freshSnapshot = await withFreshOverviewOverlay(
+      snapshot,
+      cachedOverview.key,
+      overlayOptions,
+    );
     return sendOverviewWire(req, res, freshSnapshot, query, cachedOverview.key, overlayOptions);
   } catch (e) {
     if (cachedOverview && pendingBuild) {

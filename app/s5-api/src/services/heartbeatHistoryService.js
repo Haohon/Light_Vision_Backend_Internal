@@ -20,11 +20,14 @@ export function finalLanternState(values = {}) {
 }
 
 export async function appendHeartbeatHistory(values = {}) {
-  const identityKey = text(values.identity_key || values.lantern_id || values.eui64 || values.node_id || values.otbr_id);
+  const identityKey = text(
+    values.identity_key || values.lantern_id || values.eui64 || values.node_id || values.otbr_id,
+  );
   if (!identityKey) return null;
-  const createdAt = values.created_at instanceof Date
-    ? values.created_at
-    : new Date(finite(values.ts_ms) || Date.now());
+  const createdAt =
+    values.created_at instanceof Date
+      ? values.created_at
+      : new Date(finite(values.ts_ms) || Date.now());
 
   return Heartbeat.create({
     ...values,

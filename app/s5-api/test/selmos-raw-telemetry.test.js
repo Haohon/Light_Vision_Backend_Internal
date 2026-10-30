@@ -119,25 +119,28 @@ test('keeps nullable live fields null and uses the requested node as a fallback'
 test('rejects non-object raw telemetry responses', () => {
   assert.throws(
     () => normalizeSelmosRawTelemetry([]),
-    (error) => error.status === 502 && error.code === 'invalid_selmos_raw_telemetry'
+    (error) => error.status === 502 && error.code === 'invalid_selmos_raw_telemetry',
   );
 });
 
 test('normalizes the live node status fallback when raw status-history is unavailable', () => {
-  const normalized = normalizeSelmosLiveStatusFallback({
-    latest_status: {
-      node_name: '5B15',
-      final_status: 'off',
-      current: 0.014,
-      refresh_time: '2026-08-03 07:15:19.0',
-      voltage: 0,
-      active_power: 0,
-      dim: 100,
+  const normalized = normalizeSelmosLiveStatusFallback(
+    {
+      latest_status: {
+        node_name: '5B15',
+        final_status: 'off',
+        current: 0.014,
+        refresh_time: '2026-08-03 07:15:19.0',
+        voltage: 0,
+        active_power: 0,
+        dim: 100,
+      },
+      node: {
+        node: '5B15',
+      },
     },
-    node: {
-      node: '5B15',
-    },
-  }, '5B15');
+    '5B15',
+  );
 
   assert.equal(normalized.telemetry_source, 'live_status_fallback');
   assert.equal(normalized.node_id, '5B15');
@@ -157,7 +160,7 @@ test('validates SELMOS node IDs without over-restricting common identifiers', ()
   for (const invalid of ['', 'node with spaces', '../node', 'node/child', 'x'.repeat(129)]) {
     assert.throws(
       () => validateSelmosNodeId(invalid),
-      (error) => error.status === 400 && error.code === 'invalid_selmos_node_id'
+      (error) => error.status === 400 && error.code === 'invalid_selmos_node_id',
     );
   }
 });
@@ -189,10 +192,7 @@ test('maps every normalized SELMOS raw value into durable S5-style columns', () 
     queue_msg: 0,
   };
 
-  const columns = rawColumnsFromSelmosTelemetry(
-    normalizeSelmosRawTelemetry(raw),
-    syncedAt
-  );
+  const columns = rawColumnsFromSelmosTelemetry(normalizeSelmosRawTelemetry(raw), syncedAt);
 
   assert.equal(columns.ack_code, 'H2');
   assert.equal(columns.raw_reported_at.toISOString(), '2026-08-03T01:00:00.000Z');
@@ -240,11 +240,17 @@ test('canonical SELMOS input always uses the newly fetched raw payload', () => {
   };
   const telemetry = normalizeSelmosRawTelemetry(latestRaw);
   const columns = rawColumnsFromSelmosTelemetry(telemetry, syncedAt);
-  const input = buildSelmosCanonicalRawInput('61E1', {
-    node_id: '61E1',
-    raw_payload: previousRaw,
-    raw_reported_at: new Date('2026-08-19T11:38:27.000Z'),
-  }, telemetry, columns, syncedAt);
+  const input = buildSelmosCanonicalRawInput(
+    '61E1',
+    {
+      node_id: '61E1',
+      raw_payload: previousRaw,
+      raw_reported_at: new Date('2026-08-19T11:38:27.000Z'),
+    },
+    telemetry,
+    columns,
+    syncedAt,
+  );
 
   assert.deepEqual(input.raw_payload, latestRaw);
   assert.equal(input.time_stamp, latestRaw.time_stamp);
@@ -295,20 +301,40 @@ test('builds an append-only heartbeat row containing all 22 raw telemetry fields
     queue_msg: 0,
   };
   const columns = rawColumnsFromSelmosTelemetry(normalizeSelmosRawTelemetry(raw));
-  const row = buildSelmosRawHistoryRow('D4E3', {
-    lantern_id: 'D4E3',
-    parliament: 'Parlimen Wangsa Maju',
-  }, columns);
+  const row = buildSelmosRawHistoryRow(
+    'D4E3',
+    {
+      lantern_id: 'D4E3',
+      parliament: 'Parlimen Wangsa Maju',
+    },
+    columns,
+  );
 
   assert.equal(row.refresh_time.toISOString(), '2026-08-11T05:47:07.000Z');
   assert.equal(row.voltage, raw.vrms);
   assert.equal(row.current, raw.irms);
   assert.equal(row.active_power, raw.pwr);
   for (const field of [
-    'ack_code', 'vrms', 'irms', 'pwr', 'pf', 'on_ctrl', 'off_ctrl',
-    'dim_ctrl', 'ctrl_mode', 'lamp_ctrl', 'ac_status', 'dc_status',
-    'msg_id', 'siv', 'hdop', 'gps_timefix', 'zcd', 'vsensor',
-    'auto_profile', 'queue_msg',
+    'ack_code',
+    'vrms',
+    'irms',
+    'pwr',
+    'pf',
+    'on_ctrl',
+    'off_ctrl',
+    'dim_ctrl',
+    'ctrl_mode',
+    'lamp_ctrl',
+    'ac_status',
+    'dc_status',
+    'msg_id',
+    'siv',
+    'hdop',
+    'gps_timefix',
+    'zcd',
+    'vsensor',
+    'auto_profile',
+    'queue_msg',
   ]) {
     assert.notEqual(row[field], undefined, `${field} must be stored`);
   }
@@ -408,16 +434,13 @@ test('fresh 22-field power evidence updates an old ON snapshot to OFF', () => {
     dim_ctrl: 0,
     zcd: 1,
   });
-  const columns = rawColumnsFromSelmosTelemetry(
-    telemetry,
-    new Date('2026-08-20T05:20:00.000Z')
-  );
+  const columns = rawColumnsFromSelmosTelemetry(telemetry, new Date('2026-08-20T05:20:00.000Z'));
   const incoming = {
     node_id: 'A2AA',
     ...operationalColumnsFromSelmosTelemetry(
       telemetry,
       columns,
-      new Date('2026-08-20T05:20:00.000Z')
+      new Date('2026-08-20T05:20:00.000Z'),
     ),
   };
 

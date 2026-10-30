@@ -1,6 +1,10 @@
 import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
-import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from '../services/lampFaultNodeOutputs.js';
+import {
+  controllerOutputsAt,
+  controllerOutputsKey,
+  isControllerHoldingLampOff,
+} from '../services/lampFaultNodeOutputs.js';
 import { operatingStatesAt } from '../services/lanternStateService.js';
 import { isLitByPower } from '../services/engineLampBand.js';
 import { historicalWindowOf } from '../utils/historicalWindow.js';
@@ -25,8 +29,25 @@ const MY_TZ = 'Asia/Kuala_Lumpur';
 const MAX_LANTERNS = 4000;
 
 const FAULT_RULE_IDS = Object.freeze([
-  'R04', 'R05', 'R06', 'R07', 'R08', 'R09',
-  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22',
+  'R04',
+  'R05',
+  'R06',
+  'R07',
+  'R08',
+  'R09',
+  'R10',
+  'R11',
+  'R12',
+  'R13',
+  'R14',
+  'R15',
+  'R16',
+  'R17',
+  'R18',
+  'R19',
+  'R20',
+  'R21',
+  'R22',
 ]);
 
 // Same mapping the historical issue map uses, so a lantern keeps one colour
@@ -80,12 +101,16 @@ const isIsoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').trim
 const shiftIsoDate = (dateText, days) => {
   const base = new Date(`${dateText}T00:00:00.000+08:00`);
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: MY_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(base.getTime() + (days * 86400000)));
+    timeZone: MY_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(base.getTime() + days * 86400000));
 };
 
 const cleanParliament = (value) => {
-  const text = String(value || '').trim()
+  const text = String(value || '')
+    .trim()
     .replace(/^P\.?\s*\d+\s*/i, '')
     .replace(/^parlimen\s+/i, '')
     .trim();
@@ -113,7 +138,9 @@ function hourWindow(dateText, hour, now = new Date(), { minute = 0, span = 60 } 
   if (!Number.isFinite(hourInt) || hourInt < 0 || hourInt > 23) return null;
   // Hours 00:00-06:59 belong to the operation night that started the day before.
   const hourDate = hourInt >= 7 ? dateText : shiftIsoDate(dateText, 1);
-  const from = new Date(`${hourDate}T${String(hourInt).padStart(2, '0')}:${String(span < 60 ? minute : 0).padStart(2, '0')}:00.000+08:00`);
+  const from = new Date(
+    `${hourDate}T${String(hourInt).padStart(2, '0')}:${String(span < 60 ? minute : 0).padStart(2, '0')}:00.000+08:00`,
+  );
   const to = new Date(from.getTime() + span * 60_000 - 1);
   if (!Number.isFinite(from.getTime())) return null;
   if (from > now) return { from, to, isFuture: true };
@@ -130,8 +157,12 @@ function hourWindow(dateText, hour, now = new Date(), { minute = 0, span = 60 } 
  * 0 W "DIM".
  */
 function deriveState(row) {
-  const raw = String(row.raw_status || '').trim().toLowerCase();
-  const final = String(row.final_status || '').trim().toLowerCase();
+  const raw = String(row.raw_status || '')
+    .trim()
+    .toLowerCase();
+  const final = String(row.final_status || '')
+    .trim()
+    .toLowerCase();
 
   if (!row.reported_at) return 'OFFLINE';
   if (raw === 'power_loss' || final === 'cut') return 'CRITICAL';
@@ -142,10 +173,10 @@ function deriveState(row) {
   const dim = number(row.dim);
   if (raw === 'off') return 'OFF';
   if (power !== null) {
-    if (isLitByPower(power)) return (dim !== null && dim > 0 && dim < 100) ? 'DIM' : 'ON';
+    if (isLitByPower(power)) return dim !== null && dim > 0 && dim < 100 ? 'DIM' : 'ON';
     return 'OFF';
   }
-  if (raw === 'on') return (dim !== null && dim > 0 && dim < 100) ? 'DIM' : 'ON';
+  if (raw === 'on') return dim !== null && dim > 0 && dim < 100 ? 'DIM' : 'ON';
   return 'UNKNOWN';
 }
 
@@ -154,7 +185,8 @@ async function loadViewportLanterns({ south, north, west, east, parlimen }) {
     ? "AND upper(regexp_replace(btrim(coalesce(parlimen, '')), '^(P\\.?\\s*[0-9]+\\s*|PARLIMEN\\s+)', '', 'i')) = upper(:parlimen)"
     : '';
 
-  return sequelize.query(`
+  return sequelize.query(
+    `
     WITH candidates AS (
       SELECT
         s.node_id AS identity_key,
@@ -196,16 +228,19 @@ async function loadViewportLanterns({ south, north, west, east, parlimen }) {
       ${parlimenFilter}
     ORDER BY identity_key, node_class
     LIMIT ${MAX_LANTERNS + 1}
-  `, {
-    replacements: { south, north, west, east, parlimen: parlimen || '' },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { south, north, west, east, parlimen: parlimen || '' },
+      type: QueryTypes.SELECT,
+    },
+  );
 }
 
 /** Last selmos reading per node inside the window. */
 async function loadSelmosHeartbeats(nodeIds, from, to) {
   if (!nodeIds.length) return [];
-  return sequelize.query(`
+  return sequelize.query(
+    `
     SELECT DISTINCT ON (h.node_id)
       h.node_id,
       h.refresh_time AS reported_at,
@@ -228,16 +263,19 @@ async function loadSelmosHeartbeats(nodeIds, from, to) {
       AND h.refresh_time >= :from
       AND h.refresh_time <= :to
     ORDER BY h.node_id, h.refresh_time DESC
-  `, {
-    replacements: { node_ids: nodeIds, from, to },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { node_ids: nodeIds, from, to },
+      type: QueryTypes.SELECT,
+    },
+  );
 }
 
 /** Last S5/OTBR reading per node inside the window. */
 async function loadNativeHeartbeats(nodeIds, from, to) {
   if (!nodeIds.length) return [];
-  return sequelize.query(`
+  return sequelize.query(
+    `
     SELECT DISTINCT ON (h.node_id)
       h.node_id,
       h.created_at AS reported_at,
@@ -259,10 +297,12 @@ async function loadNativeHeartbeats(nodeIds, from, to) {
       AND h.created_at >= :from
       AND h.created_at <= :to
     ORDER BY h.node_id, h.created_at DESC
-  `, {
-    replacements: { node_ids: nodeIds, from, to },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { node_ids: nodeIds, from, to },
+      type: QueryTypes.SELECT,
+    },
+  );
 }
 
 /**
@@ -273,8 +313,9 @@ async function loadNativeHeartbeats(nodeIds, from, to) {
 const FAULT_LOOKBACK_DAYS = 30;
 
 async function loadWindowFaults(from, to) {
-  const lookbackFrom = new Date(to.getTime() - (FAULT_LOOKBACK_DAYS * 86400000));
-  const rows = await sequelize.query(`
+  const lookbackFrom = new Date(to.getTime() - FAULT_LOOKBACK_DAYS * 86400000);
+  const rows = await sequelize.query(
+    `
     SELECT DISTINCT ON (e.identity_key)
       e.identity_key,
       e.rule_id,
@@ -285,10 +326,12 @@ async function loadWindowFaults(from, to) {
       AND e.occurred_at >= :lookback_from
       AND e.rule_id IN (:rule_ids)
     ORDER BY e.identity_key, e.occurred_at DESC
-  `, {
-    replacements: { to, lookback_from: lookbackFrom, rule_ids: FAULT_RULE_IDS },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { to, lookback_from: lookbackFrom, rule_ids: FAULT_RULE_IDS },
+      type: QueryTypes.SELECT,
+    },
+  );
 
   const faults = new Map();
   for (const row of rows) {
@@ -323,24 +366,30 @@ async function withControllerOutputs(faults, lanterns, at) {
   const atMs = at.getTime();
   let outputs = new Map();
   try {
-    outputs = await controllerOutputsAt(r08.map(({ fault }) => ({ identity: fault.identity_key, atMs })));
+    outputs = await controllerOutputsAt(
+      r08.map(({ fault }) => ({ identity: fault.identity_key, atMs })),
+    );
   } catch (error) {
     console.warn('[historical-snapshot] controller outputs unavailable:', error.message);
   }
   const judged = new Map();
   for (const { lantern, fault } of r08) {
     const nodeOutputs = outputs.get(controllerOutputsKey(fault.identity_key, atMs)) ?? null;
-    judged.set(lantern, isControllerHoldingLampOff(nodeOutputs)
-      ? { ...fault, node_outputs: nodeOutputs, state: 'NODE_FAULT', label: RULE_LABELS.R17 }
-      : { ...fault, node_outputs: nodeOutputs });
+    judged.set(
+      lantern,
+      isControllerHoldingLampOff(nodeOutputs)
+        ? { ...fault, node_outputs: nodeOutputs, state: 'NODE_FAULT', label: RULE_LABELS.R17 }
+        : { ...fault, node_outputs: nodeOutputs },
+    );
   }
   return (lantern) => judged.get(lantern) || faultOf(faults, lantern);
 }
 
-const faultOf = (faults, lantern) => faults.get(lantern.identity_key)
-  || faults.get(lantern.lantern_id)
-  || faults.get(lantern.node_id)
-  || null;
+const faultOf = (faults, lantern) =>
+  faults.get(lantern.identity_key) ||
+  faults.get(lantern.lantern_id) ||
+  faults.get(lantern.node_id) ||
+  null;
 
 /**
  * GET /api/analytics/historical-lantern-snapshot
@@ -367,25 +416,28 @@ export async function historicalLanternSnapshot(req, res, next) {
       west: Number(query.west),
     };
     if (!Object.values(bounds).every(Number.isFinite)) {
-      return res.status(400).json({ error: 'north, south, east and west viewport bounds are required' });
+      return res
+        .status(400)
+        .json({ error: 'north, south, east and west viewport bounds are required' });
     }
 
     const { minute, span } = historicalWindowOf(query);
     const window = hourWindow(dateText, hour, new Date(), { minute, span });
     if (!window) return res.status(400).json({ error: 'Invalid date/hour combination' });
 
-    const empty = (reason) => res.json({
-      date: dateText,
-      hour,
-      minute,
-      span,
-      window: { from: window.from.toISOString(), to: window.to.toISOString() },
-      snapshot_at: window.to.toISOString(),
-      reason,
-      total: 0,
-      truncated: false,
-      data: { type: 'FeatureCollection', features: [] },
-    });
+    const empty = (reason) =>
+      res.json({
+        date: dateText,
+        hour,
+        minute,
+        span,
+        window: { from: window.from.toISOString(), to: window.to.toISOString() },
+        snapshot_at: window.to.toISOString(),
+        reason,
+        total: 0,
+        truncated: false,
+        data: { type: 'FeatureCollection', features: [] },
+      });
 
     if (window.isFuture) return empty('future_window');
 
@@ -398,7 +450,9 @@ export async function historicalLanternSnapshot(req, res, next) {
     const truncated = lanterns.length > MAX_LANTERNS;
     const visible = truncated ? lanterns.slice(0, MAX_LANTERNS) : lanterns;
 
-    const selmosIds = visible.filter((row) => row.node_class === 'selmos').map((row) => row.node_id);
+    const selmosIds = visible
+      .filter((row) => row.node_class === 'selmos')
+      .map((row) => row.node_id);
     const nativeIds = visible
       .filter((row) => row.node_class === 's5' && row.node_id)
       .map((row) => row.node_id);
@@ -418,79 +472,90 @@ export async function historicalLanternSnapshot(req, res, next) {
     // lit-cycle change that set it, not a guess from the hour's last reading.
     let operatingAt = new Map();
     try {
-      operatingAt = await operatingStatesAt(visible.map((lantern) => lantern.identity_key), judgedAt.getTime());
+      operatingAt = await operatingStatesAt(
+        visible.map((lantern) => lantern.identity_key),
+        judgedAt.getTime(),
+      );
     } catch (error) {
       console.warn('[historical-snapshot] operating states unavailable:', error.message);
     }
 
-    const features = visible.map((lantern) => {
-      const heartbeat = heartbeats.get(lantern.node_id) || {};
-      const fault = faultFor(lantern);
-      const stored = operatingAt.get(String(lantern.identity_key || '').toUpperCase()) || null;
-      const derived = deriveState(heartbeat);
-      const storedState = stored && ['ON', 'OFF'].includes(stored.state) ? stored.state : null;
-      const state = fault ? fault.state : (storedState || derived);
+    const features = visible
+      .map((lantern) => {
+        const heartbeat = heartbeats.get(lantern.node_id) || {};
+        const fault = faultFor(lantern);
+        const stored = operatingAt.get(String(lantern.identity_key || '').toUpperCase()) || null;
+        const derived = deriveState(heartbeat);
+        const storedState = stored && ['ON', 'OFF'].includes(stored.state) ? stored.state : null;
+        const state = fault ? fault.state : storedState || derived;
 
-      return {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [Number(lantern.lon), Number(lantern.lat)] },
-        properties: {
-          id: lantern.identity_key,
-          lantern_id: lantern.lantern_id,
-          node_id: lantern.node_id || '',
-          eui64: lantern.eui64 || '',
-          group_id: lantern.group_id || '',
-          parlimen: cleanParliament(lantern.parlimen),
-          pole_id: lantern.pole_id || '',
-          node_class: lantern.node_class,
-          lat: Number(lantern.lat),
-          lon: Number(lantern.lon),
-          state,
-          reported_state: derived,
-          ...(stored ? {
-            operating_state: stored.state,
-            state_source: stored.source === 'SCHEDULE' ? 'schedule' : 'telemetry',
-            state_confirmed: stored.confirmed !== false,
-          } : {}),
-          is_fault: Boolean(fault),
-          rule_id: fault?.rule_id || null,
-          fault_label: fault?.label || null,
-          ...(fault?.node_outputs !== undefined ? { node_outputs: fault.node_outputs } : {}),
-          fault_since: fault?.since || null,
-          fault_started_in_window: fault?.started_in_window ?? null,
-          has_heartbeat: Boolean(heartbeat.reported_at),
-          // The last reading inside the reviewed hour, not the live one.
-          last_heartbeat_at: iso(heartbeat.reported_at),
-          raw_reported_at: iso(heartbeat.raw_reported_at),
-          ack_code: heartbeat.ack_code || null,
-          raw_status: heartbeat.raw_status || null,
-          final_status: heartbeat.final_status || null,
-          secondary_status: heartbeat.secondary_status || null,
-          vrms: number(heartbeat.vrms),
-          irms: number(heartbeat.irms),
-          pwr: number(heartbeat.pwr),
-          pf: number(heartbeat.pf),
-          dim: number(heartbeat.dim),
-          on_ctrl: number(heartbeat.on_ctrl),
-          off_ctrl: number(heartbeat.off_ctrl),
-          lamp_ctrl: number(heartbeat.lamp_ctrl),
-          ctrl_mode: number(heartbeat.ctrl_mode),
-          ac_status: number(heartbeat.ac_status),
-          gps_timefix: number(heartbeat.gps_timefix),
-          zcd: number(heartbeat.zcd),
-        },
-      };
-    }).filter((feature) => (
-      Number.isFinite(feature.geometry.coordinates[0])
-      && Number.isFinite(feature.geometry.coordinates[1])
-    ));
+        return {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [Number(lantern.lon), Number(lantern.lat)] },
+          properties: {
+            id: lantern.identity_key,
+            lantern_id: lantern.lantern_id,
+            node_id: lantern.node_id || '',
+            eui64: lantern.eui64 || '',
+            group_id: lantern.group_id || '',
+            parlimen: cleanParliament(lantern.parlimen),
+            pole_id: lantern.pole_id || '',
+            node_class: lantern.node_class,
+            lat: Number(lantern.lat),
+            lon: Number(lantern.lon),
+            state,
+            reported_state: derived,
+            ...(stored
+              ? {
+                  operating_state: stored.state,
+                  state_source: stored.source === 'SCHEDULE' ? 'schedule' : 'telemetry',
+                  state_confirmed: stored.confirmed !== false,
+                }
+              : {}),
+            is_fault: Boolean(fault),
+            rule_id: fault?.rule_id || null,
+            fault_label: fault?.label || null,
+            ...(fault?.node_outputs !== undefined ? { node_outputs: fault.node_outputs } : {}),
+            fault_since: fault?.since || null,
+            fault_started_in_window: fault?.started_in_window ?? null,
+            has_heartbeat: Boolean(heartbeat.reported_at),
+            // The last reading inside the reviewed hour, not the live one.
+            last_heartbeat_at: iso(heartbeat.reported_at),
+            raw_reported_at: iso(heartbeat.raw_reported_at),
+            ack_code: heartbeat.ack_code || null,
+            raw_status: heartbeat.raw_status || null,
+            final_status: heartbeat.final_status || null,
+            secondary_status: heartbeat.secondary_status || null,
+            vrms: number(heartbeat.vrms),
+            irms: number(heartbeat.irms),
+            pwr: number(heartbeat.pwr),
+            pf: number(heartbeat.pf),
+            dim: number(heartbeat.dim),
+            on_ctrl: number(heartbeat.on_ctrl),
+            off_ctrl: number(heartbeat.off_ctrl),
+            lamp_ctrl: number(heartbeat.lamp_ctrl),
+            ctrl_mode: number(heartbeat.ctrl_mode),
+            ac_status: number(heartbeat.ac_status),
+            gps_timefix: number(heartbeat.gps_timefix),
+            zcd: number(heartbeat.zcd),
+          },
+        };
+      })
+      .filter(
+        (feature) =>
+          Number.isFinite(feature.geometry.coordinates[0]) &&
+          Number.isFinite(feature.geometry.coordinates[1]),
+      );
 
-    const counts = features.reduce((totals, feature) => {
-      const key = feature.properties.state;
-      totals[key] = (totals[key] || 0) + 1;
-      if (feature.properties.has_heartbeat) totals.reporting += 1;
-      return totals;
-    }, { reporting: 0 });
+    const counts = features.reduce(
+      (totals, feature) => {
+        const key = feature.properties.state;
+        totals[key] = (totals[key] || 0) + 1;
+        if (feature.properties.has_heartbeat) totals.reporting += 1;
+        return totals;
+      },
+      { reporting: 0 },
+    );
 
     return res.json({
       date: dateText,

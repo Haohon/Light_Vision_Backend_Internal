@@ -26,12 +26,17 @@ test('the commissioning list is loaded in full', () => {
   // that every gateway loads whole, not today's counts. s3-gw-48 and s3-gw-46
   // were added 2026-10-06 from their Kafka traffic.
   const ids = catalog.gateways.map((gateway) => gateway.gateway_id);
-  for (const original of ['s3-gw-01', 's3-gw-55', 's3-gw-48', 's3-gw-46']) assert.ok(ids.includes(original), original);
+  for (const original of ['s3-gw-01', 's3-gw-55', 's3-gw-48', 's3-gw-46'])
+    assert.ok(ids.includes(original), original);
   let total = 0;
   for (const gateway of catalog.gateways) {
     assert.ok(gateway.node_count > 0, `${gateway.gateway_id} node_count`);
     assert.equal(gateway.nodes.length, gateway.node_count, `${gateway.gateway_id} nodes`);
-    assert.equal(new Set(gateway.nodes).size, gateway.node_count, `${gateway.gateway_id} should hold no duplicates`);
+    assert.equal(
+      new Set(gateway.nodes).size,
+      gateway.node_count,
+      `${gateway.gateway_id} should hold no duplicates`,
+    );
     total += gateway.node_count;
   }
   assert.equal(canonicalOwnedNodeCount(), total);
@@ -44,7 +49,11 @@ test('no node is listed under two gateways', () => {
   const seen = new Map();
   for (const gateway of canonicalOwnedGateways()) {
     for (const node of gateway.nodes) {
-      assert.equal(seen.has(node), false, `${node} is under ${seen.get(node)} and ${gateway.gateway_id}`);
+      assert.equal(
+        seen.has(node),
+        false,
+        `${node} is under ${seen.get(node)} and ${gateway.gateway_id}`,
+      );
       seen.set(node, gateway.gateway_id);
     }
   }
@@ -85,7 +94,11 @@ test('nodes seen on the live canonical stream are covered by the list', () => {
   // Sampled from s5.telemetry.heartbeat.v1: every zigbee node observed on the
   // stream belonged to this gateway.
   for (const node of ['8F33', '8E85', '8F37', '8E7D', 'F6B1', '98C5']) {
-    assert.equal(isCanonicalOwnedNode(node), true, `${node} was seen on the stream but is not listed`);
+    assert.equal(
+      isCanonicalOwnedNode(node),
+      true,
+      `${node} was seen on the stream but is not listed`,
+    );
   }
 });
 
@@ -164,7 +177,10 @@ test('an aged canonical reading goes stale rather than flipping the lantern OFF'
   // The requirement: a silent lantern keeps its last state and is marked stale.
   // Reporting it as a confident OFF would invent a state change that never
   // happened -- zigbee is routinely quiet for hours during the day.
-  const stale = { ...litReading, source_timestamp: new Date(Date.now() - 12 * 3600_000).toISOString() };
+  const stale = {
+    ...litReading,
+    source_timestamp: new Date(Date.now() - 12 * 3600_000).toISOString(),
+  };
   const overlaid = applyCanonicalTelemetryToPoint(selmosPoint, stale);
   assert.equal(overlaid.controller_status, 'stale');
   assert.equal(overlaid.availability_status, 'STALE');
@@ -205,7 +221,10 @@ test('zigbee reports no brightness, so the overlay must not invent one', () => {
 });
 
 test('a reported brightness is carried through when the hardware sends one', () => {
-  const overlaid = applyCanonicalTelemetryToPoint(selmosPoint, { ...litReading, brightness_percent: 80 });
+  const overlaid = applyCanonicalTelemetryToPoint(selmosPoint, {
+    ...litReading,
+    brightness_percent: 80,
+  });
   assert.equal(overlaid.brightness, 80);
   assert.equal(overlaid.dim_level, 80);
 });

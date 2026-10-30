@@ -15,9 +15,19 @@ const P0 = {
   t1: { en: true, h: 19, m: 5, d: 100 },
   t_off: { h: 7, m: 0, d: 0 },
 };
-const PROFILES = { default_profile: 0, profiles: { 0: P0 }, lantern_overrides: {}, group_overrides: {} };
+const PROFILES = {
+  default_profile: 0,
+  profiles: { 0: P0 },
+  lantern_overrides: {},
+  group_overrides: {},
+};
 const at = Date.parse('2026-10-19T21:59:59.999+08:00');
-const judge = (facts, options = {}) => classifyHistoricalLantern({ identity_key: 'A1', lantern_id: 'A1', group_id: 'G' }, { heardWithin48h: true, ...facts }, { controlProfiles: PROFILES, atMs: at, ...options });
+const judge = (facts, options = {}) =>
+  classifyHistoricalLantern(
+    { identity_key: 'A1', lantern_id: 'A1', group_id: 'G' },
+    { heardWithin48h: true, ...facts },
+    { controlProfiles: PROFILES, atMs: at, ...options },
+  );
 
 test('out of service is its own operating state and raises nothing else', () => {
   const verdict = judge({ lifecycle: 'ACCIDENT', rules: [{ rule_id: 'R08' }] });
@@ -34,8 +44,14 @@ test('no reading in the 48 h before is UNKNOWN with no fault, but keeps its targ
 });
 
 test('the stored state wins over the reading; without one the reading decides', () => {
-  assert.equal(judge({ stored: { state: 'ON', source: 'SCHEDULE', confirmed: false } }).operating, 'ON');
-  assert.equal(judge({ stored: { state: 'ON', source: 'SCHEDULE', confirmed: false } }).inferred, true);
+  assert.equal(
+    judge({ stored: { state: 'ON', source: 'SCHEDULE', confirmed: false } }).operating,
+    'ON',
+  );
+  assert.equal(
+    judge({ stored: { state: 'ON', source: 'SCHEDULE', confirmed: false } }).inferred,
+    true,
+  );
   assert.equal(judge({ reading: { power_w: '120' } }).operating, 'ON');
   assert.equal(judge({ reading: { power_w: '3' } }).operating, 'OFF');
   assert.equal(judge({}).operating, 'OFF');
@@ -54,23 +70,47 @@ test('device faults split lamp and controller as the live map does', () => {
   assert.equal(judge({ rules: [{ rule_id: 'R17' }] }, { hideDiagnostics: true }).device, null);
 });
 
-test('from 21 Oct the stored fault is the layers\' and sets ON / OFF as the live map does', () => {
+test("from 21 Oct the stored fault is the layers' and sets ON / OFF as the live map does", () => {
   const night = Date.parse('2026-10-26T22:59:59.999+08:00');
   const switchedOn = { state: 'ON', source: 'TELEMETRY', confirmed: true };
   // No relabel by the controller's bits: an R08 stays the lamp's.
-  assert.equal(judge({ rules: [{ rule_id: 'R08', node_outputs: '0/0/1' }] }, { atMs: night }).device, 'LANTERN');
+  assert.equal(
+    judge({ rules: [{ rule_id: 'R08', node_outputs: '0/0/1' }] }, { atMs: night }).device,
+    'LANTERN',
+  );
   // A lamp that does not light is OFF; a lamp stuck lit is ON.
-  assert.equal(judge({ rules: [{ rule_id: 'R08' }], stored: switchedOn }, { atMs: night }).operating, 'OFF');
-  assert.equal(judge({ rules: [{ rule_id: 'R17' }], stored: switchedOn }, { atMs: night }).operating, 'OFF');
-  assert.equal(judge({ rules: [{ rule_id: 'R04' }], stored: { state: 'OFF', source: 'TELEMETRY', confirmed: true } }, { atMs: night }).operating, 'ON');
-  assert.equal(judge({ rules: [{ rule_id: 'R05' }], stored: switchedOn }, { atMs: night }).operating, 'ON');
+  assert.equal(
+    judge({ rules: [{ rule_id: 'R08' }], stored: switchedOn }, { atMs: night }).operating,
+    'OFF',
+  );
+  assert.equal(
+    judge({ rules: [{ rule_id: 'R17' }], stored: switchedOn }, { atMs: night }).operating,
+    'OFF',
+  );
+  assert.equal(
+    judge(
+      {
+        rules: [{ rule_id: 'R04' }],
+        stored: { state: 'OFF', source: 'TELEMETRY', confirmed: true },
+      },
+      { atMs: night },
+    ).operating,
+    'ON',
+  );
+  assert.equal(
+    judge({ rules: [{ rule_id: 'R05' }], stored: switchedOn }, { atMs: night }).operating,
+    'ON',
+  );
   assert.equal(judge({ rules: [{ rule_id: 'R05' }] }, { atMs: night }).device, 'NODE_DEGRADED');
   // Before 21 Oct the hour keeps the state stored then.
   assert.equal(judge({ rules: [{ rule_id: 'R08' }], stored: switchedOn }).operating, 'ON');
 });
 
 test('site issues in the live order of precedence', () => {
-  assert.equal(judge({ rules: [{ rule_id: 'R12', blackout_group_id: 7 }] }).site, 'GROUP_POWER_LOSS');
+  assert.equal(
+    judge({ rules: [{ rule_id: 'R12', blackout_group_id: 7 }] }).site,
+    'GROUP_POWER_LOSS',
+  );
   assert.equal(judge({ rules: [{ rule_id: 'R12' }] }).site, 'POWER_LOSS');
   assert.equal(judge({ rules: [{ rule_id: 'R12' }], lateMinutes: 20 }).site, 'POWER_LOSS');
   assert.equal(judge({ lateMinutes: 20, rules: [{ rule_id: 'R11' }] }).site, 'LATE_POWER_ON');
@@ -85,14 +125,22 @@ test('the control target follows P0 and a differing manual command', () => {
   const held = judge({ reading: { power_w: '0', ctrl_mode: '1', lamp_ctrl: '0' } });
   assert.equal(held.control_target, 'OFF');
   assert.equal(held.control_source, 'MANUAL');
-  const atDim = classifyHistoricalLantern({ lantern_id: 'A1' }, { heardWithin48h: true }, { controlProfiles: PROFILES, atMs: Date.parse('2026-10-19T19:02:00+08:00') });
+  const atDim = classifyHistoricalLantern(
+    { lantern_id: 'A1' },
+    { heardWithin48h: true },
+    { controlProfiles: PROFILES, atMs: Date.parse('2026-10-19T19:02:00+08:00') },
+  );
   assert.equal(atDim.control_target, 'DIM');
 });
 
 test('counts come out in the live panel shape', () => {
   const entries = [
     { lantern: { group_id: 'G1' }, verdict: judge({ stored: { state: 'ON' } }) },
-    { lantern: { group_id: 'G1' }, verdict: judge({ rules: [{ rule_id: 'R12', blackout_group_id: 4 }] }), blackoutGroupId: 4 },
+    {
+      lantern: { group_id: 'G1' },
+      verdict: judge({ rules: [{ rule_id: 'R12', blackout_group_id: 4 }] }),
+      blackoutGroupId: 4,
+    },
     { lantern: { group_id: 'G2' }, verdict: judge({ lifecycle: 'PROJECT' }), reviewDue: true },
   ];
   const counts = countHistoricalLanterns(entries);

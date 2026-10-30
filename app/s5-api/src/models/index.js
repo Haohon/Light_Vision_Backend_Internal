@@ -43,16 +43,16 @@ import AccountUser from './AccountUser.js';
 // LatestHeartbeat → Device
 // Meaning: each heartbeat belongs to 1 device record
 LatestHeartbeat.belongsTo(Device, {
-  foreignKey: 'node_id',   // column in latest_heartbeats table
-  targetKey: 'node_id',    // column in devices table
-  as: 'device'
+  foreignKey: 'node_id', // column in latest_heartbeats table
+  targetKey: 'node_id', // column in devices table
+  as: 'device',
 });
 
 // (Optional) If you want Device.hasOne(LatestHeartbeat)
 Device.hasOne(LatestHeartbeat, {
   foreignKey: 'node_id',
   sourceKey: 'node_id',
-  as: 'latest'
+  as: 'latest',
 });
 
 // ---------------------------------------------------------------------------

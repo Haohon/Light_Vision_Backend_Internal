@@ -52,29 +52,55 @@ function alertPayload({
   };
 }
 
-const scopePart = (value, fallback = 'UNKNOWN') => String(value || fallback)
-  .trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+const scopePart = (value, fallback = 'UNKNOWN') =>
+  String(value || fallback)
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || fallback;
 
-const blackoutScopeKey = (parlimen, groupId) => `native:${scopePart(parlimen)}:${scopePart(groupId)}`;
+const blackoutScopeKey = (parlimen, groupId) =>
+  `native:${scopePart(parlimen)}:${scopePart(groupId)}`;
 
 // A column condition matching rows whose value is not `value`, NULL included
 // (SQL's IS DISTINCT FROM): `col <> 'x'` alone never matches a NULL column.
-export const differsFrom = (value) => (value === null || value === undefined
-  ? { [Op.ne]: null }
-  : { [Op.or]: [{ [Op.ne]: value }, { [Op.is]: null }] });
+export const differsFrom = (value) =>
+  value === null || value === undefined
+    ? { [Op.ne]: null }
+    : { [Op.or]: [{ [Op.ne]: value }, { [Op.is]: null }] };
 
-async function upsertAlert({ alertKey, payload, active, now, io, transaction = null, scopeKey = null }) {
-  let alert = scopeKey && active
-    ? await DeviceAlert.findOne({
-      where: { scope_key: scopeKey, status: { [Op.in]: ['active', 'acknowledged'] }, merged_into_id: null },
-      transaction,
-      lock: transaction?.LOCK?.UPDATE,
-    })
-    : null;
+async function upsertAlert({
+  alertKey,
+  payload,
+  active,
+  now,
+  io,
+  transaction = null,
+  scopeKey = null,
+}) {
+  let alert =
+    scopeKey && active
+      ? await DeviceAlert.findOne({
+          where: {
+            scope_key: scopeKey,
+            status: { [Op.in]: ['active', 'acknowledged'] },
+            merged_into_id: null,
+          },
+          transaction,
+          lock: transaction?.LOCK?.UPDATE,
+        })
+      : null;
   if (!alert) {
     [alert] = await DeviceAlert.findOrCreate({
       where: { alert_key: alertKey },
-      defaults: { alert_key: alertKey, first_seen_at: now, count: 0, scope_key: scopeKey, source: scopeKey ? 'native' : null, ...payload },
+      defaults: {
+        alert_key: alertKey,
+        first_seen_at: now,
+        count: 0,
+        scope_key: scopeKey,
+        source: scopeKey ? 'native' : null,
+        ...payload,
+      },
       transaction,
     });
   }
@@ -93,25 +119,32 @@ async function upsertAlert({ alertKey, payload, active, now, io, transaction = n
       ...previousPayload,
       ...nextPayload,
       peak_affected_count: peakAffectedCount,
-      affected_lantern_ids: nextPayload.affected_lantern_ids || previousPayload.affected_lantern_ids || [],
+      affected_lantern_ids:
+        nextPayload.affected_lantern_ids || previousPayload.affected_lantern_ids || [],
     },
   };
   if (active) {
     const reopening = alert.status === 'resolved';
-    await alert.update({
-      ...effectivePayload,
-      ...(reopening ? await unlinkFromEndedGroup(alert) : {}),
-      status: reopening ? 'active' : alert.status,
-      first_seen_at: reopening ? now : alert.first_seen_at,
-      resolved_at: null,
-      resolved_by: null,
-      acknowledged_at: reopening ? null : alert.acknowledged_at,
-      acknowledged_by: reopening ? null : alert.acknowledged_by,
-      count: Number(alert.count || 0) + 1,
-    }, { transaction });
+    await alert.update(
+      {
+        ...effectivePayload,
+        ...(reopening ? await unlinkFromEndedGroup(alert) : {}),
+        status: reopening ? 'active' : alert.status,
+        first_seen_at: reopening ? now : alert.first_seen_at,
+        resolved_at: null,
+        resolved_by: null,
+        acknowledged_at: reopening ? null : alert.acknowledged_at,
+        acknowledged_by: reopening ? null : alert.acknowledged_by,
+        count: Number(alert.count || 0) + 1,
+      },
+      { transaction },
+    );
     io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   } else if (alert.status !== 'resolved') {
-    await alert.update({ ...effectivePayload, status: 'resolved', resolved_at: now, resolved_by: 'system' }, { transaction });
+    await alert.update(
+      { ...effectivePayload, status: 'resolved', resolved_at: now, resolved_by: 'system' },
+      { transaction },
+    );
     io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
 }
@@ -138,11 +171,12 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
     where: { group_id: groupId },
     raw: true,
   });
-  const affected = members.filter((member) => (
-    member.status === 'ACTIVE'
-    && member.availability_status === 'ONLINE'
-    && isWithinBlackoutActiveWindow(member.last_seen_at, now)
-  ));
+  const affected = members.filter(
+    (member) =>
+      member.status === 'ACTIVE' &&
+      member.availability_status === 'ONLINE' &&
+      isWithinBlackoutActiveWindow(member.last_seen_at, now),
+  );
   const latestSupportingObservation = affected.reduce((latest, member) => {
     const observedMs = new Date(member.last_seen_at || 0).getTime();
     return Number.isFinite(observedMs) && observedMs > latest ? observedMs : latest;
@@ -181,18 +215,23 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
         incidentId = reusable.latest_payload?.incident_id || state.incident_id;
         incidentAlertKey = reusable.alert_key;
       } else {
-        incidentId = `BO-${String(groupId).replace(/[^A-Z0-9]+/gi, '-').toUpperCase()}-${now.getTime()}`;
+        incidentId = `BO-${String(groupId)
+          .replace(/[^A-Z0-9]+/gi, '-')
+          .toUpperCase()}-${now.getTime()}`;
         incidentAlertKey = `blackout:group:${String(groupId).toUpperCase()}:${incidentId}`;
       }
     }
-    await state.update({
-      ...transition,
-      incident_id: transition.status === 'ACTIVE' ? incidentId : state.incident_id,
-      affected_lantern_ids: affectedIds,
-      first_seen_at: transition.action === 'activated' ? now : state.first_seen_at,
-      last_seen_at: now,
-      resolved_at: transition.action === 'resolved' ? now : null,
-    }, { transaction });
+    await state.update(
+      {
+        ...transition,
+        incident_id: transition.status === 'ACTIVE' ? incidentId : state.incident_id,
+        affected_lantern_ids: affectedIds,
+        first_seen_at: transition.action === 'activated' ? now : state.first_seen_at,
+        last_seen_at: now,
+        resolved_at: transition.action === 'resolved' ? now : null,
+      },
+      { transaction },
+    );
 
     if (transition.action === 'activated' || transition.action === 'updated') {
       await upsertAlert({
@@ -203,27 +242,27 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
         transaction,
         scopeKey,
         payload: alertPayload({
-        type: 'blackout',
-        code: 'BO-01',
-        name: 'Group Blackout',
-        severity: 'critical',
-        active: true,
-        groupId,
-        now,
-        observedAt: supportingObservedAt,
-        latestPayload: {
-          incident_id: incidentId,
-          parlimen,
-          group_id: groupId,
-          affected_count: affected.length,
-          denominator_count: members.length,
-          affected_ratio: transition.affected_ratio,
-          affected_lantern_ids: affectedIds,
-          latest_supporting_observation_at: supportingObservedAt.toISOString(),
-          scope_key: scopeKey,
-          source: 'native',
-        },
-      }),
+          type: 'blackout',
+          code: 'BO-01',
+          name: 'Group Blackout',
+          severity: 'critical',
+          active: true,
+          groupId,
+          now,
+          observedAt: supportingObservedAt,
+          latestPayload: {
+            incident_id: incidentId,
+            parlimen,
+            group_id: groupId,
+            affected_count: affected.length,
+            denominator_count: members.length,
+            affected_ratio: transition.affected_ratio,
+            affected_lantern_ids: affectedIds,
+            latest_supporting_observation_at: supportingObservedAt.toISOString(),
+            scope_key: scopeKey,
+            source: 'native',
+          },
+        }),
       });
     } else if (transition.action === 'resolved') {
       await upsertAlert({
@@ -234,29 +273,33 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
         transaction,
         scopeKey,
         payload: alertPayload({
-        type: 'blackout',
-        code: 'BO-01',
-        name: 'Group Blackout',
-        severity: 'critical',
-        active: false,
-        groupId,
-        now,
-        latestPayload: {
-          incident_id: state.incident_id,
-          parlimen,
-          group_id: groupId,
-          affected_count: affected.length,
-          denominator_count: members.length,
-          scope_key: scopeKey,
-          source: 'native',
-        },
-      }),
+          type: 'blackout',
+          code: 'BO-01',
+          name: 'Group Blackout',
+          severity: 'critical',
+          active: false,
+          groupId,
+          now,
+          latestPayload: {
+            incident_id: state.incident_id,
+            parlimen,
+            group_id: groupId,
+            affected_count: affected.length,
+            denominator_count: members.length,
+            scope_key: scopeKey,
+            source: 'native',
+          },
+        }),
       });
     }
     return state.get({ plain: true });
   });
 
-  const devices = await Device.findAll({ where: { group_id: groupId }, attributes: ['node_id', 'eui64'], raw: true });
+  const devices = await Device.findAll({
+    where: { group_id: groupId },
+    attributes: ['node_id', 'eui64'],
+    raw: true,
+  });
   const nodeOtbrs = await Otbr.findAll({
     where: { group_id: groupId, otbr_type: 'NODE_OTBR' },
     attributes: ['eui64', 'otbr_id'],
@@ -278,7 +321,9 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
     await LatestHeartbeat.update(blackout, {
       where: {
         node_id: { [Op.in]: nodeIds },
-        [Op.or]: Object.entries(blackout).map(([column, value]) => ({ [column]: differsFrom(value) })),
+        [Op.or]: Object.entries(blackout).map(([column, value]) => ({
+          [column]: differsFrom(value),
+        })),
       },
     });
   }
@@ -286,9 +331,7 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
 }
 
 export async function expireStaleBlackoutIncidents({ now = new Date(), io = null } = {}) {
-  const cutoff = new Date(
-    now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000
-  );
+  const cutoff = new Date(now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000);
   const staleAlerts = await DeviceAlert.findAll({
     where: {
       type: 'blackout',
@@ -320,14 +363,17 @@ export async function expireStaleBlackoutIncidents({ now = new Date(), io = null
 
     const incidentId = latestPayload.incident_id;
     if (incidentId) {
-      await BlackoutState.update({
-        status: 'RESOLVED',
-        affected_count: 0,
-        affected_ratio: 0,
-        activation_count: 0,
-        restoration_count: 0,
-        resolved_at: now,
-      }, { where: { incident_id: incidentId } });
+      await BlackoutState.update(
+        {
+          status: 'RESOLVED',
+          affected_count: 0,
+          affected_ratio: 0,
+          activation_count: 0,
+          restoration_count: 0,
+          resolved_at: now,
+        },
+        { where: { incident_id: incidentId } },
+      );
     }
     io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
@@ -336,9 +382,7 @@ export async function expireStaleBlackoutIncidents({ now = new Date(), io = null
 }
 
 export async function reconcileFreshNativeBlackoutGroups({ now = new Date(), io = null } = {}) {
-  const cutoff = new Date(
-    now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000
-  );
+  const cutoff = new Date(now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000);
   const candidates = await LanternPowerLossState.findAll({
     attributes: ['group_id'],
     where: {
@@ -360,7 +404,10 @@ export async function reconcileFreshNativeBlackoutGroups({ now = new Date(), io 
   return { evaluated: candidates.length, cutoff: cutoff.toISOString() };
 }
 
-export async function evaluateAndPersistPowerLoss(values = {}, { io = null, now = new Date() } = {}) {
+export async function evaluateAndPersistPowerLoss(
+  values = {},
+  { io = null, now = new Date() } = {},
+) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required for power-loss evaluation');
   const identity = {
@@ -375,7 +422,11 @@ export async function evaluateAndPersistPowerLoss(values = {}, { io = null, now 
   const heartbeatTsMs = finite(values.ts_ms ?? values.ts ?? values.timestamp ?? values.time_stamp);
   const [state] = await LanternPowerLossState.findOrCreate({
     where: { identity_key: identityKey },
-    defaults: { ...identity, expected_on: expected.expected_on, availability_status: values.availability_status || 'ONLINE' },
+    defaults: {
+      ...identity,
+      expected_on: expected.expected_on,
+      availability_status: values.availability_status || 'ONLINE',
+    },
   });
   const duplicate = heartbeatTsMs !== null && Number(state.last_heartbeat_ts_ms) === heartbeatTsMs;
   const transition = duplicate
@@ -431,7 +482,12 @@ export async function evaluateAndPersistPowerLoss(values = {}, { io = null, now 
     availability_status: values.availability_status || 'ONLINE',
     vrms: classification.vrms,
     ac_status: classification.ac_status,
-    first_seen_at: transition.action === 'activated' ? now : transition.action === 'resolved' ? null : state.first_seen_at,
+    first_seen_at:
+      transition.action === 'activated'
+        ? now
+        : transition.action === 'resolved'
+          ? null
+          : state.first_seen_at,
     last_seen_at: now,
     last_heartbeat_ts_ms: heartbeatTsMs,
   });
@@ -448,4 +504,9 @@ export async function evaluateAndPersistPowerLoss(values = {}, { io = null, now 
   };
 }
 
-export { BLACKOUT_CONFIG, classifyPowerLoss, nextBlackoutLifecycle, nextPowerLossLifecycle } from './blackoutClassifier.js';
+export {
+  BLACKOUT_CONFIG,
+  classifyPowerLoss,
+  nextBlackoutLifecycle,
+  nextPowerLossLifecycle,
+} from './blackoutClassifier.js';

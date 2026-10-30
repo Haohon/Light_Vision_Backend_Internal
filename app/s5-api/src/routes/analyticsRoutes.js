@@ -99,13 +99,30 @@ r.get('/night-operation-summary', nightSummaryRoute);
  */
 const NIGHT_SUMMARY_WARM_URL = '/api/analytics/night-operation-summary?lanterns=0';
 export function warmNightSummary() {
-  const req = { originalUrl: NIGHT_SUMMARY_WARM_URL, url: NIGHT_SUMMARY_WARM_URL, query: { lanterns: '0' }, headers: {}, on() {} };
-  const res = { status() { return res; }, json() { return res; }, setHeader() {}, on() {} };
+  const req = {
+    originalUrl: NIGHT_SUMMARY_WARM_URL,
+    url: NIGHT_SUMMARY_WARM_URL,
+    query: { lanterns: '0' },
+    headers: {},
+    on() {},
+  };
+  const res = {
+    status() {
+      return res;
+    },
+    json() {
+      return res;
+    },
+    setHeader() {},
+    on() {},
+  };
   return new Promise((resolve) => {
-    Promise.resolve(nightSummaryRoute(req, res, (error) => {
-      if (error) console.warn('[night-summary-warm] failed:', error.message);
-      resolve();
-    })).then(resolve, (error) => {
+    Promise.resolve(
+      nightSummaryRoute(req, res, (error) => {
+        if (error) console.warn('[night-summary-warm] failed:', error.message);
+        resolve();
+      }),
+    ).then(resolve, (error) => {
       console.warn('[night-summary-warm] failed:', error.message);
       resolve();
     });
@@ -116,19 +133,26 @@ export function warmNightSummary() {
 // passes rewrote is built again, so a run that finds nothing new is ~400
 // small reads.
 export function startNightTrendWarmup({ firstDelayMs = 3 * 60_000, everyMs = 10 * 60_000 } = {}) {
-  const warm = () => warmNightTrends().catch((error) => console.warn('[night-trend-warm] failed:', error.message));
+  const warm = () =>
+    warmNightTrends().catch((error) => console.warn('[night-trend-warm] failed:', error.message));
   const first = setTimeout(warm, firstDelayMs);
   const timer = setInterval(warm, everyMs);
   first.unref?.();
   timer.unref?.();
-  return () => { clearTimeout(first); clearInterval(timer); };
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
 }
 export function startNightSummaryWarmup({ firstDelayMs = 90_000, everyMs = 5 * 60_000 } = {}) {
   const first = setTimeout(warmNightSummary, firstDelayMs);
   const timer = setInterval(warmNightSummary, everyMs);
   first.unref?.();
   timer.unref?.();
-  return () => { clearTimeout(first); clearInterval(timer); };
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
 }
 r.get('/night-operation-dates', nightOperationDates);
 r.post('/night-operation-daily/generate', generateNightOperationDailyHandler);

@@ -104,21 +104,20 @@ const fanoutStream = {
   },
 };
 
-const logger = pino({
-  level: LOG_LEVEL,
-  timestamp: pino.stdTimeFunctions.isoTime,
-  redact: {
-    paths: [
-      'req.headers.authorization',
-      'req.headers.cookie',
-      'req.headers["x-api-key"]',
-    ],
-    censor: '[redacted]',
+const logger = pino(
+  {
+    level: LOG_LEVEL,
+    timestamp: pino.stdTimeFunctions.isoTime,
+    redact: {
+      paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]'],
+      censor: '[redacted]',
+    },
+    base: {
+      service: 's5-api',
+    },
   },
-  base: {
-    service: 's5-api',
-  },
-}, fanoutStream);
+  fanoutStream,
+);
 
 function serializeConsoleArgs(args) {
   return args.map((arg) => {

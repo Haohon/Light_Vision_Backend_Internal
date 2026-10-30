@@ -26,7 +26,10 @@ function topicIdentity(topic = '') {
 }
 
 async function findDevice(identity) {
-  const normalized = String(identity || '').trim().replace(/^0x/i, '').toUpperCase();
+  const normalized = String(identity || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
   if (!normalized) return null;
   return Device.findOne({
     where: {
@@ -54,15 +57,18 @@ export function startStreetlightV2MqttObserver(io = null) {
       const payloadIdentity = canonical.node_id || raw.split('|')[1] || null;
       const identity = payloadIdentity || topicIdentity(topic);
       const device = await findDevice(identity);
-      await evaluateAndPersistStreetlightHeartbeat({
-        canonical_v2: { ...canonical, node_id: canonical.node_id || identity },
-        data_source: 'COMPACT_HEARTBEAT',
-        lantern_id: device?.lantern_id || null,
-        eui64: device?.eui64 || identity,
-        node_id: device?.node_id || identity,
-        group_id: device?.group_id || null,
-        otbr_id: device?.otbr_id || null,
-      }, { io, now: receivedAt });
+      await evaluateAndPersistStreetlightHeartbeat(
+        {
+          canonical_v2: { ...canonical, node_id: canonical.node_id || identity },
+          data_source: 'COMPACT_HEARTBEAT',
+          lantern_id: device?.lantern_id || null,
+          eui64: device?.eui64 || identity,
+          node_id: device?.node_id || identity,
+          group_id: device?.group_id || null,
+          otbr_id: device?.otbr_id || null,
+        },
+        { io, now: receivedAt },
+      );
     })().catch((error) => {
       console.error('[streetlight-v2][mqtt-observer] evaluation failed:', error.message);
     });

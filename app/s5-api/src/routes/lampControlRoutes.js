@@ -1,4 +1,3 @@
-
 // File: src/routes/lampRoutes.js
 import { Router } from 'express';
 import { sendLampControl } from '../controllers/lampControlController.js';

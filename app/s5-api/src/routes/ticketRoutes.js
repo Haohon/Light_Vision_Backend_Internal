@@ -4,4 +4,3 @@ const r = Router();
 
 r.get('/', listTickets);
 export default r;
-

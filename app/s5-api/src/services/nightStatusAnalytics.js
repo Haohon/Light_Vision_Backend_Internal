@@ -1,5 +1,7 @@
 export function nightStatusBucket(record = {}) {
-  const ruleId = String(record.night_outcome_rule_id || '').trim().toUpperCase();
+  const ruleId = String(record.night_outcome_rule_id || '')
+    .trim()
+    .toUpperCase();
   if (ruleId === 'R01') return 'normal_off';
   if (ruleId === 'R02') return 'normal_on';
 

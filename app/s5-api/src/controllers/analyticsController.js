@@ -40,9 +40,7 @@
  * This file exports every name it exported before the split, so the routes,
  * services and tests that import it are unchanged.
  */
-export {
-  isExpectedLanternOn,
-} from './analytics/shared.js';
+export { isExpectedLanternOn } from './analytics/shared.js';
 export {
   classifyLanternVisualizationRow,
   lanternVisualization,
@@ -85,9 +83,7 @@ export {
   restoreOverviewSnapshotsAtStartup,
   startOverviewSnapshotStore,
 } from './analytics/overviewSnapshot.js';
-export {
-  lanternOverview,
-} from './analytics/overview.js';
+export { lanternOverview } from './analytics/overview.js';
 export {
   lanternHeartbeatHistory,
   lanternRuleTimeline,

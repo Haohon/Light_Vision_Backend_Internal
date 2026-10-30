@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fn, col, where as sqlWhere } from 'sequelize';
 
-import Profile from '../models/Profile.js';   // legacy
+import Profile from '../models/Profile.js'; // legacy
 import Device from '../models/Device.js';
 import Otbr from '../models/OTBR.js';
 import Schedule from '../models/Schedule.js';
@@ -60,7 +60,6 @@ export async function distributeProfile(req, res, next) {
   }
 }
 
-
 async function resolveEui64ForLantern(lanternId) {
   if (!lanternId) return null;
 
@@ -78,13 +77,19 @@ async function resolveEui64ForLantern(lanternId) {
 }
 
 const normHex = (s) =>
-  String(s || '').trim().replace(/^0x/i, '').toUpperCase();
+  String(s || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 const normString = (s) => String(s || '').trim();
 
 const PROFILE_STAGE_KEYS = ['t_on', 't1', 't2', 't3', 't4', 't5', 't_off'];
 const ENABLE_STAGE_KEYS = new Set(['t1', 't2', 't3', 't4', 't5']);
-const groupProfileOwnerKey = (groupId) => `__GROUP__:${String(groupId || '').trim().toUpperCase()}`;
+const groupProfileOwnerKey = (groupId) =>
+  `__GROUP__:${String(groupId || '')
+    .trim()
+    .toUpperCase()}`;
 
 function parseStageInt(value, min, max, path, errors) {
   if (value === undefined || value === null || value === '') {
@@ -135,7 +140,9 @@ function validateAndNormalizeFirmwareProfile(profile = {}, fallbackId = 0, label
     errors.push(`${label}.p_id must be between 0 and 5`);
   }
 
-  const out = { p_id: Number.isInteger(profileId) ? Math.max(0, Math.min(5, profileId)) : fallbackId };
+  const out = {
+    p_id: Number.isInteger(profileId) ? Math.max(0, Math.min(5, profileId)) : fallbackId,
+  };
 
   if (Array.isArray(profile)) {
     if (profile.length !== PROFILE_STAGE_KEYS.length) {
@@ -168,7 +175,6 @@ function validateAndNormalizeFirmwareProfile(profile = {}, fallbackId = 0, label
 
   return { profile: out, errors };
 }
-
 
 function normalizeProfileSet(profiles) {
   if (!Array.isArray(profiles)) return null;
@@ -244,7 +250,9 @@ async function resolveTargetForActiveProfile(input = {}) {
     otbr = await Otbr.findOne({ where: sqlWhere(fn('upper', col('lantern_id')), lanternId) });
   }
 
-  const row = device?.toJSON ? device.toJSON() : (device || (otbr?.toJSON ? otbr.toJSON() : otbr) || {});
+  const row = device?.toJSON
+    ? device.toJSON()
+    : device || (otbr?.toJSON ? otbr.toJSON() : otbr) || {};
 
   return {
     eui64: eui64 || normHex(row.eui64),
@@ -318,7 +326,9 @@ async function resolveSavedProfileByActiveIndex(input = {}) {
   }
 
   const target = await resolveTargetForActiveProfile(input);
-  const preferredScope = normString(input.preferred_scope || input.preferredScope || input.scope_type || input.scopeType).toLowerCase();
+  const preferredScope = normString(
+    input.preferred_scope || input.preferredScope || input.scope_type || input.scopeType,
+  ).toLowerCase();
   const candidates = [];
 
   const nodeBundle = await findNodeProfileSetForActiveProfile(target);
@@ -360,9 +370,10 @@ async function resolveSavedProfileByActiveIndex(input = {}) {
         preferred_scope: preferredScope || null,
         fallback_used: candidate.source === 'global',
         profile,
-        message: candidate.source === 'global'
-          ? `Using global fallback profile ${activeProfile}.`
-          : `Using ${candidate.source} saved profile ${activeProfile}.`,
+        message:
+          candidate.source === 'global'
+            ? `Using global fallback profile ${activeProfile}.`
+            : `Using ${candidate.source} saved profile ${activeProfile}.`,
       };
     }
   }
@@ -386,7 +397,15 @@ async function resolveSavedProfileByActiveIndex(input = {}) {
 }
 
 function summarizeAttemptRows(rows) {
-  const summary = { total: rows.length, pending: 0, sending: 0, sent: 0, failed: 0, skipped: 0, cancelled: 0 };
+  const summary = {
+    total: rows.length,
+    pending: 0,
+    sending: 0,
+    sent: 0,
+    failed: 0,
+    skipped: 0,
+    cancelled: 0,
+  };
   for (const row of rows) {
     const status = String(row.status || '').toLowerCase();
     if (Object.prototype.hasOwnProperty.call(summary, status)) summary[status] += 1;
@@ -394,9 +413,10 @@ function summarizeAttemptRows(rows) {
   return summary;
 }
 
-
 async function resolveLanternDevice(lanternIdRaw) {
-  const lanternId = String(lanternIdRaw || '').trim().toUpperCase();
+  const lanternId = String(lanternIdRaw || '')
+    .trim()
+    .toUpperCase();
   if (!lanternId) return null;
 
   try {
@@ -415,7 +435,6 @@ async function resolveLanternDevice(lanternIdRaw) {
     return null;
   }
 }
-
 
 // -------- Active Profile (immediate) --------
 export async function setActiveProfileHandler(req, res) {
@@ -457,7 +476,7 @@ export async function setActiveProfileHandler(req, res) {
 
   return res.json({
     message: `Active profile ${active_profile} command sent to '${target_value}' via OTBR '${otbr_id}'`,
-    payload: mqttPayload
+    payload: mqttPayload,
   });
 }
 
@@ -465,7 +484,9 @@ export async function setActiveProfileHandler(req, res) {
 export async function setActiveProfileByLantern(req, res) {
   try {
     const lanternParam = req.params.lanternId || req.body.lantern_id;
-    const lanternId = String(lanternParam || '').trim().toUpperCase();
+    const lanternId = String(lanternParam || '')
+      .trim()
+      .toUpperCase();
 
     if (!lanternId) {
       return res.status(400).json({ error: 'lanternId is required' });
@@ -525,12 +546,11 @@ export async function setActiveProfileByLantern(req, res) {
   }
 }
 
-
 // -------- Dropdown Helpers --------
 export async function getAllNodeIds(req, res) {
   try {
     const devices = await Device.findAll({ attributes: ['node_id'] });
-    const nodeIds = [...new Set(devices.map(d => d.node_id))];
+    const nodeIds = [...new Set(devices.map((d) => d.node_id))];
     res.json(nodeIds);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch node IDs' });
@@ -540,7 +560,7 @@ export async function getAllNodeIds(req, res) {
 export async function getAllOtbrIds(req, res) {
   try {
     const otbrs = await Otbr.findAll({ attributes: ['otbr_id'] });
-    const otbrIds = otbrs.map(o => o.otbr_id);
+    const otbrIds = otbrs.map((o) => o.otbr_id);
     res.json(otbrIds);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch OTBR IDs' });
@@ -565,39 +585,40 @@ export async function sendTimeProfile(req, res) {
 
     if (!otbr_id || !payload || (!node_id && !group_id)) {
       return res.status(400).json({
-        error: "Missing otbr_id, node_id/group_id, or payload"
+        error: 'Missing otbr_id, node_id/group_id, or payload',
       });
     }
 
-    const targetKey = node_id ? "node_id" : "group_id";
+    const targetKey = node_id ? 'node_id' : 'group_id';
     const targetValue = node_id || group_id;
 
     const enrichedPayload = {
       ...payload,
-      [targetKey]: targetValue
+      [targetKey]: targetValue,
     };
 
-    console.log("[DEBUG] sendTimeProfile → MQTT payload:", enrichedPayload);
+    console.log('[DEBUG] sendTimeProfile → MQTT payload:', enrichedPayload);
 
     await publishTimeProfile(otbr_id, enrichedPayload);
 
     return res.json({
       message: `Time profile ${payload.index} sent via OTBR '${otbr_id}' to ${targetKey} '${targetValue}'`,
-      payload: enrichedPayload
+      payload: enrichedPayload,
     });
   } catch (err) {
-    console.error("❌ sendTimeProfile error:", err);
+    console.error('❌ sendTimeProfile error:', err);
     if (isTimeProfilePushDisabledError(err)) {
       return res.json({
         ok: true,
         status: 'blocked',
         reason: FTD_TIME_PROFILE_BLOCK_REASON,
-        message: 'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
+        message:
+          'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
       });
     }
     return res.status(500).json({
-      error: "MQTT publish failed",
-      details: err.message
+      error: 'MQTT publish failed',
+      details: err.message,
     });
   }
 }
@@ -606,7 +627,9 @@ export async function sendTimeProfile(req, res) {
 export async function sendTimeProfileByLantern(req, res) {
   try {
     const lanternParam = req.params.lanternId || req.body.lantern_id;
-    const lanternId = String(lanternParam || '').trim().toUpperCase();
+    const lanternId = String(lanternParam || '')
+      .trim()
+      .toUpperCase();
 
     if (!lanternId) {
       return res.status(400).json({ error: 'lanternId is required' });
@@ -646,9 +669,9 @@ export async function sendTimeProfileByLantern(req, res) {
 
     const mqttPayload = {
       index: idx,
-      node_id,              // what the FTD actually uses
-      eui64,                // extra metadata if you want to use it in MQTT handler
-      ...stages,            // t_on..t_off
+      node_id, // what the FTD actually uses
+      eui64, // extra metadata if you want to use it in MQTT handler
+      ...stages, // t_on..t_off
     };
 
     console.log('[sendTimeProfileByLantern] MQTT payload:', {
@@ -675,7 +698,8 @@ export async function sendTimeProfileByLantern(req, res) {
         ok: true,
         status: 'blocked',
         reason: FTD_TIME_PROFILE_BLOCK_REASON,
-        message: 'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
+        message:
+          'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
       });
     }
     return res.status(500).json({
@@ -684,7 +708,6 @@ export async function sendTimeProfileByLantern(req, res) {
     });
   }
 }
-
 
 // -------- Update Profile (config.json as source of truth) --------
 export async function updateProfile(req, res) {
@@ -702,7 +725,11 @@ export async function updateProfile(req, res) {
   const validationInput = Array.isArray(stages)
     ? stages
     : { ...(stages || {}), p_id: profileIdNum };
-  const validation = validateAndNormalizeFirmwareProfile(validationInput, profileIdNum, `profile[${profileIdNum}]`);
+  const validation = validateAndNormalizeFirmwareProfile(
+    validationInput,
+    profileIdNum,
+    `profile[${profileIdNum}]`,
+  );
 
   if (validation.errors.length) {
     return res.status(400).json({
@@ -724,7 +751,7 @@ export async function updateProfile(req, res) {
     config.p = [];
   }
 
-  let jsonProfile = config.p.find(p => Number(p.p_id) === profileIdNum);
+  let jsonProfile = config.p.find((p) => Number(p.p_id) === profileIdNum);
   if (!jsonProfile) {
     jsonProfile = { p_id: profileIdNum };
     config.p.push(jsonProfile);
@@ -743,8 +770,8 @@ export async function updateProfile(req, res) {
   return res.json({
     ok: true,
     profile: {
-      json: jsonProfile
-    }
+      json: jsonProfile,
+    },
   });
 }
 
@@ -822,7 +849,7 @@ function toActiveProfileScheduleDto(row, source) {
 export async function listSchedules(req, res) {
   try {
     const schedules = await Schedule.findAll({
-      order: [['scheduledTime', 'ASC']]
+      order: [['scheduledTime', 'ASC']],
     });
     const jobs = await listTimeProfileJobs(100);
 
@@ -1019,7 +1046,6 @@ export async function createSchedule(req, res) {
   }
 }
 
-
 export async function cancelSchedule(req, res) {
   try {
     if (String(req.params.id || '').startsWith('job-')) {
@@ -1040,8 +1066,6 @@ export async function cancelSchedule(req, res) {
     res.status(500).json({ error: 'Failed to cancel schedule' });
   }
 }
-
-
 
 // -------- Scheduling (Active Profile – separate table) --------
 
@@ -1165,7 +1189,6 @@ export async function createActiveProfileSchedule(req, res) {
   }
 }
 
-
 export async function cancelActiveProfileSchedule(req, res) {
   try {
     if (String(req.params.id || '').startsWith('job-')) {
@@ -1237,7 +1260,7 @@ export async function getLanternProfile(req, res) {
 
     return res.json({
       lantern_id: lp.lantern_id,
-      eui64: lp.eui64 || boundEui64 || null,   // ✅ prefer stored, fallback to Device binding
+      eui64: lp.eui64 || boundEui64 || null, // ✅ prefer stored, fallback to Device binding
       profiles: lp.profiles || [],
       active_profile: lp.active_profile ?? 0,
     });
@@ -1246,7 +1269,6 @@ export async function getLanternProfile(req, res) {
     return res.status(500).json({ error: 'Failed to load lantern profile' });
   }
 }
-
 
 /**
  * POST /api/time_profile/lantern/:lanternId
@@ -1329,8 +1351,6 @@ export async function saveLanternProfile(req, res) {
     return res.status(500).json({ error: 'Failed to save lantern profile' });
   }
 }
-
-
 
 /**
  * GET /api/time_profile/group/:groupId/profile
@@ -1500,8 +1520,6 @@ export async function setGroupActiveProfile(req, res) {
   }
 }
 
-
-
 /**
  * POST /api/time_profile/lantern/:lanternId/active
  *
@@ -1549,7 +1567,6 @@ export async function setLanternActiveProfile(req, res) {
   }
 }
 
-
 /**
  * POST /api/time_profile/send_time_profile_smart
  *
@@ -1581,7 +1598,8 @@ export async function sendTimeProfileSmart(req, res) {
         ok: true,
         status: 'blocked',
         reason: FTD_TIME_PROFILE_BLOCK_REASON,
-        message: 'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
+        message:
+          'Time profile saved/queued in server only. Current Node-FTD firmware does not safely support remote /snode/time_profile update. Use Set Active Profile for existing profiles or deploy fixed FTD firmware before enabling push.',
         job: fresh || job,
         summary: {
           total: attempts.length,
@@ -1603,8 +1621,6 @@ export async function sendTimeProfileSmart(req, res) {
     return res.status(500).json({ error: 'MQTT publish failed', details: err.message });
   }
 }
-
-
 
 /**
  * POST /api/time_profile/set_active_smart
@@ -1890,7 +1906,11 @@ export async function resolveActiveProfileHandler(req, res) {
       node_id: req.query.node_id || req.query.nodeId,
       group_id: req.query.group_id || req.query.groupId,
       active_profile: req.query.active_profile ?? req.query.activeProfile,
-      preferred_scope: req.query.preferred_scope || req.query.preferredScope || req.query.scope_type || req.query.scopeType,
+      preferred_scope:
+        req.query.preferred_scope ||
+        req.query.preferredScope ||
+        req.query.scope_type ||
+        req.query.scopeType,
     });
     return res.json(result);
   } catch (err) {

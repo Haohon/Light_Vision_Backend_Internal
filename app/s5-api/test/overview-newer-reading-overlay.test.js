@@ -114,13 +114,18 @@ test('a SELMOS decision is stamped with its report time, not the sync that re-ev
   // the reading (node A4D2: reported 24 Sept, re-evaluated 1 Oct).
   const point = cachedF606();
   point.last_seen = '2026-09-24T10:00:00.000Z';
-  applyNewerReadingTelemetry(point, { data_source: 'SELMOS_DB' }, {
-    data_source: 'SELMOS_DB',
-    source_timestamp: '2026-09-24T20:40:23.000Z',
-    received_at: '2026-10-01T00:33:38.525Z',
-    effective_command: 'ON',
-    evidence: { power_w: 150, vrms: 230, irms: 0.7 },
-  }, Date.parse('2026-10-01T00:40:00.000Z'));
+  applyNewerReadingTelemetry(
+    point,
+    { data_source: 'SELMOS_DB' },
+    {
+      data_source: 'SELMOS_DB',
+      source_timestamp: '2026-09-24T20:40:23.000Z',
+      received_at: '2026-10-01T00:33:38.525Z',
+      effective_command: 'ON',
+      evidence: { power_w: 150, vrms: 230, irms: 0.7 },
+    },
+    Date.parse('2026-10-01T00:40:00.000Z'),
+  );
   assert.equal(point.last_seen, '2026-09-24T20:40:23.000Z');
   assert.equal(point.controller_status, 'stale');
   assert.equal(point.telemetry_time_status, 'STALE');
@@ -134,17 +139,30 @@ test('a decision with no electrical evidence changes nothing', () => {
 });
 
 test('a newer reading carries its control mode onto the point', async () => {
-  const { applyNewerReadingTelemetry: apply } = await import('../src/controllers/analyticsController.js');
-  const row = { last_seen: '2026-09-28T16:03:43.000Z', pwr: 172.5, control_mode: 0, lamp_ctrl: 1, controller_status: 'stale' };
-  apply(row, { expected_on: true, data_source: 'CANONICAL_HEARTBEAT_V1' }, {
-    source_timestamp: '2026-10-01T13:00:00.000Z',
-    received_at: '2026-10-01T13:00:01.000Z',
-    data_source: 'CANONICAL_HEARTBEAT_V1',
-    effective_command: 'OFF',
-    ctrl_mode: 1,
-    command_evidence: { evidence: { lamp_ctrl: 0 } },
-    evidence: { power_w: 0, vrms: 236, irms: 0.003, zcd: 1 },
-  }, Date.parse('2026-10-01T13:00:30.000Z'));
+  const { applyNewerReadingTelemetry: apply } = await import(
+    '../src/controllers/analyticsController.js'
+  );
+  const row = {
+    last_seen: '2026-09-28T16:03:43.000Z',
+    pwr: 172.5,
+    control_mode: 0,
+    lamp_ctrl: 1,
+    controller_status: 'stale',
+  };
+  apply(
+    row,
+    { expected_on: true, data_source: 'CANONICAL_HEARTBEAT_V1' },
+    {
+      source_timestamp: '2026-10-01T13:00:00.000Z',
+      received_at: '2026-10-01T13:00:01.000Z',
+      data_source: 'CANONICAL_HEARTBEAT_V1',
+      effective_command: 'OFF',
+      ctrl_mode: 1,
+      command_evidence: { evidence: { lamp_ctrl: 0 } },
+      evidence: { power_w: 0, vrms: 236, irms: 0.003, zcd: 1 },
+    },
+    Date.parse('2026-10-01T13:00:30.000Z'),
+  );
   assert.equal(row.control_mode, 1);
   assert.equal(row.lamp_ctrl, 0);
   assert.equal(row.pwr, 0);
@@ -166,7 +184,11 @@ test('a newer reading brings its own power factor, not the cached one', () => {
     power_factor: 0.407,
     power_factor_source: 'derived_from_active_power_voltage_current',
   });
-  const state = { identity_key: '9D7F', data_source: 'CANONICAL_HEARTBEAT_V1', last_source_timestamp: '2026-10-06T22:07:37.000Z' };
+  const state = {
+    identity_key: '9D7F',
+    data_source: 'CANONICAL_HEARTBEAT_V1',
+    last_source_timestamp: '2026-10-06T22:07:37.000Z',
+  };
   const decision = {
     data_source: 'CANONICAL_HEARTBEAT_V1',
     source_timestamp: '2026-10-06T22:07:37.000Z',
@@ -196,12 +218,17 @@ test('a reading our consumer reached late is dated by its arrival in Kafka', () 
   // 6AE8, 19 Oct: taken 07:14:28, in Kafka 07:14:39, handled 10:36:41 behind a
   // backlog. Dated by the handling time, the map called it heard minutes ago.
   const point = withFreshRule(cachedF606());
-  applyNewerReadingTelemetry(point, litState, {
-    ...litDecision,
-    source_timestamp: '2026-09-30T14:02:07.000Z',
-    as_of: '2026-09-30T14:02:10.000Z',
-    received_at: '2026-09-30T17:24:00.000Z',
-  }, Date.parse('2026-09-30T17:30:00.000Z'));
+  applyNewerReadingTelemetry(
+    point,
+    litState,
+    {
+      ...litDecision,
+      source_timestamp: '2026-09-30T14:02:07.000Z',
+      as_of: '2026-09-30T14:02:10.000Z',
+      received_at: '2026-09-30T17:24:00.000Z',
+    },
+    Date.parse('2026-09-30T17:30:00.000Z'),
+  );
   assert.equal(point.last_seen, '2026-09-30T14:02:10.000Z');
 });
 

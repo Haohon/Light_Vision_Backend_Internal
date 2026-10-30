@@ -1,5 +1,10 @@
 import { isAheadOfClock } from '../utils/deviceClock.js';
-import { LAMP_DARK_BELOW_W, isDarkByPower, isLitByCurrent, isLitByPower } from './engineLampBand.js';
+import {
+  LAMP_DARK_BELOW_W,
+  isDarkByPower,
+  isLitByCurrent,
+  isLitByPower,
+} from './engineLampBand.js';
 
 const DEFAULT_SELMOS_BASE_URL = 'http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed';
 /*
@@ -19,35 +24,39 @@ const SELMOS_STALE_SECONDS = 60 * 60;
 const SELMOS_TIMEOUT_MS = Number(process.env.SELMOS_TIMEOUT_MS || 15000);
 const SELMOS_STATUS_RETRY_DELAY_MS = Math.min(
   2_000,
-  Math.max(0, Number(process.env.SELMOS_STATUS_RETRY_DELAY_MS || 1_000) || 1_000)
+  Math.max(0, Number(process.env.SELMOS_STATUS_RETRY_DELAY_MS || 1_000) || 1_000),
 );
 const SELMOS_STATUS_CACHE_TTL_MS = Math.min(
   60_000,
-  Math.max(5_000, Number(process.env.SELMOS_STATUS_CACHE_TTL_MS || 25_000) || 25_000)
+  Math.max(5_000, Number(process.env.SELMOS_STATUS_CACHE_TTL_MS || 25_000) || 25_000),
 );
 const SELMOS_LOW_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_LOW_VOLTAGE_THRESHOLD || 180);
 const SELMOS_HIGH_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_HIGH_VOLTAGE_THRESHOLD || 260);
-const SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_POWER_LOSS_VOLTAGE_THRESHOLD || 50);
+const SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD = Number(
+  process.env.ANALYTICS_POWER_LOSS_VOLTAGE_THRESHOLD || 50,
+);
 // Lamp lit or dark by the engine's band (engineLampBand.js). Until 23 Oct this
 // feed had its own: lit from 30 W or 0.15 A, a lamp fault under 10 W.
-const SELMOS_NAIVE_TIMESTAMP_OFFSET = /^[+-]\d{2}:?\d{2}$/.test(String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim())
+const SELMOS_NAIVE_TIMESTAMP_OFFSET = /^[+-]\d{2}:?\d{2}$/.test(
+  String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim(),
+)
   ? String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim()
   : '+08:00';
 export const SELMOS_SOURCE_TIMEZONE_OFFSET = SELMOS_NAIVE_TIMESTAMP_OFFSET;
 const SELMOS_RAW_TELEMETRY_CACHE_TTL_MS = Math.min(
   60_000,
-  Math.max(30_000, Number(process.env.SELMOS_RAW_TELEMETRY_CACHE_TTL_MS || 45_000) || 45_000)
+  Math.max(30_000, Number(process.env.SELMOS_RAW_TELEMETRY_CACHE_TTL_MS || 45_000) || 45_000),
 );
 const SELMOS_RAW_TELEMETRY_STALE_TTL_MS = Math.min(
   60 * 60_000,
   Math.max(
     60_000,
-    Number(process.env.SELMOS_RAW_TELEMETRY_STALE_TTL_MS || 10 * 60_000) || 10 * 60_000
-  )
+    Number(process.env.SELMOS_RAW_TELEMETRY_STALE_TTL_MS || 10 * 60_000) || 10 * 60_000,
+  ),
 );
 const SELMOS_RAW_TELEMETRY_RETRY_DELAY_MS = Math.min(
   2_000,
-  Math.max(0, Number(process.env.SELMOS_RAW_TELEMETRY_RETRY_DELAY_MS || 250) || 250)
+  Math.max(0, Number(process.env.SELMOS_RAW_TELEMETRY_RETRY_DELAY_MS || 250) || 250),
 );
 // Healthy nodes answer status-history in ~100-300ms (p50 measured against the
 // production feed); the long tail is uncommissioned nodes that hang until the
@@ -57,39 +66,29 @@ const SELMOS_RAW_TELEMETRY_RETRY_DELAY_MS = Math.min(
 // response time, which is what actually governs sweep throughput.
 const SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS = Math.min(
   12_000,
-  Math.max(
-    1_000,
-    Number(process.env.SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS || 8_000) || 8_000
-  )
+  Math.max(1_000, Number(process.env.SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS || 8_000) || 8_000),
 );
 const SELMOS_RAW_TELEMETRY_CACHE_MAX_ENTRIES = Math.min(
   2_000,
-  Math.max(10, Number(process.env.SELMOS_RAW_TELEMETRY_CACHE_MAX_ENTRIES || 500) || 500)
+  Math.max(10, Number(process.env.SELMOS_RAW_TELEMETRY_CACHE_MAX_ENTRIES || 500) || 500),
 );
 
 // SELMOS parliament discovery / bulk-status resilience.
 const SELMOS_PARLIAMENT_LIST_CACHE_TTL_MS = Math.max(
   60_000,
-  Number(process.env.SELMOS_PARLIAMENT_LIST_CACHE_TTL_MS || 60 * 60_000) || 60 * 60_000
+  Number(process.env.SELMOS_PARLIAMENT_LIST_CACHE_TTL_MS || 60 * 60_000) || 60 * 60_000,
 );
 const SELMOS_PARLIAMENT_LIST_STALE_TTL_MS = Math.max(
   SELMOS_PARLIAMENT_LIST_CACHE_TTL_MS,
-  Number(process.env.SELMOS_PARLIAMENT_LIST_STALE_TTL_MS || 24 * 60 * 60_000)
-    || 24 * 60 * 60_000
+  Number(process.env.SELMOS_PARLIAMENT_LIST_STALE_TTL_MS || 24 * 60 * 60_000) || 24 * 60 * 60_000,
 );
 const SELMOS_PARLIAMENT_FAILURE_BACKOFF_MS = Math.min(
   5 * 60_000,
-  Math.max(
-    5_000,
-    Number(process.env.SELMOS_PARLIAMENT_FAILURE_BACKOFF_MS || 30_000) || 30_000
-  )
+  Math.max(5_000, Number(process.env.SELMOS_PARLIAMENT_FAILURE_BACKOFF_MS || 30_000) || 30_000),
 );
 const SELMOS_PARLIAMENT_CONCURRENCY = Math.max(
   1,
-  Math.min(
-    8,
-    Number(process.env.SELMOS_PARLIAMENT_CONCURRENCY || 3) || 3
-  )
+  Math.min(8, Number(process.env.SELMOS_PARLIAMENT_CONCURRENCY || 3) || 3),
 );
 
 const SELMOS_NODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
@@ -112,7 +111,9 @@ export function isSelmosConfigured() {
  */
 export function isSelmosIngestEnabled() {
   return !['0', 'false', 'no', 'off'].includes(
-    String(process.env.SELMOS_INGEST_ENABLED || 'true').trim().toLowerCase()
+    String(process.env.SELMOS_INGEST_ENABLED || 'true')
+      .trim()
+      .toLowerCase(),
   );
 }
 
@@ -124,7 +125,9 @@ export function selmosIngestDisabledError() {
 }
 
 export function isSelmosMergeEnabled() {
-  const val = String(process.env.SELMOS_MERGE_ENABLED || '').trim().toLowerCase();
+  const val = String(process.env.SELMOS_MERGE_ENABLED || '')
+    .trim()
+    .toLowerCase();
   if (val === 'false') return false;
   return true;
 }
@@ -216,12 +219,19 @@ function nullableText(value) {
 }
 
 function normalizeToken(value) {
-  return String(value || '').trim().toLowerCase();
+  return String(value || '')
+    .trim()
+    .toLowerCase();
 }
 
 export function canonicalizeSelmosParliament(value) {
-  const original = String(value || '').replace(/\s+/g, ' ').trim();
-  const normalized = original.replace(/^PARLIMEN\s+/i, '').trim().toUpperCase();
+  const original = String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const normalized = original
+    .replace(/^PARLIMEN\s+/i, '')
+    .trim()
+    .toUpperCase();
   if (normalized === 'BUKIT BINTANG 2') return 'Parlimen Bukit Bintang';
   return original || 'SELMOS';
 }
@@ -230,7 +240,7 @@ export function validateSelmosNodeId(value) {
   const nodeId = String(value ?? '').trim();
   if (!nodeId || nodeId.length > 128 || !SELMOS_NODE_ID_PATTERN.test(nodeId)) {
     const error = new Error(
-      'Invalid SELMOS node ID. Use 1-128 letters, numbers, dots, underscores, colons, or hyphens.'
+      'Invalid SELMOS node ID. Use 1-128 letters, numbers, dots, underscores, colons, or hyphens.',
     );
     error.status = 400;
     error.code = 'invalid_selmos_node_id';
@@ -299,14 +309,13 @@ export function normalizeSelmosLiveStatusFallback(payload, fallbackNodeId = null
   const node = payload?.node && typeof payload.node === 'object' ? payload.node : {};
   const raw = {
     telemetry_source: 'live_status_fallback',
-    node_id: nullableText(latestStatus.node_id)
-      || nullableText(latestStatus.node_name)
-      || nullableText(node.node)
-      || nullableText(fallbackNodeId),
-    ack_code: nullableText(latestStatus.ack_code)
-      || nullableText(latestStatus.final_status),
-    time_stamp: nullableText(latestStatus.refresh_time)
-      || nullableText(latestStatus.generate_time),
+    node_id:
+      nullableText(latestStatus.node_id) ||
+      nullableText(latestStatus.node_name) ||
+      nullableText(node.node) ||
+      nullableText(fallbackNodeId),
+    ack_code: nullableText(latestStatus.ack_code) || nullableText(latestStatus.final_status),
+    time_stamp: nullableText(latestStatus.refresh_time) || nullableText(latestStatus.generate_time),
     vrms: latestStatus.vrms ?? latestStatus.voltage ?? null,
     irms: latestStatus.irms ?? latestStatus.current ?? null,
     pwr: latestStatus.pwr ?? latestStatus.active_power ?? null,
@@ -334,12 +343,14 @@ function isTransientSelmosError(error) {
   // Switched off on purpose: retrying only adds a delay before the same answer.
   if (error?.code === 'selmos_ingest_disabled') return false;
   const status = Number(error?.status);
-  return status === 408
-    || status === 429
-    || status === 502
-    || status === 503
-    || status === 504
-    || status >= 500;
+  return (
+    status === 408 ||
+    status === 429 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    status >= 500
+  );
 }
 
 const wait = (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -379,7 +390,7 @@ async function fetchSelmosRawTelemetry(nodeId, { fastFail = false } = {}) {
       });
       console.warn(
         `[selmos] raw status-history unavailable for ${nodeId}; using live node status fallback:`,
-        historyError.message
+        historyError.message,
       );
       return {
         payload,
@@ -399,7 +410,9 @@ function normalizeStatusToken(value) {
 function hasExplicitPowerLoss(latestStatus = {}) {
   return [latestStatus?.status, latestStatus?.final_status, latestStatus?.secondary_status]
     .map(normalizeStatusToken)
-    .some((value) => ['cut', 'power_loss', 'power_cut', 'no_power', 'e2', 'ac_loss', 'ac_missing'].includes(value));
+    .some((value) =>
+      ['cut', 'power_loss', 'power_cut', 'no_power', 'e2', 'ac_loss', 'ac_missing'].includes(value),
+    );
 }
 
 function hasPowerLossEvidence(latestStatus = {}) {
@@ -412,9 +425,11 @@ function hasPowerLossEvidence(latestStatus = {}) {
 
 function hasSupplyVoltageFault(latestStatus = {}) {
   const voltage = finiteNumber(latestStatus?.voltage);
-  return voltage !== null
-    && voltage >= SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD
-    && (voltage < SELMOS_LOW_VOLTAGE_THRESHOLD || voltage > SELMOS_HIGH_VOLTAGE_THRESHOLD);
+  return (
+    voltage !== null &&
+    voltage >= SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD &&
+    (voltage < SELMOS_LOW_VOLTAGE_THRESHOLD || voltage > SELMOS_HIGH_VOLTAGE_THRESHOLD)
+  );
 }
 
 export function hasLanternLoadFault(latestStatus = {}) {
@@ -424,17 +439,21 @@ export function hasLanternLoadFault(latestStatus = {}) {
   // Full reported output with only standby-level power is contradictory live
   // evidence. Treat both OFF and FAULT controller reports as a lantern fault;
   // ordinary scheduled-off readings remain normal when reported dim is 0%.
-  return ['off', 'fault'].includes(finalStatus)
-    && dim !== null
-    && dim >= 100
-    && activePower !== null
-    && isDarkByPower(activePower);
+  return (
+    ['off', 'fault'].includes(finalStatus) &&
+    dim !== null &&
+    dim >= 100 &&
+    activePower !== null &&
+    isDarkByPower(activePower)
+  );
 }
 
 function isFreshSelmosHeartbeat(refreshMs, nowMs = Date.now()) {
-  return Number.isFinite(refreshMs)
-    && !isAheadOfClock(refreshMs, nowMs)
-    && Math.max(0, nowMs - refreshMs) <= SELMOS_STALE_SECONDS * 1000;
+  return (
+    Number.isFinite(refreshMs) &&
+    !isAheadOfClock(refreshMs, nowMs) &&
+    Math.max(0, nowMs - refreshMs) <= SELMOS_STALE_SECONDS * 1000
+  );
 }
 
 function selmosPowerFactor(latestStatus = {}) {
@@ -463,7 +482,9 @@ function selmosPowerFactor(latestStatus = {}) {
 }
 
 export function classifySelmosOperationalState(latestStatus = null, nowMs = Date.now()) {
-  const refreshMs = parseSelmosTimestampMs(latestStatus?.refresh_time || latestStatus?.generate_time);
+  const refreshMs = parseSelmosTimestampMs(
+    latestStatus?.refresh_time || latestStatus?.generate_time,
+  );
   const dimLevel = finiteNumber(latestStatus?.dim);
   const brightness = dimLevel === null ? null : Math.max(0, Math.min(100, dimLevel));
   const powerFactor = selmosPowerFactor(latestStatus || {});
@@ -492,18 +513,18 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
   const explicitPowerLoss = hasExplicitPowerLoss(latestStatus);
   const finalStatus = normalizeStatusToken(latestStatus.final_status);
   const explicitlyOff = ['off', '0'].includes(finalStatus);
-  const lowVoltageConfirmsLoss = voltage !== null
-    && voltage < SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD
-    && !explicitlyOff;
-  const supplyStatus = explicitPowerLoss || lowVoltageConfirmsLoss
-    ? 'power_loss'
-    : voltage === null || (explicitlyOff && voltage < SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD)
-      ? 'unknown'
-      : voltage < SELMOS_LOW_VOLTAGE_THRESHOLD
-      ? 'under_voltage'
-      : voltage > SELMOS_HIGH_VOLTAGE_THRESHOLD
-        ? 'over_voltage'
-        : 'available';
+  const lowVoltageConfirmsLoss =
+    voltage !== null && voltage < SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD && !explicitlyOff;
+  const supplyStatus =
+    explicitPowerLoss || lowVoltageConfirmsLoss
+      ? 'power_loss'
+      : voltage === null || (explicitlyOff && voltage < SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD)
+        ? 'unknown'
+        : voltage < SELMOS_LOW_VOLTAGE_THRESHOLD
+          ? 'under_voltage'
+          : voltage > SELMOS_HIGH_VOLTAGE_THRESHOLD
+            ? 'over_voltage'
+            : 'available';
 
   if (supplyStatus !== 'available' && supplyStatus !== 'unknown') {
     return {
@@ -512,7 +533,10 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
       supply_status: supplyStatus,
       confidence: 0.99,
       confidence_level: 'high',
-      state_reason: supplyStatus === 'power_loss' ? 'Voltage/status confirms loss of supply' : 'Supply voltage is outside the configured range',
+      state_reason:
+        supplyStatus === 'power_loss'
+          ? 'Voltage/status confirms loss of supply'
+          : 'Supply voltage is outside the configured range',
       dim_level: brightness,
       brightness,
       brightness_source: brightness === null ? null : 'selmos_reported_dim',
@@ -555,7 +579,8 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
     }
   }
 
-  if (lampState === 'on' && brightness !== null && brightness > 0 && brightness < 100) lampState = 'dim';
+  if (lampState === 'on' && brightness !== null && brightness > 0 && brightness < 100)
+    lampState = 'dim';
 
   return {
     controller_status: 'online',
@@ -588,13 +613,16 @@ export function classifySelmosHealth(latestStatus = {}, status = '') {
   const powerLoss = normalizedStatus === 'power_loss' || hasPowerLossEvidence(latestStatus);
   const supplyFault = normalizedStatus === 'supply_fault' || hasSupplyVoltageFault(latestStatus);
   const lanternFault = hasLanternLoadFault(latestStatus);
-  const sensorToken = secondaryStatus.includes('sensor') || finalStatus.includes('sensor') || feedStatus.includes('sensor');
+  const sensorToken =
+    secondaryStatus.includes('sensor') ||
+    finalStatus.includes('sensor') ||
+    feedStatus.includes('sensor');
   // A raw SELMOS "fault" token has no electrical domain by itself. Keep it
   // as SUSPECT evidence; never promote it to SENSOR_FAULT without an explicit
   // sensor token or measurement proof.
-  const unconfirmedFaultToken = [normalizedStatus, feedStatus, finalStatus, secondaryStatus].some((value) => (
-    ['fault', 'faulty', 'abnormal', 'alarm', 'error'].includes(value)
-  ));
+  const unconfirmedFaultToken = [normalizedStatus, feedStatus, finalStatus, secondaryStatus].some(
+    (value) => ['fault', 'faulty', 'abnormal', 'alarm', 'error'].includes(value),
+  );
 
   if (!latestStatus || normalizedStatus === 'offline') {
     return {
@@ -687,9 +715,10 @@ export function classifySelmosHealth(latestStatus = {}, status = '') {
     severity: 'normal',
     lantern_faulty: false,
     confirmed: true,
-    reason: activePower !== null && activePower > 0
-      ? 'SELMOS reports normal active load'
-      : 'SELMOS reports normal status',
+    reason:
+      activePower !== null && activePower > 0
+        ? 'SELMOS reports normal active load'
+        : 'SELMOS reports normal status',
   };
 }
 
@@ -704,9 +733,13 @@ export function normalizeSelmosNodeStatus(item = {}, nowMs = Date.now()) {
   const status = operational.operational_status;
   const classification = classifySelmosHealth(latestStatus, status);
   const displayStatus = classification.lantern_faulty ? 'faulty' : status;
-  const refreshMs = parseSelmosTimestampMs(latestStatus?.refresh_time || latestStatus?.generate_time);
+  const refreshMs = parseSelmosTimestampMs(
+    latestStatus?.refresh_time || latestStatus?.generate_time,
+  );
   const brightness = finiteNumber(latestStatus?.dim);
-  const heartbeatAgeSeconds = refreshMs ? Math.max(0, Math.round((nowMs - refreshMs) / 1000)) : null;
+  const heartbeatAgeSeconds = refreshMs
+    ? Math.max(0, Math.round((nowMs - refreshMs) / 1000))
+    : null;
 
   return {
     lantern_id: lanternId,
@@ -731,11 +764,12 @@ export function normalizeSelmosNodeStatus(item = {}, nowMs = Date.now()) {
     expected_on: null,
     last_seen: latestStatus?.refresh_time || latestStatus?.generate_time || null,
     heartbeat_age_seconds: heartbeatAgeSeconds,
-    glow_intensity: operational.lamp_state === 'on' || operational.lamp_state === 'dim'
-      ? Number(Math.max(0.45, Math.min(1, (brightness ?? 100) / 100)).toFixed(2))
-      : 0,
+    glow_intensity:
+      operational.lamp_state === 'on' || operational.lamp_state === 'dim'
+        ? Number(Math.max(0.45, Math.min(1, (brightness ?? 100) / 100)).toFixed(2))
+        : 0,
     parlimen: canonicalizeSelmosParliament(
-      node.parliament_description || node.parliament || node.parliament_id || 'SELMOS'
+      node.parliament_description || node.parliament || node.parliament_id || 'SELMOS',
     ),
     jalan: node.street_code || null,
     active_profile: null,
@@ -750,7 +784,9 @@ export function normalizeSelmosNodeStatus(item = {}, nowMs = Date.now()) {
     power_factor: operational.power_factor,
     power_factor_source: operational.power_factor_source,
     power_factor_confidence: operational.power_factor_confidence,
-    issue_status: ['faulty', 'power_loss', 'supply_fault', 'offline'].includes(displayStatus) ? displayStatus : null,
+    issue_status: ['faulty', 'power_loss', 'supply_fault', 'offline'].includes(displayStatus)
+      ? displayStatus
+      : null,
     lantern_fault_code: classification.lantern_faulty ? classification.fault_code : null,
     lantern_fault_label: classification.lantern_faulty ? 'Full dim with low active power' : null,
     lantern_fault_status: classification.lantern_faulty ? 'ACTIVE' : 'NORMAL',
@@ -760,7 +796,10 @@ export function normalizeSelmosNodeStatus(item = {}, nowMs = Date.now()) {
     selmos_reported_state: latestStatus?.final_status || latestStatus?.status || null,
     availability_status: operational.controller_status === 'online' ? 'ONLINE' : 'STALE',
     lantern_fault_reason: classification.lantern_faulty ? classification.reason : null,
-    mains_status: operational.supply_status === 'power_loss' ? 'POWER_LOSS' : operational.supply_status.toUpperCase(),
+    mains_status:
+      operational.supply_status === 'power_loss'
+        ? 'POWER_LOSS'
+        : operational.supply_status.toUpperCase(),
     power_loss_status: operational.supply_status === 'power_loss' ? 'ACTIVE' : 'NORMAL',
     power_loss_reason: operational.supply_status === 'power_loss' ? classification.reason : null,
     blackout_status: null,
@@ -818,7 +857,7 @@ export async function listParliaments() {
   if (parliamentListCache && parliamentListCache.staleUntil > Date.now()) {
     console.warn(
       '[selmos] parliament discovery unavailable; using last-known-good parliament list:',
-      lastError?.message
+      lastError?.message,
     );
 
     // Short backoff prevents every caller from immediately retrying an
@@ -868,9 +907,10 @@ export async function getNodeStatusHistory(nodeId, { fastFail = false } = {}) {
   };
   const promise = fetchSelmosRawTelemetry(validatedNodeId, { fastFail })
     .then(({ payload, source }) => {
-      const normalized = source === 'live_status_fallback'
-        ? normalizeSelmosLiveStatusFallback(payload, validatedNodeId)
-        : normalizeSelmosRawTelemetry(payload, validatedNodeId);
+      const normalized =
+        source === 'live_status_fallback'
+          ? normalizeSelmosLiveStatusFallback(payload, validatedNodeId)
+          : normalizeSelmosRawTelemetry(payload, validatedNodeId);
       nextEntry.staleUntil = Date.now() + SELMOS_RAW_TELEMETRY_STALE_TTL_MS;
       return {
         ...normalized,
@@ -882,7 +922,7 @@ export async function getNodeStatusHistory(nodeId, { fastFail = false } = {}) {
       if (staleEntry) {
         console.warn(
           `[selmos] raw telemetry refresh failed for ${validatedNodeId}; serving last-known-good value:`,
-          error.message
+          error.message,
         );
         return staleEntry.promise;
       }
@@ -908,68 +948,68 @@ export async function listParliamentNodeStatuses(parliamentId) {
   if (activeRequest) return activeRequest;
 
   const path = `/parliaments/${encodeURIComponent(normalizedParliamentId)}/nodes/status`;
-  const request = selmosFetch(path).catch(async (error) => {
-    const status = Number(error?.status) || 0;
-    if (status !== 429 && status < 500) throw error;
-    if (SELMOS_STATUS_RETRY_DELAY_MS > 0) {
-      await new Promise((resolve) => setTimeout(resolve, SELMOS_STATUS_RETRY_DELAY_MS));
-    }
-    return selmosFetch(path);
-  }).then((payload) => {
-    parliamentStatusCache.set(requestKey, {
-      fetchedAt: Date.now(),
-      expiresAt: Date.now() + SELMOS_STATUS_CACHE_TTL_MS,
-      payload,
+  const request = selmosFetch(path)
+    .catch(async (error) => {
+      const status = Number(error?.status) || 0;
+      if (status !== 429 && status < 500) throw error;
+      if (SELMOS_STATUS_RETRY_DELAY_MS > 0) {
+        await new Promise((resolve) => setTimeout(resolve, SELMOS_STATUS_RETRY_DELAY_MS));
+      }
+      return selmosFetch(path);
+    })
+    .then((payload) => {
+      parliamentStatusCache.set(requestKey, {
+        fetchedAt: Date.now(),
+        expiresAt: Date.now() + SELMOS_STATUS_CACHE_TTL_MS,
+        payload,
+      });
+      return payload;
+    })
+    .catch((error) => {
+      if (!cached) throw error;
+      console.warn(
+        `[selmos] parliament status refresh failed for ${normalizedParliamentId}; serving last-known-good value:`,
+        error.message,
+      );
+      cached.expiresAt = Date.now() + SELMOS_STATUS_CACHE_TTL_MS;
+      return cached.payload;
+    })
+    .finally(() => {
+      if (parliamentStatusRequests.get(requestKey) === request) {
+        parliamentStatusRequests.delete(requestKey);
+      }
     });
-    return payload;
-  }).catch((error) => {
-    if (!cached) throw error;
-    console.warn(
-      `[selmos] parliament status refresh failed for ${normalizedParliamentId}; serving last-known-good value:`,
-      error.message
-    );
-    cached.expiresAt = Date.now() + SELMOS_STATUS_CACHE_TTL_MS;
-    return cached.payload;
-  }).finally(() => {
-    if (parliamentStatusRequests.get(requestKey) === request) {
-      parliamentStatusRequests.delete(requestKey);
-    }
-  });
 
   parliamentStatusRequests.set(requestKey, request);
   return request;
 }
 
 async function fetchParliamentStatusChunks(parliamentIds = []) {
-  const ids = [...new Set(
-    parliamentIds
-      .map((value) => String(value || '').trim())
-      .filter(Boolean)
-  )];
+  const ids = [
+    ...new Set(parliamentIds.map((value) => String(value || '').trim()).filter(Boolean)),
+  ];
 
   const chunks = [];
 
-  for (
-    let offset = 0;
-    offset < ids.length;
-    offset += SELMOS_PARLIAMENT_CONCURRENCY
-  ) {
+  for (let offset = 0; offset < ids.length; offset += SELMOS_PARLIAMENT_CONCURRENCY) {
     const batch = ids.slice(offset, offset + SELMOS_PARLIAMENT_CONCURRENCY);
-    const results = await Promise.all(batch.map(async (parliamentId) => {
-      try {
-        return {
-          parliament_id: parliamentId,
-          rows: asArray(await listParliamentNodeStatuses(parliamentId)),
-        };
-      } catch (err) {
-        console.warn('[selmos] skipping parliament status feed:', parliamentId, err.message);
-        return {
-          parliament_id: parliamentId,
-          rows: [],
-          error: err.message,
-        };
-      }
-    }));
+    const results = await Promise.all(
+      batch.map(async (parliamentId) => {
+        try {
+          return {
+            parliament_id: parliamentId,
+            rows: asArray(await listParliamentNodeStatuses(parliamentId)),
+          };
+        } catch (err) {
+          console.warn('[selmos] skipping parliament status feed:', parliamentId, err.message);
+          return {
+            parliament_id: parliamentId,
+            rows: [],
+            error: err.message,
+          };
+        }
+      }),
+    );
 
     chunks.push(...results);
   }
@@ -988,23 +1028,21 @@ export async function listConfiguredParliamentStatuses() {
   if (!parliamentIds.length) {
     const parliaments = asArray(await listParliaments());
     parliamentIds = parliaments
-      .map((parliament) => (
-        parliament.parliament_id
-        || parliament.id
-        || parliament.description
-      ))
+      .map((parliament) => parliament.parliament_id || parliament.id || parliament.description)
       .filter(Boolean);
   }
 
   const chunks = await fetchParliamentStatusChunks(parliamentIds);
 
-  return chunks.flatMap((chunk) => chunk.rows.map((row) => ({
-    ...row,
-    node: {
-      ...(row.node || {}),
-      parliament_id: row.node?.parliament_id || chunk.parliament_id,
-    },
-  })));
+  return chunks.flatMap((chunk) =>
+    chunk.rows.map((row) => ({
+      ...row,
+      node: {
+        ...(row.node || {}),
+        parliament_id: row.node?.parliament_id || chunk.parliament_id,
+      },
+    })),
+  );
 }
 
 export async function getNormalizedOverviewPoints() {
@@ -1013,9 +1051,10 @@ export async function getNormalizedOverviewPoints() {
   const nowMs = Date.now();
   return rows
     .map((row) => normalizeSelmosNodeStatus(row, nowMs))
-    .filter((point) =>
-      point.lantern_id
-      && Number.isFinite(Number(point.lat))
-      && Number.isFinite(Number(point.lng))
+    .filter(
+      (point) =>
+        point.lantern_id &&
+        Number.isFinite(Number(point.lat)) &&
+        Number.isFinite(Number(point.lng)),
     );
 }

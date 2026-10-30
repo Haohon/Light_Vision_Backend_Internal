@@ -2,7 +2,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../src/config/db.js';
 import { blackoutMembersBetween, groupInterval } from '../src/services/blackoutClusterService.js';
-import { countHistoricalV2Outcomes, markHistoricalBlackoutRows } from '../src/controllers/analyticsController.js';
+import {
+  countHistoricalV2Outcomes,
+  markHistoricalBlackoutRows,
+} from '../src/controllers/analyticsController.js';
 
 after(() => sequelize.close());
 
@@ -10,7 +13,13 @@ const at = (clock, date = '2026-10-08') => Date.parse(`${date}T${clock}+08:00`);
 const iso = (clock, date) => new Date(at(clock, date)).toISOString();
 
 // The 8 Oct S_JKL group: cut at 06:13, closed at the 07:00 switch-off.
-const alert = ({ id = 97217, started = '06:13:08', ended = '07:00:00', members = [], status = 'resolved' } = {}) => ({
+const alert = ({
+  id = 97217,
+  started = '06:13:08',
+  ended = '07:00:00',
+  members = [],
+  status = 'resolved',
+} = {}) => ({
   id,
   alert_key: `blackout:cluster:SEPUTEH:${at(started)}`,
   status,
@@ -30,9 +39,17 @@ const alert = ({ id = 97217, started = '06:13:08', ended = '07:00:00', members =
     ended_reason: status === 'resolved' ? 'scheduled_switch_off' : null,
   },
 });
-const member = (id, clock) => ({ identity_key: id, lantern_id: id, node_id: id, cut_at: iso(clock), evidence: 'e2' });
+const member = (id, clock) => ({
+  identity_key: id,
+  lantern_id: id,
+  node_id: id,
+  cut_at: iso(clock),
+  evidence: 'e2',
+});
 
-const sJkl = groupInterval(alert({ members: [member('D12C', '06:13:08'), member('D177', '06:40:00')] }));
+const sJkl = groupInterval(
+  alert({ members: [member('D12C', '06:13:08'), member('D177', '06:40:00')] }),
+);
 
 test('a closed group stands from its first cut to its end', () => {
   assert.equal(sJkl.startedMs, at('06:13:08'));
@@ -48,7 +65,10 @@ test('a lantern belongs to an hour from its own cut, until the group ends', () =
   const sixAm = blackoutMembersBetween([sJkl], at('06:00:00'), at('06:59:59'));
   assert.deepEqual([...sixAm.keys()].sort(), ['D12C', 'D177']);
   // D177 had not lost power by 06:20.
-  assert.deepEqual([...blackoutMembersBetween([sJkl], at('06:00:00'), at('06:20:00')).keys()], ['D12C']);
+  assert.deepEqual(
+    [...blackoutMembersBetween([sJkl], at('06:00:00'), at('06:20:00')).keys()],
+    ['D12C'],
+  );
   // Closed at 07:00: not in the 07:00 hour, nor in the 05:00 one.
   assert.equal(blackoutMembersBetween([sJkl], at('07:00:00'), at('07:59:59')).size, 0);
   assert.equal(blackoutMembersBetween([sJkl], at('05:00:00'), at('05:59:59')).size, 0);

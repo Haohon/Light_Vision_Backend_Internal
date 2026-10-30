@@ -25,7 +25,11 @@
  */
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
-import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from './lampFaultNodeOutputs.js';
+import {
+  controllerOutputsAt,
+  controllerOutputsKey,
+  isControllerHoldingLampOff,
+} from './lampFaultNodeOutputs.js';
 import { latePowerOnVerdictsFor } from './latePowerOnService.js';
 
 export const LIFECYCLE_OF_REPORT = Object.freeze({
@@ -37,10 +41,16 @@ export const LIFECYCLE_OF_REPORT = Object.freeze({
 
 const POWER_LOSS_STATES = new Set(['critical', 'power_cut', 'blackout']);
 const NODE_STATES = new Set(['node_fault', 'sensor_fault', 'day_burner']);
-const upper = (value) => String(value ?? '').trim().toUpperCase();
-const keysOf = (row) => [row.identity_key, row.node_id, row.lantern_id, row.eui64].map(upper).filter(Boolean);
-const addDays = (date, days) => new Date(Date.parse(`${date}T12:00:00+08:00`) + days * 86400000 + 8 * 3600000)
-  .toISOString().slice(0, 10);
+const upper = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
+const keysOf = (row) =>
+  [row.identity_key, row.node_id, row.lantern_id, row.eui64].map(upper).filter(Boolean);
+const addDays = (date, days) =>
+  new Date(Date.parse(`${date}T12:00:00+08:00`) + days * 86400000 + 8 * 3600000)
+    .toISOString()
+    .slice(0, 10);
 
 /*
  * The night's lamp faults that are the controller's: every R18, and an R08
@@ -66,7 +76,8 @@ export async function nightControllerFaults(rows = [], { lookup = controllerOutp
     }
     for (const { identity, atMs } of r08) {
       const nodeOutputs = outputs.get(controllerOutputsKey(identity, atMs)) ?? null;
-      if (isControllerHoldingLampOff(nodeOutputs)) faults.set(identity, { ruleId: 'R08', nodeOutputs });
+      if (isControllerHoldingLampOff(nodeOutputs))
+        faults.set(identity, { ruleId: 'R08', nodeOutputs });
     }
   }
   return faults;
@@ -74,7 +85,8 @@ export async function nightControllerFaults(rows = [], { lookup = controllerOutp
 
 export function deviceFaultOf(row = {}, controllerFaults = new Map()) {
   const state = String(row.worst_state || '').toLowerCase();
-  if (state === 'lantern_fault') return controllerFaults.has(upper(row.identity_key)) ? 'NODE' : 'LANTERN';
+  if (state === 'lantern_fault')
+    return controllerFaults.has(upper(row.identity_key)) ? 'NODE' : 'LANTERN';
   if (state === 'asset_fault') return 'LANTERN';
   if (NODE_STATES.has(state)) return 'NODE';
   return null;
@@ -118,12 +130,15 @@ export function classifyNightLantern(row = {}, context = {}) {
 }
 
 async function fieldReportsDuring(window) {
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT identity_key, node_id, problem_type
     FROM lantern_field_reports
     WHERE found_at <= :to
       AND (closed_at IS NULL OR closed_at >= :from)
-  `, { replacements: { from: window.from, to: window.to }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { from: window.from, to: window.to }, type: QueryTypes.SELECT },
+  );
   const reports = new Map();
   for (const row of rows) {
     const lifecycle = LIFECYCLE_OF_REPORT[row.problem_type] || 'PROJECT';
@@ -141,14 +156,20 @@ async function fieldReportsDuring(window) {
  * blackout group. Shared by the counts and the per-lantern rows, so they can
  * never disagree.
  */
-export async function nightClassificationContext({ operationDate, window, controllerFaults, blackoutGroups = [] }) {
+export async function nightClassificationContext({
+  operationDate,
+  window,
+  controllerFaults,
+  blackoutGroups = [],
+}) {
   const evening = addDays(operationDate, -1);
   const lateMinutes = new Map();
   let lateReady = true;
   try {
     const verdicts = await latePowerOnVerdictsFor(evening);
     for (const [identity, verdict] of verdicts || []) {
-      if (verdict?.status === 'late') lateMinutes.set(upper(identity), Math.round(Number(verdict.delayMinutes) || 0));
+      if (verdict?.status === 'late')
+        lateMinutes.set(upper(identity), Math.round(Number(verdict.delayMinutes) || 0));
     }
   } catch (error) {
     lateReady = false;
@@ -166,7 +187,14 @@ export async function nightClassificationContext({ operationDate, window, contro
       for (const key of member.keys || []) groupKeys.add(upper(key));
     }
   }
-  return { evening, lateReady, lateMinutes, reports, groupKeys, controllerFaults: controllerFaults || new Map() };
+  return {
+    evening,
+    lateReady,
+    lateMinutes,
+    reports,
+    groupKeys,
+    controllerFaults: controllerFaults || new Map(),
+  };
 }
 
 /*
@@ -175,19 +203,29 @@ export async function nightClassificationContext({ operationDate, window, contro
  * the rest over the few that can carry one, classified by
  * classifyNightLantern.
  */
-export async function nightStateDimensions({ whereSql, replacements, context, blackoutGroupCount = 0, window = null }) {
+export async function nightStateDimensions({
+  whereSql,
+  replacements,
+  context,
+  blackoutGroupCount = 0,
+  window = null,
+}) {
   const lateKeys = [...context.lateMinutes.keys()];
   const reportKeys = [...context.reports.keys()];
   const [[totals], candidates] = await Promise.all([
-    sequelize.query(`
+    sequelize.query(
+      `
       SELECT
         count(*)::int AS total,
         count(*) FILTER (WHERE d.first_on_at IS NOT NULL)::int AS lit,
         count(*) FILTER (WHERE d.first_on_at IS NULL AND d.worst_state = 'no_data')::int AS unknown
       FROM night_operation_lantern_daily d
       ${whereSql}
-    `, { replacements, type: QueryTypes.SELECT }),
-    sequelize.query(`
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    ),
+    sequelize.query(
+      `
       SELECT d.identity_key, d.lantern_id, d.node_id, d.eui64, d.group_id,
              d.worst_state, d.night_outcome_rule_id, d.first_on_at
       FROM night_operation_lantern_daily d
@@ -199,25 +237,36 @@ export async function nightStateDimensions({ whereSql, replacements, context, bl
           OR upper(d.identity_key) IN (:dimension_keys)
           OR upper(coalesce(d.node_id, '')) IN (:dimension_keys)
         )
-    `, {
-      // A list that cannot be empty: IN () is a syntax error.
-      replacements: { ...replacements, dimension_keys: [...lateKeys, ...reportKeys, ''] },
-      type: QueryTypes.SELECT,
-    }),
+    `,
+      {
+        // A list that cannot be empty: IN () is a syntax error.
+        replacements: { ...replacements, dimension_keys: [...lateKeys, ...reportKeys, ''] },
+        type: QueryTypes.SELECT,
+      },
+    ),
   ]);
 
   const dimensions = {
     total: Number(totals?.total || 0),
     operating: { ON: 0, OFF: 0, UNKNOWN: 0 },
     device: { LANTERN: 0, NODE: 0 },
-    site: { GROUP_POWER_LOSS: 0, POWER_LOSS: 0, LATE_POWER_ON: 0, OVER_VOLTAGE: 0, UNDER_VOLTAGE: 0 },
+    site: {
+      GROUP_POWER_LOSS: 0,
+      POWER_LOSS: 0,
+      LATE_POWER_ON: 0,
+      OVER_VOLTAGE: 0,
+      UNDER_VOLTAGE: 0,
+    },
     blackout_groups: blackoutGroupCount,
     late_power_on: { evening: context.evening, ready: context.lateReady, lanterns: 0, streets: 0 },
     lifecycle: { PROJECT: 0, ACCIDENT: 0, DECOMMISSIONED: 0 },
   };
   dimensions.operating.ON = Number(totals?.lit || 0);
   dimensions.operating.UNKNOWN = Number(totals?.unknown || 0);
-  dimensions.operating.OFF = Math.max(0, dimensions.total - dimensions.operating.ON - dimensions.operating.UNKNOWN);
+  dimensions.operating.OFF = Math.max(
+    0,
+    dimensions.total - dimensions.operating.ON - dimensions.operating.UNKNOWN,
+  );
 
   const lateStreets = new Set();
   const deviceByIdentity = new Map();
@@ -229,7 +278,8 @@ export async function nightStateDimensions({ whereSql, replacements, context, bl
       deviceByIdentity.set(upper(row.identity_key), verdict.device);
     }
     if (verdict.site) dimensions.site[verdict.site] += 1;
-    if (verdict.site === 'LATE_POWER_ON') lateStreets.add(upper(row.group_id) || upper(row.identity_key));
+    if (verdict.site === 'LATE_POWER_ON')
+      lateStreets.add(upper(row.group_id) || upper(row.identity_key));
   }
   dimensions.late_power_on.lanterns = dimensions.site.LATE_POWER_ON;
   dimensions.late_power_on.streets = lateStreets.size;
@@ -240,17 +290,20 @@ export async function nightStateDimensions({ whereSql, replacements, context, bl
   dimensions.device_new = { LANTERN: 0, NODE: 0 };
   if (window?.from && window?.to && deviceByIdentity.size) {
     try {
-      const raised = await sequelize.query(`
+      const raised = await sequelize.query(
+        `
         SELECT DISTINCT upper(identity_key) AS identity_key
         FROM streetlight_rule_events
         WHERE transition = 'ACTIVATED'
           AND rule_id IN ('R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R14', 'R16', 'R17', 'R18', 'R19', 'R20')
           AND coalesce(source_timestamp, occurred_at) BETWEEN :from AND :to
           AND upper(identity_key) IN (:keys)
-      `, {
-        replacements: { from: window.from, to: window.to, keys: [...deviceByIdentity.keys()] },
-        type: QueryTypes.SELECT,
-      });
+      `,
+        {
+          replacements: { from: window.from, to: window.to, keys: [...deviceByIdentity.keys()] },
+          type: QueryTypes.SELECT,
+        },
+      );
       for (const row of raised) {
         const device = deviceByIdentity.get(row.identity_key);
         if (device) dimensions.device_new[device] += 1;

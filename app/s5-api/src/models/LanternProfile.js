@@ -1,6 +1,6 @@
 // src/models/LanternProfile.js
 import { DataTypes } from 'sequelize';
-import sequelize from '../config/db.js';  // same place your other models use
+import sequelize from '../config/db.js'; // same place your other models use
 
 const LanternProfile = sequelize.define(
   'LanternProfile',
@@ -45,7 +45,7 @@ const LanternProfile = sequelize.define(
   {
     tableName: 'lantern_profiles',
     underscored: true,
-  }
+  },
 );
 
 export default LanternProfile;

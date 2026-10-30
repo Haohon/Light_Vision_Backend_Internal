@@ -45,7 +45,10 @@ const OFFLINE_THRESHOLD_MS = 60 * 60 * 1000;
 // currently online; one a second or two ahead is a node clock running fast
 // (src/utils/deviceClock.js).
 const LIVE_HEARTBEAT_FRESH_SECONDS = OFFLINE_THRESHOLD_MS / 1000;
-const SWITCH_ON_GRACE_MINUTES = Math.max(0, Number(process.env.NIGHT_SWITCH_ON_GRACE_MINUTES || 120));
+const SWITCH_ON_GRACE_MINUTES = Math.max(
+  0,
+  Number(process.env.NIGHT_SWITCH_ON_GRACE_MINUTES || 120),
+);
 
 function envNumber(name, fallback, min, max) {
   const parsed = Number(process.env[name]);
@@ -95,18 +98,8 @@ const LANTERN_RATED_POWER_WATTS = envNumber(
   1,
   100000,
 );
-const LOW_POWER_RATIO = envNumber(
-  'ANALYTICS_LOW_POWER_RATIO',
-  DEFAULT_LOW_POWER_RATIO,
-  0,
-  10,
-);
-const HIGH_POWER_RATIO = envNumber(
-  'ANALYTICS_HIGH_POWER_RATIO',
-  DEFAULT_HIGH_POWER_RATIO,
-  0,
-  10,
-);
+const LOW_POWER_RATIO = envNumber('ANALYTICS_LOW_POWER_RATIO', DEFAULT_LOW_POWER_RATIO, 0, 10);
+const HIGH_POWER_RATIO = envNumber('ANALYTICS_HIGH_POWER_RATIO', DEFAULT_HIGH_POWER_RATIO, 0, 10);
 const LOW_VOLTAGE_THRESHOLD = envNumber(
   'ANALYTICS_LOW_VOLTAGE_THRESHOLD',
   DEFAULT_LOW_VOLTAGE_THRESHOLD,
@@ -131,17 +124,15 @@ const LOW_POWER_FACTOR_THRESHOLD = envNumber(
   0,
   1,
 );
-const SLA_TARGET_PCT = envNumber(
-  'ANALYTICS_SLA_TARGET_PCT',
-  DEFAULT_SLA_TARGET_PCT,
-  0,
-  100,
-);
+const SLA_TARGET_PCT = envNumber('ANALYTICS_SLA_TARGET_PCT', DEFAULT_SLA_TARGET_PCT, 0, 100);
 
 const PROFILE_STAGE_KEYS = ['t_on', 't1', 't2', 't3', 't4', 't5', 't_off'];
 
 function normalizeTargetClass(value) {
-  const text = String(value || 'all').trim().toLowerCase().replace(/_/g, '-');
+  const text = String(value || 'all')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
   if (['node-ftd', 'ftd'].includes(text)) return 'node-ftd';
   if (['node-otbr', 'otbr'].includes(text)) return 'node-otbr';
   return 'all';
@@ -162,13 +153,18 @@ function normalizeParlimenFilter(value) {
 function cleanParliamentName(val) {
   if (!val) return 'Unknown';
   let str = String(val).trim();
-  str = str.replace(/^P\.?\s*\d+\s*/i, '').replace(/^PARLIMEN\s+/i, '').trim();
+  str = str
+    .replace(/^P\.?\s*\d+\s*/i, '')
+    .replace(/^PARLIMEN\s+/i, '')
+    .trim();
   if (!str) return 'Unknown';
   return str.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase());
 }
 
 function normalizeText(value) {
-  return String(value || '').trim().toUpperCase();
+  return String(value || '')
+    .trim()
+    .toUpperCase();
 }
 
 function normalizedParlimenSql(expr) {
@@ -210,7 +206,9 @@ function toNumber(value) {
 function toBoolean(value) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
-  const text = String(value || '').trim().toLowerCase();
+  const text = String(value || '')
+    .trim()
+    .toLowerCase();
   if (['1', 'true', 'yes', 'y', 'on'].includes(text)) return true;
   if (['0', 'false', 'no', 'n', 'off'].includes(text)) return false;
   return null;
@@ -255,7 +253,7 @@ function malaysiaHourFraction(date = new Date()) {
   const minute = Number(parts.minute);
   const second = Number(parts.second);
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) return 0;
-  return hour + (minute / 60) + (Number.isFinite(second) ? second / 3600 : 0);
+  return hour + minute / 60 + (Number.isFinite(second) ? second / 3600 : 0);
 }
 
 function malaysiaMinuteOfDay(date = new Date()) {
@@ -263,7 +261,7 @@ function malaysiaMinuteOfDay(date = new Date()) {
   const hour = Number(parts.hour);
   const minute = Number(parts.minute);
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) return 0;
-  return (hour * 60) + minute;
+  return hour * 60 + minute;
 }
 
 function isWithinHourWindow(hour, startHour, endHour) {
@@ -275,11 +273,17 @@ function isWithinHourWindow(hour, startHour, endHour) {
 export function isExpectedLanternOn(row = {}, referenceDate = new Date()) {
   const explicit = toBoolean(row.expected_lantern_on ?? row.expected_on ?? row.should_be_on);
   if (explicit !== null) return explicit;
-  const expectedState = String(row.lantern_expected_state || '').trim().toUpperCase();
+  const expectedState = String(row.lantern_expected_state || '')
+    .trim()
+    .toUpperCase();
   if (expectedState === 'ON') return true;
   if (expectedState === 'OFF') return false;
   const expectedPwmValue = row.lantern_expected_pwm;
-  if (expectedPwmValue !== null && expectedPwmValue !== undefined && String(expectedPwmValue).trim() !== '') {
+  if (
+    expectedPwmValue !== null &&
+    expectedPwmValue !== undefined &&
+    String(expectedPwmValue).trim() !== ''
+  ) {
     const expectedPwm = Number(expectedPwmValue);
     if (Number.isFinite(expectedPwm)) return expectedPwm > 0;
   }
@@ -338,14 +342,12 @@ function findProfile(profilesRaw, activeProfile) {
 
 function profileSegments(profile) {
   if (!profile || typeof profile !== 'object') return [];
-  const stages = PROFILE_STAGE_KEYS
-    .map((key) => {
-      const stage = profile[key];
-      const minute = stageMinute(stage);
-      if (minute === null) return null;
-      return { key, minute, dim: stageDim(stage, key === 't_off' ? 0 : 100) };
-    })
-    .filter(Boolean);
+  const stages = PROFILE_STAGE_KEYS.map((key) => {
+    const stage = profile[key];
+    const minute = stageMinute(stage);
+    if (minute === null) return null;
+    return { key, minute, dim: stageDim(stage, key === 't_off' ? 0 : 100) };
+  }).filter(Boolean);
 
   const onStage = stages.find((stage) => stage.key === 't_on');
   const offStage = stages.find((stage) => stage.key === 't_off');
@@ -359,9 +361,8 @@ function profileSegments(profile) {
     }))
     .sort((a, b) => a.offset - b.offset);
 
-  const offOffset = offStage.minute >= onMinute
-    ? offStage.minute - onMinute
-    : offStage.minute + 1440 - onMinute;
+  const offOffset =
+    offStage.minute >= onMinute ? offStage.minute - onMinute : offStage.minute + 1440 - onMinute;
 
   return wrapped
     .filter((stage) => stage.key !== 't_off' && stage.offset < offOffset)
@@ -387,8 +388,9 @@ function profileExpectedForNow(profile, referenceDate = new Date()) {
   const nowMinute = malaysiaMinuteOfDay(referenceDate);
   const onMinute = segments[0].onMinute;
   const nowOffset = nowMinute >= onMinute ? nowMinute - onMinute : nowMinute + 1440 - onMinute;
-  const active = segments.find((segment) =>
-    nowOffset >= segment.offset && nowOffset < segment.offset + segment.durationMinutes
+  const active = segments.find(
+    (segment) =>
+      nowOffset >= segment.offset && nowOffset < segment.offset + segment.durationMinutes,
   );
 
   return {
@@ -403,7 +405,10 @@ function profileAverageDim(profile) {
 
   const minutes = segments.reduce((sum, segment) => sum + segment.durationMinutes, 0);
   if (minutes <= 0) return 100;
-  const weighted = segments.reduce((sum, segment) => sum + (segment.dim * segment.durationMinutes), 0);
+  const weighted = segments.reduce(
+    (sum, segment) => sum + segment.dim * segment.durationMinutes,
+    0,
+  );
   return weighted / minutes;
 }
 
@@ -415,7 +420,9 @@ function hoursBetween(from, to) {
 }
 
 function isActualLanternOn(row = {}) {
-  const authoritativeState = String(row.lamp_state || '').trim().toLowerCase();
+  const authoritativeState = String(row.lamp_state || '')
+    .trim()
+    .toLowerCase();
   if (authoritativeState === 'on' || authoritativeState === 'dim') return true;
   if (authoritativeState === 'off' || authoritativeState === 'unknown') return false;
   return isLitByPower(row.pwr ?? row.power);
@@ -424,12 +431,15 @@ function isActualLanternOn(row = {}) {
 function issueDetailFor(row = {}) {
   if (row.issue_status === 'blackout') return 'Expected ON but power/lamp output is missing';
   if (row.issue_status === 'late_on') return 'Expected ON but lantern is still OFF';
-  if (row.issue_status === 'power_cut') return row.ack_code || row.heartbeat_status || 'Power cut / AC missing';
+  if (row.issue_status === 'power_cut')
+    return row.ack_code || row.heartbeat_status || 'Power cut / AC missing';
   return row.lantern_status || row.ack_code || row.heartbeat_status || 'faulty';
 }
 
 function dashboardDateRange(query = {}) {
-  const range = String(query.range || 'today').trim().toLowerCase();
+  const range = String(query.range || 'today')
+    .trim()
+    .toLowerCase();
   if (range === 'custom') {
     return {
       from: parseDateStart(query.from),
@@ -444,10 +454,12 @@ function dashboardDateRange(query = {}) {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(now).reduce((acc, part) => {
-    acc[part.type] = part.value;
-    return acc;
-  }, {});
+  })
+    .formatToParts(now)
+    .reduce((acc, part) => {
+      acc[part.type] = part.value;
+      return acc;
+    }, {});
 
   const todayMy = `${parts.year}-${parts.month}-${parts.day}`;
   const to = parseDateEnd(todayMy);
@@ -484,7 +496,7 @@ function formatMalaysiaDate(date = new Date()) {
 
 function addDaysToMalaysiaDate(dateText, days) {
   const base = new Date(`${dateText}T00:00:00.000+08:00`);
-  return formatMalaysiaDate(new Date(base.getTime() + (days * 24 * 60 * 60 * 1000)));
+  return formatMalaysiaDate(new Date(base.getTime() + days * 24 * 60 * 60 * 1000));
 }
 
 function nightOperationWindowForDate(dateText) {
@@ -533,7 +545,7 @@ function nightOperationWindow(query = {}) {
   const days = Number(query.days || query.historicalDays || 0);
   if (days > 0 && !query.from) {
     const to = parseDateTime(query.to) || defaultWindow.to;
-    const from = new Date(to.getTime() - (days * 24 * 60 * 60 * 1000));
+    const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
     return { from, to };
   }
   const from = parseDateTime(query.from) || defaultWindow.from;
@@ -542,7 +554,9 @@ function nightOperationWindow(query = {}) {
 }
 
 function normalizeAccumulatorPeriod(value) {
-  const period = String(value || 'night').trim().toLowerCase();
+  const period = String(value || 'night')
+    .trim()
+    .toLowerCase();
   if (['night', 'week', 'month', 'year'].includes(period)) return period;
   return 'night';
 }
@@ -562,7 +576,7 @@ function accumulatorWindow(query = {}, referenceDate = new Date()) {
     const todayStart = new Date(`${todayMy}T00:00:00.000+08:00`);
     const day = todayStart.getDay();
     const daysSinceMonday = (day + 6) % 7;
-    from = new Date(todayStart.getTime() - (daysSinceMonday * 24 * 60 * 60 * 1000));
+    from = new Date(todayStart.getTime() - daysSinceMonday * 24 * 60 * 60 * 1000);
   } else if (period === 'month') {
     from = new Date(`${parts.year}-${parts.month}-01T00:00:00.000+08:00`);
   } else {
@@ -651,16 +665,28 @@ function makeAnalyticsNodeFilter(query = {}) {
   }
 
   if (/^LF-0[1-5]$/i.test(String(query.fault_code || '').trim())) {
-    filters.push('upper(coalesce(lantern_fault_code, \'\')) = :fault_code');
+    filters.push("upper(coalesce(lantern_fault_code, '')) = :fault_code");
     replacements.fault_code = String(query.fault_code).trim().toUpperCase();
   }
 
-  if (['ACTIVE', 'NORMAL', 'RESOLVED'].includes(String(query.power_loss_status || '').trim().toUpperCase())) {
-    filters.push('upper(coalesce(power_loss_status, \'\')) = :power_loss_status');
+  if (
+    ['ACTIVE', 'NORMAL', 'RESOLVED'].includes(
+      String(query.power_loss_status || '')
+        .trim()
+        .toUpperCase(),
+    )
+  ) {
+    filters.push("upper(coalesce(power_loss_status, '')) = :power_loss_status");
     replacements.power_loss_status = String(query.power_loss_status).trim().toUpperCase();
   }
-  if (['ACTIVE', 'NORMAL', 'RESOLVED'].includes(String(query.blackout_status || '').trim().toUpperCase())) {
-    filters.push('upper(coalesce(blackout_status, \'\')) = :blackout_status');
+  if (
+    ['ACTIVE', 'NORMAL', 'RESOLVED'].includes(
+      String(query.blackout_status || '')
+        .trim()
+        .toUpperCase(),
+    )
+  ) {
+    filters.push("upper(coalesce(blackout_status, '')) = :blackout_status");
     replacements.blackout_status = String(query.blackout_status).trim().toUpperCase();
   }
 
@@ -707,16 +733,28 @@ function makeLanternOperationNodeFilter(query = {}) {
   }
 
   if (/^LF-0[1-5]$/i.test(String(query.fault_code || '').trim())) {
-    filters.push('upper(coalesce(c.lantern_fault_code, \'\')) = :fault_code');
+    filters.push("upper(coalesce(c.lantern_fault_code, '')) = :fault_code");
     replacements.fault_code = String(query.fault_code).trim().toUpperCase();
   }
 
-  if (['ACTIVE', 'NORMAL', 'RESOLVED'].includes(String(query.power_loss_status || '').trim().toUpperCase())) {
-    filters.push('upper(coalesce(c.power_loss_status, \'\')) = :power_loss_status');
+  if (
+    ['ACTIVE', 'NORMAL', 'RESOLVED'].includes(
+      String(query.power_loss_status || '')
+        .trim()
+        .toUpperCase(),
+    )
+  ) {
+    filters.push("upper(coalesce(c.power_loss_status, '')) = :power_loss_status");
     replacements.power_loss_status = String(query.power_loss_status).trim().toUpperCase();
   }
-  if (['ACTIVE', 'NORMAL', 'RESOLVED'].includes(String(query.blackout_status || '').trim().toUpperCase())) {
-    filters.push('upper(coalesce(c.blackout_status, \'\')) = :blackout_status');
+  if (
+    ['ACTIVE', 'NORMAL', 'RESOLVED'].includes(
+      String(query.blackout_status || '')
+        .trim()
+        .toUpperCase(),
+    )
+  ) {
+    filters.push("upper(coalesce(c.blackout_status, '')) = :blackout_status");
     replacements.blackout_status = String(query.blackout_status).trim().toUpperCase();
   }
 
@@ -1051,8 +1089,10 @@ function isUsableObservationTime(updateMs, nowMs = Date.now()) {
 }
 
 function isFreshObservationTime(updateMs, nowMs = Date.now()) {
-  return isUsableObservationTime(updateMs, nowMs)
-    && Math.max(0, nowMs - updateMs) <= OFFLINE_THRESHOLD_MS;
+  return (
+    isUsableObservationTime(updateMs, nowMs) &&
+    Math.max(0, nowMs - updateMs) <= OFFLINE_THRESHOLD_MS
+  );
 }
 
 // `latest_update_at` on a snapshot feature, `last_seen` on the point payload

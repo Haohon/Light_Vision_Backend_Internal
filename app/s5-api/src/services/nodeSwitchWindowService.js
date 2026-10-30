@@ -27,8 +27,12 @@ const envHour = (name, fallback) => {
 };
 
 // The overview's default operating window (analyticsController.js).
-export const DEFAULT_SWITCH_ON_MINUTE = Math.round(envHour('ANALYTICS_EXPECTED_ON_START_HOUR', 19) * 60);
-export const DEFAULT_SWITCH_OFF_MINUTE = Math.round(envHour('ANALYTICS_EXPECTED_ON_END_HOUR', 7) * 60);
+export const DEFAULT_SWITCH_ON_MINUTE = Math.round(
+  envHour('ANALYTICS_EXPECTED_ON_START_HOUR', 19) * 60,
+);
+export const DEFAULT_SWITCH_OFF_MINUTE = Math.round(
+  envHour('ANALYTICS_EXPECTED_ON_END_HOUR', 7) * 60,
+);
 const DEFAULT_WINDOW = Object.freeze({
   onMinute: DEFAULT_SWITCH_ON_MINUTE,
   offMinute: DEFAULT_SWITCH_OFF_MINUTE,
@@ -56,7 +60,9 @@ function pump(loadWindow) {
       .then(() => loadWindow(input))
       .then(toWindow)
       .catch(() => DEFAULT_WINDOW)
-      .then((value) => { cache.set(key, { at: Date.now(), ...value }); })
+      .then((value) => {
+        cache.set(key, { at: Date.now(), ...value });
+      })
       .finally(() => {
         active -= 1;
         queued.delete(key);
@@ -87,7 +93,11 @@ export function knownSwitchWindows(entries = [], { loadWindow = getProfileSwitch
 }
 
 // Waits for the window (cached for 10 minutes).
-export async function resolveSwitchWindow(key, input, { loadWindow = getProfileSwitchOnWindow } = {}) {
+export async function resolveSwitchWindow(
+  key,
+  input,
+  { loadWindow = getProfileSwitchOnWindow } = {},
+) {
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached;
   let value;

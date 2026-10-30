@@ -16,7 +16,11 @@
 import { canonicalOwnedNodeIds } from '../config/canonicalOwnedNodes.js';
 import CanonicalNodeAdoption from '../models/CanonicalNodeAdoption.js';
 
-const norm = (value) => String(value ?? '').trim().replace(/^0x/i, '').toUpperCase();
+const norm = (value) =>
+  String(value ?? '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 const HEARD = new Set();
 let loading = null;

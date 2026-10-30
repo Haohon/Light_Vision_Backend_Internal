@@ -61,7 +61,8 @@ export async function saveCommissionLog({
   created_at,
 }) {
   const safeOtbrId = normalizeString(otbr_id) || 'unknown';
-  const safeTargetId = normalizeString(target_id) || extractEui64({ target_id, payload }) || 'unknown';
+  const safeTargetId =
+    normalizeString(target_id) || extractEui64({ target_id, payload }) || 'unknown';
   const safeStatus = normalizeString(status) || 'INFO';
   const safeStep = normalizeString(step) || 'unknown';
   const safePayload = payload && typeof payload === 'object' ? payload : {};

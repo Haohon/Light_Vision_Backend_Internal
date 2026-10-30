@@ -18,7 +18,7 @@ const MIN_AFFECTED = Math.max(1, Number(process.env.SELMOS_BLACKOUT_MIN_AFFECTED
 // resolution count comes from BLACKOUT_CONFIG), like every other detector.
 const ACTIVATION_EVALUATIONS = Math.max(
   1,
-  Number(process.env.SELMOS_BLACKOUT_ACTIVATION_EVALUATIONS || 1)
+  Number(process.env.SELMOS_BLACKOUT_ACTIVATION_EVALUATIONS || 1),
 );
 const AFFECTED_STATUSES = new Set(['power_loss', 'supply_fault', 'faulty']);
 const DEVICE_ALERT_RULES = Object.freeze({
@@ -49,18 +49,22 @@ const DEVICE_ALERT_RULES = Object.freeze({
 });
 
 const text = (value, fallback = '') => String(value ?? '').trim() || fallback;
-const slug = (value) => text(value, 'UNKNOWN')
-  .toUpperCase()
-  .replace(/[^A-Z0-9]+/g, '-')
-  .replace(/^-+|-+$/g, '') || 'UNKNOWN';
+const slug = (value) =>
+  text(value, 'UNKNOWN')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'UNKNOWN';
 
 function scopeKey(parlimen, groupId) {
   return `${text(parlimen, 'SELMOS').toUpperCase()}|${text(groupId, 'UNKNOWN').toUpperCase()}`;
 }
 
 function incidentScopeKey(parlimen, groupId) {
-  const normalize = (value, fallback) => text(value, fallback)
-    .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+  const normalize = (value, fallback) =>
+    text(value, fallback)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || fallback;
   return `selmos:${normalize(parlimen, 'SELMOS')}:${normalize(groupId, 'UNKNOWN')}`;
 }
 
@@ -244,7 +248,7 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
     const faultIdentity = selmosFaultIdentityKey(row);
     let faultState = faultStateByIdentity.get(faultIdentity);
     if (rawStatus === 'faulty' || faultState) {
-      const current = faultState?.get ? faultState.get({ plain: true }) : (faultState || {});
+      const current = faultState?.get ? faultState.get({ plain: true }) : faultState || {};
       const transition = nextSelmosFaultTransition(current, row);
       const heartbeatTsMs = observationTimestampMs(row);
       const values = {
@@ -254,13 +258,18 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
         active_code: transition.active_code || null,
         active_label: transition.active_code ? 'SELMOS Lantern Fault' : null,
         status: transition.status || 'NORMAL',
-        first_seen_at: transition.activate_code ? now : transition.resolve_code ? null : current.first_seen_at,
+        first_seen_at: transition.activate_code
+          ? now
+          : transition.resolve_code
+            ? null
+            : current.first_seen_at,
         last_seen_at: now,
         candidate_code: transition.candidate_code || null,
         candidate_count: Number(transition.candidate_count || 0),
         normal_count: Number(transition.normal_count || 0),
         availability_status: rawStatus === 'offline' ? 'STALE' : 'ONLINE',
-        classification_reason: rawStatus === 'faulty' ? 'selmos_confirmed_low_load' : 'selmos_normal',
+        classification_reason:
+          rawStatus === 'faulty' ? 'selmos_confirmed_low_load' : 'selmos_normal',
         latest_measurements: {
           voltage: row.voltage ?? null,
           current: row.current ?? null,
@@ -278,11 +287,21 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
       }
       if (transition.candidate_code) faultCandidates += 1;
       if (transition.active_code) faultConfirmed += 1;
-      rule = transition.active_code ? DEVICE_ALERT_RULES.faulty : (rule?.type === 'lantern_fault' ? null : rule);
+      rule = transition.active_code
+        ? DEVICE_ALERT_RULES.faulty
+        : rule?.type === 'lantern_fault'
+          ? null
+          : rule;
     }
-    if (String(row.final_status || '').trim().toLowerCase() === 'off'
-      && row.active_power !== null && row.active_power !== undefined
-      && Number(row.dim) >= 100 && isDarkByPower(row.active_power)) {
+    if (
+      String(row.final_status || '')
+        .trim()
+        .toLowerCase() === 'off' &&
+      row.active_power !== null &&
+      row.active_power !== undefined &&
+      Number(row.dim) >= 100 &&
+      isDarkByPower(row.active_power)
+    ) {
       faultSuppressedOff += 1;
     }
 
@@ -296,7 +315,9 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
 
     activeScopes.add(scope);
     if (existing && existing.type === rule.type) {
-      const stable = await DeviceAlert.findOne({ where: { alert_key: selmosDeviceAlertKey(row, rule) } });
+      const stable = await DeviceAlert.findOne({
+        where: { alert_key: selmosDeviceAlertKey(row, rule) },
+      });
       if (stable && stable.id !== existing.id) {
         await resolveDeviceAlert(existing, now, io);
         await updateDeviceAlert(stable, row, rule, now, io);
@@ -382,20 +403,24 @@ export function buildSelmosGroupSnapshots(rows = [], now = new Date()) {
 }
 
 function isBlackout(group) {
-  return group.total > 0
-    && group.affected >= MIN_AFFECTED
-    && group.affected / group.total >= MIN_RATIO;
+  return (
+    group.total > 0 && group.affected >= MIN_AFFECTED && group.affected / group.total >= MIN_RATIO
+  );
 }
 
 export function nextSelmosBlackoutTransition(current = {}, group = {}) {
   const blackout = isBlackout(group);
-  return nextBlackoutLifecycle(current, {
-    affected_count: blackout ? group.affected : 0,
-    denominator_count: Number(group.total || 0),
-  }, {
-    ...BLACKOUT_CONFIG,
-    blackoutActivationEvaluations: ACTIVATION_EVALUATIONS,
-  });
+  return nextBlackoutLifecycle(
+    current,
+    {
+      affected_count: blackout ? group.affected : 0,
+      denominator_count: Number(group.total || 0),
+    },
+    {
+      ...BLACKOUT_CONFIG,
+      blackoutActivationEvaluations: ACTIVATION_EVALUATIONS,
+    },
+  );
 }
 
 function payloadFor(group, previous = {}, now = new Date()) {
@@ -425,47 +450,55 @@ async function createIncident(group, now, io, transaction = null) {
   const incidentId = `BO-SELMOS-${slug(group.parlimen)}-${slug(group.group_id)}-${now.getTime()}`;
   const latestPayload = payloadFor(group, { incident_id: incidentId }, now);
   const supportingObservedAt = group.latest_supporting_observation_at || now;
-  const alert = await DeviceAlert.create({
-    alert_key: `blackout:selmos:${slug(group.parlimen)}:${slug(group.group_id)}:${incidentId}`,
-    type: 'blackout',
-    event: 'blackout',
-    event_code: 'BO-01',
-    event_name: 'SELMOS Group Blackout',
-    severity: 'critical',
-    status: 'active',
-    state: 'active',
-    alarm: true,
-    group_id: group.group_id,
-    scope_key: incidentScopeKey(group.parlimen, group.group_id),
-    source: 'selmos',
-    first_seen_at: supportingObservedAt,
-    last_seen_at: supportingObservedAt,
-    count: 1,
-    latest_payload: latestPayload,
-  }, { transaction });
+  const alert = await DeviceAlert.create(
+    {
+      alert_key: `blackout:selmos:${slug(group.parlimen)}:${slug(group.group_id)}:${incidentId}`,
+      type: 'blackout',
+      event: 'blackout',
+      event_code: 'BO-01',
+      event_name: 'SELMOS Group Blackout',
+      severity: 'critical',
+      status: 'active',
+      state: 'active',
+      alarm: true,
+      group_id: group.group_id,
+      scope_key: incidentScopeKey(group.parlimen, group.group_id),
+      source: 'selmos',
+      first_seen_at: supportingObservedAt,
+      last_seen_at: supportingObservedAt,
+      count: 1,
+      latest_payload: latestPayload,
+    },
+    { transaction },
+  );
   io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   return alert;
 }
 
 async function updateIncident(alert, group, now, io, transaction = null, reopening = false) {
   const supportingObservedAt = group.latest_supporting_observation_at || alert.last_seen_at;
-  await alert.update({
-    ...(reopening ? {
-      status: 'active',
-      resolved_at: null,
-      resolved_by: null,
-      acknowledged_at: null,
-      acknowledged_by: null,
-    } : {}),
-    state: 'active',
-    alarm: true,
-    group_id: group.group_id,
-    scope_key: incidentScopeKey(group.parlimen, group.group_id),
-    source: 'selmos',
-    last_seen_at: supportingObservedAt,
-    count: Number(alert.count || 0) + 1,
-    latest_payload: payloadFor(group, alert.latest_payload || {}, now),
-  }, { transaction });
+  await alert.update(
+    {
+      ...(reopening
+        ? {
+            status: 'active',
+            resolved_at: null,
+            resolved_by: null,
+            acknowledged_at: null,
+            acknowledged_by: null,
+          }
+        : {}),
+      state: 'active',
+      alarm: true,
+      group_id: group.group_id,
+      scope_key: incidentScopeKey(group.parlimen, group.group_id),
+      source: 'selmos',
+      last_seen_at: supportingObservedAt,
+      count: Number(alert.count || 0) + 1,
+      latest_payload: payloadFor(group, alert.latest_payload || {}, now),
+    },
+    { transaction },
+  );
   io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
 }
 
@@ -480,19 +513,25 @@ async function resolveIncident(alert, group, now, io, transaction = null) {
     affected_lantern_ids: [],
     status_counts: {},
   };
-  await alert.update({
-    status: 'resolved',
-    state: 'cleared',
-    alarm: false,
-    last_seen_at: now,
-    resolved_at: now,
-    resolved_by: 'system',
-    latest_payload: payloadFor(snapshot, fallback, now),
-  }, { transaction });
+  await alert.update(
+    {
+      status: 'resolved',
+      state: 'cleared',
+      alarm: false,
+      last_seen_at: now,
+      resolved_at: now,
+      resolved_by: 'system',
+      latest_payload: payloadFor(snapshot, fallback, now),
+    },
+    { transaction },
+  );
   io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
 }
 
-export async function reconcileSelmosBlackoutIncidents(rows = [], { now = new Date(), io = null } = {}) {
+export async function reconcileSelmosBlackoutIncidents(
+  rows = [],
+  { now = new Date(), io = null } = {},
+) {
   const groups = buildSelmosGroupSnapshots(rows, now);
   const openAlerts = await DeviceAlert.findAll({
     where: {
@@ -501,108 +540,127 @@ export async function reconcileSelmosBlackoutIncidents(rows = [], { now = new Da
     },
     order: [['first_seen_at', 'DESC']],
   });
-  const openByScope = new Map(openAlerts.map((alert) => [
-    alert.scope_key || incidentScopeKey(alert.latest_payload?.parlimen, alert.group_id || alert.latest_payload?.group_id),
-    alert,
-  ]));
+  const openByScope = new Map(
+    openAlerts.map((alert) => [
+      alert.scope_key ||
+        incidentScopeKey(
+          alert.latest_payload?.parlimen,
+          alert.group_id || alert.latest_payload?.group_id,
+        ),
+      alert,
+    ]),
+  );
   const activeScopes = new Set();
   const evaluatedScopes = new Set();
   let created = 0;
   let updated = 0;
   let resolved = 0;
 
-  const evaluateGroup = async (group) => sequelize.transaction(async (transaction) => {
-    const stableScope = incidentScopeKey(group.parlimen, group.group_id);
-    evaluatedScopes.add(stableScope);
-    const stateKey = `SELMOS:${stableScope}`;
-    const existingAtStart = openByScope.get(stableScope);
-    const [state] = await BlackoutState.findOrCreate({
-      where: { group_id: stateKey },
-      defaults: {
-        group_id: stateKey,
-        status: existingAtStart ? 'ACTIVE' : 'NORMAL',
-        incident_id: existingAtStart?.latest_payload?.incident_id || null,
-        first_seen_at: existingAtStart?.first_seen_at || null,
-      },
-      transaction,
-    });
-    await state.reload({ transaction, lock: transaction.LOCK.UPDATE });
-    const lifecycleState = { ...state.get({ plain: true }) };
-    if (existingAtStart && lifecycleState.status !== 'ACTIVE') {
-      lifecycleState.status = 'ACTIVE';
-      lifecycleState.incident_id = existingAtStart.latest_payload?.incident_id || lifecycleState.incident_id;
-      lifecycleState.first_seen_at = existingAtStart.first_seen_at || lifecycleState.first_seen_at;
-      lifecycleState.activation_count = 0;
-      lifecycleState.restoration_count = 0;
-    }
-    let transition = nextSelmosBlackoutTransition(lifecycleState, group);
-    let existing = existingAtStart;
-    // The live view is intentionally stricter than lifecycle history: an open
-    // SELMOS blackout may remain active only while its current fresh snapshot
-    // still satisfies the configured affected ratio.
-    if (existing && !isBlackout(group)) {
-      transition = {
-        ...transition,
-        status: 'RESOLVED',
-        activation_count: 0,
-        restoration_count: 0,
-        affected_count: group.affected,
-        denominator_count: group.total,
-        affected_ratio: group.total > 0 ? group.affected / group.total : 0,
-        action: 'resolved',
-      };
-    }
-    if (!existing && transition.action === 'activated') {
-      existing = await DeviceAlert.findOne({
-        where: {
-          scope_key: stableScope,
-          status: 'resolved',
-          resolved_at: { [Op.gte]: new Date(now.getTime() - 30 * 60 * 1000) },
-          merged_into_id: null,
+  const evaluateGroup = async (group) =>
+    sequelize.transaction(async (transaction) => {
+      const stableScope = incidentScopeKey(group.parlimen, group.group_id);
+      evaluatedScopes.add(stableScope);
+      const stateKey = `SELMOS:${stableScope}`;
+      const existingAtStart = openByScope.get(stableScope);
+      const [state] = await BlackoutState.findOrCreate({
+        where: { group_id: stateKey },
+        defaults: {
+          group_id: stateKey,
+          status: existingAtStart ? 'ACTIVE' : 'NORMAL',
+          incident_id: existingAtStart?.latest_payload?.incident_id || null,
+          first_seen_at: existingAtStart?.first_seen_at || null,
         },
-        order: [['resolved_at', 'DESC']],
         transaction,
-        lock: transaction.LOCK.UPDATE,
       });
-    }
-    if (transition.action === 'activated') {
-      if (existing) {
-        await updateIncident(existing, group, now, io, transaction, true);
-        updated += 1;
-      } else {
-        existing = await createIncident(group, now, io, transaction);
-        created += 1;
+      await state.reload({ transaction, lock: transaction.LOCK.UPDATE });
+      const lifecycleState = { ...state.get({ plain: true }) };
+      if (existingAtStart && lifecycleState.status !== 'ACTIVE') {
+        lifecycleState.status = 'ACTIVE';
+        lifecycleState.incident_id =
+          existingAtStart.latest_payload?.incident_id || lifecycleState.incident_id;
+        lifecycleState.first_seen_at =
+          existingAtStart.first_seen_at || lifecycleState.first_seen_at;
+        lifecycleState.activation_count = 0;
+        lifecycleState.restoration_count = 0;
       }
-      openByScope.set(stableScope, existing);
-    } else if (transition.action === 'updated' && existing) {
-      await updateIncident(existing, group, now, io, transaction);
-      updated += 1;
-    } else if (transition.action === 'resolved' && existing) {
-      await resolveIncident(existing, group, now, io, transaction);
-      openByScope.delete(stableScope);
-      resolved += 1;
-    }
-    const persistedStatus = existing && transition.action !== 'resolved' ? 'ACTIVE' : transition.status;
-    if (persistedStatus === 'ACTIVE') activeScopes.add(stableScope);
-    await state.update({
-      ...transition,
-      status: persistedStatus,
-      incident_id: persistedStatus === 'ACTIVE'
-        ? (existing?.latest_payload?.incident_id || state.incident_id)
-        : state.incident_id,
-      affected_lantern_ids: group.affected_lantern_ids,
-      first_seen_at: transition.action === 'activated' ? now : state.first_seen_at,
-      last_seen_at: now,
-      resolved_at: transition.action === 'resolved' ? now : null,
-    }, { transaction });
-  });
+      let transition = nextSelmosBlackoutTransition(lifecycleState, group);
+      let existing = existingAtStart;
+      // The live view is intentionally stricter than lifecycle history: an open
+      // SELMOS blackout may remain active only while its current fresh snapshot
+      // still satisfies the configured affected ratio.
+      if (existing && !isBlackout(group)) {
+        transition = {
+          ...transition,
+          status: 'RESOLVED',
+          activation_count: 0,
+          restoration_count: 0,
+          affected_count: group.affected,
+          denominator_count: group.total,
+          affected_ratio: group.total > 0 ? group.affected / group.total : 0,
+          action: 'resolved',
+        };
+      }
+      if (!existing && transition.action === 'activated') {
+        existing = await DeviceAlert.findOne({
+          where: {
+            scope_key: stableScope,
+            status: 'resolved',
+            resolved_at: { [Op.gte]: new Date(now.getTime() - 30 * 60 * 1000) },
+            merged_into_id: null,
+          },
+          order: [['resolved_at', 'DESC']],
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+      }
+      if (transition.action === 'activated') {
+        if (existing) {
+          await updateIncident(existing, group, now, io, transaction, true);
+          updated += 1;
+        } else {
+          existing = await createIncident(group, now, io, transaction);
+          created += 1;
+        }
+        openByScope.set(stableScope, existing);
+      } else if (transition.action === 'updated' && existing) {
+        await updateIncident(existing, group, now, io, transaction);
+        updated += 1;
+      } else if (transition.action === 'resolved' && existing) {
+        await resolveIncident(existing, group, now, io, transaction);
+        openByScope.delete(stableScope);
+        resolved += 1;
+      }
+      const persistedStatus =
+        existing && transition.action !== 'resolved' ? 'ACTIVE' : transition.status;
+      if (persistedStatus === 'ACTIVE') activeScopes.add(stableScope);
+      await state.update(
+        {
+          ...transition,
+          status: persistedStatus,
+          incident_id:
+            persistedStatus === 'ACTIVE'
+              ? existing?.latest_payload?.incident_id || state.incident_id
+              : state.incident_id,
+          affected_lantern_ids: group.affected_lantern_ids,
+          first_seen_at: transition.action === 'activated' ? now : state.first_seen_at,
+          last_seen_at: now,
+          resolved_at: transition.action === 'resolved' ? now : null,
+        },
+        { transaction },
+      );
+    });
 
   for (const group of groups.values()) {
     await evaluateGroup(group);
   }
 
   for (const alert of openAlerts) {
-    const key = alert.scope_key || incidentScopeKey(alert.latest_payload?.parlimen, alert.group_id || alert.latest_payload?.group_id);
+    const key =
+      alert.scope_key ||
+      incidentScopeKey(
+        alert.latest_payload?.parlimen,
+        alert.group_id || alert.latest_payload?.group_id,
+      );
     if (!key || activeScopes.has(key) || evaluatedScopes.has(key)) continue;
     const fallback = alert.latest_payload || {};
     await evaluateGroup({

@@ -28,7 +28,10 @@ const {
   clearOverviewSnapshotForTest,
 } = __overviewCacheTestHooks;
 import { operationalColumnsFromSelmosTelemetry } from '../src/services/selmosSyncService.js';
-import { classifySelmosOperationalState, hasLanternLoadFault } from '../src/services/selmosService.js';
+import {
+  classifySelmosOperationalState,
+  hasLanternLoadFault,
+} from '../src/services/selmosService.js';
 import {
   nextSelmosBlackoutTransition,
   nextSelmosFaultTransition,
@@ -47,53 +50,74 @@ test('null expected PWM falls back to the Malaysia operating window', () => {
 });
 
 test('explicit expected PWM still overrides the fallback window', () => {
-  assert.equal(isExpectedLanternOn({ lantern_expected_pwm: 0 }, new Date('2026-07-22T14:44:00.000Z')), false);
-  assert.equal(isExpectedLanternOn({ lantern_expected_pwm: 100 }, new Date('2026-07-22T04:00:00.000Z')), true);
+  assert.equal(
+    isExpectedLanternOn({ lantern_expected_pwm: 0 }, new Date('2026-07-22T14:44:00.000Z')),
+    false,
+  );
+  assert.equal(
+    isExpectedLanternOn({ lantern_expected_pwm: 100 }, new Date('2026-07-22T04:00:00.000Z')),
+    true,
+  );
 });
 
 test('Light Vision connectivity remains online through one hour and is offline after it', () => {
   const reference = new Date('2026-08-20T00:00:00.000Z');
-  const atThreshold = classifyLanternVisualizationRow({
-    has_lantern_data: true,
-    reported_time: '2026-08-19T23:00:00.000Z',
-    pwr: 0,
-  }, reference);
-  const overThreshold = classifyLanternVisualizationRow({
-    has_lantern_data: true,
-    reported_time: '2026-08-19T22:59:59.000Z',
-    pwr: 0,
-  }, reference);
+  const atThreshold = classifyLanternVisualizationRow(
+    {
+      has_lantern_data: true,
+      reported_time: '2026-08-19T23:00:00.000Z',
+      pwr: 0,
+    },
+    reference,
+  );
+  const overThreshold = classifyLanternVisualizationRow(
+    {
+      has_lantern_data: true,
+      reported_time: '2026-08-19T22:59:59.000Z',
+      pwr: 0,
+    },
+    reference,
+  );
   assert.equal(atThreshold.online, true);
   assert.equal(overThreshold.online, false);
 
-  const selmosAtThreshold = classifySelmosOperationalState({
-    refresh_time: '2026-08-19T23:00:00.000Z',
-    voltage: 230,
-    current: 0,
-    active_power: 0,
-    dim: 0,
-    final_status: 'off',
-  }, reference.getTime());
-  const selmosOverThreshold = classifySelmosOperationalState({
-    refresh_time: '2026-08-19T22:59:59.000Z',
-    voltage: 230,
-    current: 0,
-    active_power: 0,
-    dim: 0,
-    final_status: 'off',
-  }, reference.getTime());
+  const selmosAtThreshold = classifySelmosOperationalState(
+    {
+      refresh_time: '2026-08-19T23:00:00.000Z',
+      voltage: 230,
+      current: 0,
+      active_power: 0,
+      dim: 0,
+      final_status: 'off',
+    },
+    reference.getTime(),
+  );
+  const selmosOverThreshold = classifySelmosOperationalState(
+    {
+      refresh_time: '2026-08-19T22:59:59.000Z',
+      voltage: 230,
+      current: 0,
+      active_power: 0,
+      dim: 0,
+      final_status: 'off',
+    },
+    reference.getTime(),
+  );
   assert.equal(selmosAtThreshold.controller_status, 'online');
   assert.equal(selmosOverThreshold.controller_status, 'stale');
 });
 
 test('null expected PWM at night keeps a powered lantern out of day-burning', () => {
   const referenceDate = new Date('2026-07-22T14:44:00.000Z');
-  const state = classifyLanternVisualizationRow({
-    has_lantern_data: true,
-    lantern_expected_pwm: null,
-    pwr: 191,
-    reported_time: referenceDate.toISOString(),
-  }, referenceDate);
+  const state = classifyLanternVisualizationRow(
+    {
+      has_lantern_data: true,
+      lantern_expected_pwm: null,
+      pwr: 191,
+      reported_time: referenceDate.toISOString(),
+    },
+    referenceDate,
+  );
   assert.equal(state.expectedOn, true);
   assert.equal(state.actualOn, true);
   assert.equal(state.dayBurning, false);
@@ -103,17 +127,20 @@ test('null expected PWM at night keeps a powered lantern out of day-burning', ()
 // copy of the R04 row. A day burner is now the rule engine's R04 alone.
 test('a row the engine has not judged is never a day burner, even lit at midday', () => {
   const referenceDate = new Date('2026-07-22T04:00:00.000Z');
-  const state = classifyLanternVisualizationRow({
-    has_lantern_data: true,
-    lantern_expected_pwm: null,
-    pwr: 191,
-    vrms: 230,
-    irms: 0.2,
-    zcd: 1,
-    off_ctrl: 0,
-    effective_command: 'OFF',
-    reported_time: referenceDate.toISOString(),
-  }, referenceDate);
+  const state = classifyLanternVisualizationRow(
+    {
+      has_lantern_data: true,
+      lantern_expected_pwm: null,
+      pwr: 191,
+      vrms: 230,
+      irms: 0.2,
+      zcd: 1,
+      off_ctrl: 0,
+      effective_command: 'OFF',
+      reported_time: referenceDate.toISOString(),
+    },
+    referenceDate,
+  );
   assert.equal(state.expectedOn, false);
   assert.equal(state.actualOn, true);
   assert.equal(state.dayBurning, false);
@@ -121,46 +148,58 @@ test('a row the engine has not judged is never a day burner, even lit at midday'
 
 test('an OFF timetable does not mark a powered lantern as day-burning outside the R04 window', () => {
   const referenceDate = new Date('2026-07-22T14:44:00.000Z');
-  const state = classifyLanternVisualizationRow({
-    has_lantern_data: true,
-    lantern_expected_pwm: 0,
-    pwr: 191,
-    reported_time: referenceDate.toISOString(),
-  }, referenceDate);
+  const state = classifyLanternVisualizationRow(
+    {
+      has_lantern_data: true,
+      lantern_expected_pwm: 0,
+      pwr: 191,
+      reported_time: referenceDate.toISOString(),
+    },
+    referenceDate,
+  );
   assert.equal(state.expectedOn, false);
   assert.equal(state.actualOn, true);
   assert.equal(state.dayBurning, false);
 });
 
 test('live overview never promotes a legacy SELMOS load heuristic to lantern fault', () => {
-  assert.equal(overviewStatusForFeature({
-    current_state: 'faulty',
-    health_status: 'FAULTY',
-    fault_code: 'LANTERN_LOW_LOAD_AT_FULL_DIM',
-    is_faulty: true,
-    is_online: true,
-    pwr: 3.2,
-  }), 'off');
+  assert.equal(
+    overviewStatusForFeature({
+      current_state: 'faulty',
+      health_status: 'FAULTY',
+      fault_code: 'LANTERN_LOW_LOAD_AT_FULL_DIM',
+      is_faulty: true,
+      is_online: true,
+      pwr: 3.2,
+    }),
+    'off',
+  );
 });
 
 test('live overview shows active V2 R08/R09 as lantern faults and never promotes legacy candidates', () => {
   for (const activeRuleId of ['R08', 'R09']) {
-    assert.equal(overviewStatusForFeature({
-      classification_authority: 'streetlight_rule_engine_v2',
-      lifecycle_status: 'ACTIVE',
-      active_rule_id: activeRuleId,
-      is_online: true,
-    }), 'faulty');
+    assert.equal(
+      overviewStatusForFeature({
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: activeRuleId,
+        is_online: true,
+      }),
+      'faulty',
+    );
   }
   // A candidate is not a fault: the lantern shows its measured lamp state
   // (an 'unknown' bucket used to be drawn as OFF anyway).
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'CANDIDATE',
-    candidate_rule_id: 'R08',
-    is_online: true,
-    lamp_state: 'off',
-  }), 'off');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'CANDIDATE',
+      candidate_rule_id: 'R08',
+      is_online: true,
+      lamp_state: 'off',
+    }),
+    'off',
+  );
 });
 
 test('live overview maps every confirmed V2 rule to its documented category', () => {
@@ -180,12 +219,16 @@ test('live overview maps every confirmed V2 rule to its documented category', ()
     R15: 'supply_fault',
   };
   for (const [activeRuleId, status] of Object.entries(expected)) {
-    assert.equal(overviewStatusForFeature({
-      classification_authority: 'streetlight_rule_engine_v2',
-      lifecycle_status: 'ACTIVE',
-      active_rule_id: activeRuleId,
-      is_online: true,
-    }), status, activeRuleId);
+    assert.equal(
+      overviewStatusForFeature({
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: activeRuleId,
+        is_online: true,
+      }),
+      status,
+      activeRuleId,
+    );
   }
 });
 
@@ -195,37 +238,49 @@ test('a latched R12 is not presented as CRITICAL while the lantern is expected O
   // never clear it -- must not keep reading CRITICAL either. Node 8EDA
   // latched R12 at 07:12 and was still CRITICAL at 15:23 with its timetable
   // showing EXPECTED 0%.
-  const latched = (expected) => overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R12',
-    expected_lantern_on: expected,
-    vrms: 0,
-    irms: 0.016,
-    pwr: 0,
-  });
+  const latched = (expected) =>
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'ACTIVE',
+      active_rule_id: 'R12',
+      expected_lantern_on: expected,
+      vrms: 0,
+      irms: 0.016,
+      pwr: 0,
+    });
 
   assert.equal(latched(false), 'off', 'expected OFF: the scheduled switch-off');
   assert.equal(latched(true), 'power_loss', 'expected ON: a real outage');
 
   // The point payload carries the same value under `expected_on`.
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R12',
-    expected_on: false,
-    pwr: 0,
-  }), 'off');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'ACTIVE',
+      active_rule_id: 'R12',
+      expected_on: false,
+      pwr: 0,
+    }),
+    'off',
+  );
 
   // Only R12 is gated this way -- every other fault stands whatever the
   // timetable says, because none of them is a scheduled condition.
-  for (const [ruleId, status] of [['R08', 'faulty'], ['R11', 'supply_fault'], ['R13', 'blackout']]) {
-    assert.equal(overviewStatusForFeature({
-      classification_authority: 'streetlight_rule_engine_v2',
-      lifecycle_status: 'ACTIVE',
-      active_rule_id: ruleId,
-      expected_lantern_on: false,
-    }), status, ruleId);
+  for (const [ruleId, status] of [
+    ['R08', 'faulty'],
+    ['R11', 'supply_fault'],
+    ['R13', 'blackout'],
+  ]) {
+    assert.equal(
+      overviewStatusForFeature({
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: ruleId,
+        expected_lantern_on: false,
+      }),
+      status,
+      ruleId,
+    );
   }
 });
 
@@ -234,13 +289,14 @@ test('R10 under-voltage is a warning, so the lantern keeps its own lit state', (
   // Reporting it as a supply fault painted 894 lit lanterns red and put them
   // in Active Issues -- 17% of every issue on the map. Detection is
   // unchanged; what it is called and counted as is not.
-  const underVoltage = (extra) => overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R10',
-    is_online: true,
-    ...extra,
-  });
+  const underVoltage = (extra) =>
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'ACTIVE',
+      active_rule_id: 'R10',
+      is_online: true,
+      ...extra,
+    });
 
   // Drawing a real lamp load on a low supply: still ON.
   assert.equal(underVoltage({ pwr: 172.1, vrms: 173.71, expected_lantern_on: true }), 'on');
@@ -253,18 +309,21 @@ test('R10 under-voltage is a warning, so the lantern keeps its own lit state', (
 
   // A real fault firing on the same lantern still wins -- that is the
   // dispatchable condition, and R10's lower priority is what orders them.
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R12',
-    is_online: true,
-  }), 'power_loss');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'ACTIVE',
+      active_rule_id: 'R12',
+      is_online: true,
+    }),
+    'power_loss',
+  );
 });
 
 // Since 23 Oct the engine's day burner is shown as the engine has it: one
 // reading raises it and one clears it, and the overview no longer re-checks
 // it against its own copy of the R04 row ("one lamp band, no rule copies").
-test('live overview shows an active R04 as the engine\'s day burner', () => {
+test("live overview shows an active R04 as the engine's day burner", () => {
   const healthy = {
     classification_authority: 'streetlight_rule_engine_v2',
     lifecycle_status: 'ACTIVE',
@@ -284,61 +343,84 @@ test('live overview shows an active R04 as the engine\'s day burner', () => {
 });
 
 test('live overview accepts normal ON, DIM and OFF only from NORMAL V2 rules', () => {
-  for (const [ruleId, status] of [['R01', 'off'], ['R02', 'on'], ['R03', 'dim']]) {
-    assert.equal(overviewStatusForFeature({
-      classification_authority: 'streetlight_rule_engine_v2',
-      lifecycle_status: 'NORMAL',
-      rule_id: ruleId,
-      is_online: true,
-    }), status);
+  for (const [ruleId, status] of [
+    ['R01', 'off'],
+    ['R02', 'on'],
+    ['R03', 'dim'],
+  ]) {
+    assert.equal(
+      overviewStatusForFeature({
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'NORMAL',
+        rule_id: ruleId,
+        is_online: true,
+      }),
+      status,
+    );
   }
   // Without a rule the measured lamp state is reported.
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    lamp_state: 'on',
-    is_online: true,
-  }), 'on');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'NORMAL',
+      lamp_state: 'on',
+      is_online: true,
+    }),
+    'on',
+  );
 });
 
 test('live overview corrects stale NORMAL rules from the latest direct power', () => {
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    rule_id: 'R02',
-    effective_command: 'ON',
-    pwr: 0,
-    is_online: true,
-  }), 'off');
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    rule_id: 'R01',
-    effective_command: 'ON',
-    pwr: 42,
-    is_online: true,
-  }), 'on');
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    rule_id: 'R03',
-    effective_command: 'DIM',
-    pwr: 24,
-    is_online: true,
-  }), 'dim');
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    rule_id: 'R01',
-    effective_command: 'OFF',
-    pwr: 24,
-    vrms: 230,
-    irms: 0.2,
-    zcd: 1,
-    off_ctrl: 0,
-    reported_time: '2026-08-13T02:00:01.000Z',
-    is_online: true,
-  }), 'on', 'lit by its reading; a day burner is the engine\'s R04 alone (23 Oct)');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'NORMAL',
+      rule_id: 'R02',
+      effective_command: 'ON',
+      pwr: 0,
+      is_online: true,
+    }),
+    'off',
+  );
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'NORMAL',
+      rule_id: 'R01',
+      effective_command: 'ON',
+      pwr: 42,
+      is_online: true,
+    }),
+    'on',
+  );
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'NORMAL',
+      rule_id: 'R03',
+      effective_command: 'DIM',
+      pwr: 24,
+      is_online: true,
+    }),
+    'dim',
+  );
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'NORMAL',
+      rule_id: 'R01',
+      effective_command: 'OFF',
+      pwr: 24,
+      vrms: 230,
+      irms: 0.2,
+      zcd: 1,
+      off_ctrl: 0,
+      reported_time: '2026-08-13T02:00:01.000Z',
+      is_online: true,
+    }),
+    'on',
+    "lit by its reading; a day burner is the engine's R04 alone (23 Oct)",
+  );
 });
 
 test('a committed live update changes the overview cache namespace immediately', () => {
@@ -365,24 +447,27 @@ test('the click path is not invalidated by every revision bump', () => {
     assert.equal(
       overviewSnapshotCacheKey(query),
       before,
-      `${JSON.stringify(query)} should survive a revision bump`
+      `${JSON.stringify(query)} should survive a revision bump`,
     );
   }
 });
 
 test('C98D contradictory daytime evidence remains V2 unclassified, not ON or Day Burner', () => {
-  assert.equal(overviewStatusForFeature({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'UNKNOWN',
-    classification_status: 'HELD',
-    effective_command: 'OFF',
-    lamp_ctrl: 0,
-    pwr: 10.8,
-    irms: 0.052,
-    vrms: 252.37,
-    zcd: 1,
-    is_online: true,
-  }), 'unknown');
+  assert.equal(
+    overviewStatusForFeature({
+      classification_authority: 'streetlight_rule_engine_v2',
+      lifecycle_status: 'UNKNOWN',
+      classification_status: 'HELD',
+      effective_command: 'OFF',
+      lamp_ctrl: 0,
+      pwr: 10.8,
+      irms: 0.052,
+      vrms: 252.37,
+      zcd: 1,
+      is_online: true,
+    }),
+    'unknown',
+  );
 });
 
 // Raw power below the engine's lamp band (engineLampBand.js, lit from 15 W
@@ -391,9 +476,21 @@ test('C98D contradictory daytime evidence remains V2 unclassified, not ON or Day
 // corroborated by current, stronger evidence than the power alone.
 test('raw power below the lamp band overrides an ON label; an OFF label stands', () => {
   for (const pwr of [11.2, 3.2]) {
-    assert.equal(overviewStatusForFeature({ is_online: true, lamp_state: 'on', current_state: 'on', pwr }), 'off', `${pwr} W`);
+    assert.equal(
+      overviewStatusForFeature({ is_online: true, lamp_state: 'on', current_state: 'on', pwr }),
+      'off',
+      `${pwr} W`,
+    );
   }
-  assert.equal(overviewStatusForFeature({ is_online: true, lamp_state: 'off', current_state: 'off', pwr: 31.2 }), 'off');
+  assert.equal(
+    overviewStatusForFeature({
+      is_online: true,
+      lamp_state: 'off',
+      current_state: 'off',
+      pwr: 31.2,
+    }),
+    'off',
+  );
   assert.equal(overviewStatusForFeature({ is_online: true, pwr: 31.2 }), 'on');
 });
 
@@ -406,10 +503,13 @@ test('SELMOS OFF at full dim and low power is a lantern fault', () => {
 
 // Every detector raises on 1 reading and clears on 1 (2026-10-02).
 test('SELMOS fault lifecycle activates on the first reading and ignores a duplicate', () => {
-  const first = nextSelmosFaultTransition({}, {
-    status: 'faulty',
-    refresh_time: '2026-07-22T14:00:00.000Z',
-  });
+  const first = nextSelmosFaultTransition(
+    {},
+    {
+      status: 'faulty',
+      refresh_time: '2026-07-22T14:00:00.000Z',
+    },
+  );
   assert.equal(first.active_code, 'LF-SELMOS');
   assert.equal(first.action, 'activated');
 
@@ -422,10 +522,13 @@ test('SELMOS fault lifecycle activates on the first reading and ignores a duplic
 });
 
 test('SELMOS fault lifecycle resolves on the first normal reading', () => {
-  const state = nextSelmosFaultTransition({ active_code: 'LF-SELMOS', status: 'ACTIVE', normal_count: 0 }, {
-    status: 'on',
-    refresh_time: '2026-07-22T14:15:00.000Z',
-  });
+  const state = nextSelmosFaultTransition(
+    { active_code: 'LF-SELMOS', status: 'ACTIVE', normal_count: 0 },
+    {
+      status: 'on',
+      refresh_time: '2026-07-22T14:15:00.000Z',
+    },
+  );
   assert.equal(state.active_code, null);
   assert.equal(state.action, 'resolved');
 });
@@ -439,18 +542,9 @@ test('SELMOS alert key is stable for a device and fault type', () => {
 
 test('blackout activity uses the configured one-hour telemetry window', () => {
   const now = new Date('2026-08-03T02:00:00.000Z');
-  assert.equal(
-    isWithinBlackoutActiveWindow('2026-08-03T01:00:00.001Z', now),
-    true
-  );
-  assert.equal(
-    isWithinBlackoutActiveWindow('2026-08-03T01:00:00.000Z', now),
-    false
-  );
-  assert.equal(
-    isWithinBlackoutActiveWindow('2026-08-03T02:00:00.001Z', now),
-    false
-  );
+  assert.equal(isWithinBlackoutActiveWindow('2026-08-03T01:00:00.001Z', now), true);
+  assert.equal(isWithinBlackoutActiveWindow('2026-08-03T01:00:00.000Z', now), false);
+  assert.equal(isWithinBlackoutActiveWindow('2026-08-03T02:00:00.001Z', now), false);
 });
 
 test('a qualifying SELMOS bulk snapshot activates its blackout group immediately, one clear snapshot resolves it', () => {
@@ -468,7 +562,7 @@ test('a qualifying SELMOS bulk snapshot activates its blackout group immediately
 test('a SELMOS group below the 75 percent threshold is not activated', () => {
   const transition = nextSelmosBlackoutTransition(
     { status: 'RESOLVED', activation_count: 0 },
-    { total: 11, affected: 8 }
+    { total: 11, affected: 8 },
   );
   assert.equal(transition.status, 'RESOLVED');
   assert.notEqual(transition.action, 'activated');
@@ -489,62 +583,107 @@ test('a stale controller keeps the lantern state it last reported', () => {
   // be offline") rewrote all of these to offline, which is what made a lit
   // lantern that missed an hour of heartbeats read as switched off and a
   // standing fault vanish from the map.
-  assert.equal(resolveOverviewLanternStatus({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R11',
-    controller_status: 'stale',
-    latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
-  }, 'stale', NIGHT_MYT), 'supply_fault');
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: 'R11',
+        controller_status: 'stale',
+        latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      NIGHT_MYT,
+    ),
+    'supply_fault',
+  );
 
-  assert.equal(resolveOverviewLanternStatus({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R08',
-    latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
-  }, 'offline', NIGHT_MYT), 'faulty');
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: 'R08',
+        latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
+      },
+      'offline',
+      NIGHT_MYT,
+    ),
+    'faulty',
+  );
 
   // A V2-classified lantern with no latched fault keeps its last normal state
   // rather than being folded into the offline bucket.
-  assert.equal(resolveOverviewLanternStatus({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    active_rule_id: null,
-    rule_id: 'R02',
-    latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
-  }, 'stale', NIGHT_MYT), 'on');
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'NORMAL',
+        active_rule_id: null,
+        rule_id: 'R02',
+        latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      NIGHT_MYT,
+    ),
+    'on',
+  );
 
   // Legacy (non-V2) records follow the same rule.
-  assert.equal(resolveOverviewLanternStatus({
-    is_online: false,
-    current_state: 'on',
-    latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
-  }, 'stale', NIGHT_MYT), 'on');
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        is_online: false,
+        current_state: 'on',
+        latest_update_at: new Date(NIGHT_MYT - 3 * 60 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      NIGHT_MYT,
+    ),
+    'on',
+  );
 
   // Only a lantern with nothing to retain -- never reported, no reading, no
   // decision -- is genuinely Offline.
   assert.equal(resolveOverviewLanternStatus({}, 'stale', NIGHT_MYT), 'offline');
-  assert.equal(resolveOverviewLanternStatus({ current_state: 'offline' }, 'missing', NIGHT_MYT), 'offline');
+  assert.equal(
+    resolveOverviewLanternStatus({ current_state: 'offline' }, 'missing', NIGHT_MYT),
+    'offline',
+  );
 
   // ...and so is one whose only reading predates the retention window. An
   // 18-month-old reading is dead inventory, not a lit street, and counting it
   // as ON is exactly what put lanterns in the city rollup that the group
   // drill-down (which applies the same 48h bound) had already aged out.
-  assert.equal(resolveOverviewLanternStatus({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'NORMAL',
-    rule_id: 'R02',
-    latest_update_at: new Date(NIGHT_MYT - 400 * 24 * 60 * 60 * 1000).toISOString(),
-  }, 'stale', NIGHT_MYT), 'offline');
-  assert.equal(resolveOverviewLanternStatus({
-    classification_authority: 'streetlight_rule_engine_v2',
-    lifecycle_status: 'ACTIVE',
-    active_rule_id: 'R08',
-    latest_update_at: new Date(NIGHT_MYT - 400 * 24 * 60 * 60 * 1000).toISOString(),
-  }, 'stale', NIGHT_MYT), 'offline');
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'NORMAL',
+        rule_id: 'R02',
+        latest_update_at: new Date(NIGHT_MYT - 400 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      NIGHT_MYT,
+    ),
+    'offline',
+  );
+  assert.equal(
+    resolveOverviewLanternStatus(
+      {
+        classification_authority: 'streetlight_rule_engine_v2',
+        lifecycle_status: 'ACTIVE',
+        active_rule_id: 'R08',
+        latest_update_at: new Date(NIGHT_MYT - 400 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      NIGHT_MYT,
+    ),
+    'offline',
+  );
 });
 
-test('the morning reset drops last night\'s retained lit state', () => {
+test("the morning reset drops last night's retained lit state", () => {
   // Retention is right while the window the reading belongs to is open, and
   // wrong once daylight has arrived: lanterns are commanded off during the
   // day, so node 9833 still reporting ON at 11:14 off a 05:19 heartbeat is
@@ -570,8 +709,11 @@ test('the morning reset drops last night\'s retained lit state', () => {
 
   // DIM is a lit state like any other.
   assert.equal(
-    resolveOverviewLanternStatus({ ...litAt0519(), rule_id: 'R03', effective_command: 'DIM' },
-      'stale', MORNING_MYT),
+    resolveOverviewLanternStatus(
+      { ...litAt0519(), rule_id: 'R03', effective_command: 'DIM' },
+      'stale',
+      MORNING_MYT,
+    ),
     'off',
   );
 
@@ -582,17 +724,25 @@ test('the morning reset drops last night\'s retained lit state', () => {
   // morning: at 09:15 that day 128 of the 145 lit-state records claimed it,
   // against 215 fleet-wide, holding 117 stale lanterns lit on the map.
   assert.equal(
-    resolveOverviewLanternStatus({ ...litAt0519(), expected_lantern_on: true }, 'stale', MORNING_MYT),
+    resolveOverviewLanternStatus(
+      { ...litAt0519(), expected_lantern_on: true },
+      'stale',
+      MORNING_MYT,
+    ),
     'off',
   );
   // What that exception was really protecting is protected by freshness: a
   // lantern actually reporting lit at 11:14 is a day burner, not a leftover.
   assert.notEqual(
-    resolveOverviewLanternStatus({
-      ...litAt0519(),
-      expected_lantern_on: true,
-      latest_update_at: new Date(MORNING_MYT - 5 * 60 * 1000).toISOString(),
-    }, 'stale', MORNING_MYT),
+    resolveOverviewLanternStatus(
+      {
+        ...litAt0519(),
+        expected_lantern_on: true,
+        latest_update_at: new Date(MORNING_MYT - 5 * 60 * 1000).toISOString(),
+      },
+      'stale',
+      MORNING_MYT,
+    ),
     'off',
   );
 
@@ -623,13 +773,23 @@ test('the morning reset drops last night\'s retained lit state', () => {
   // standing faults, which is the behaviour the state/freshness split exists
   // to stop.
   for (const [ruleId, expected] of [
-    ['R18', 'node_fault'], ['R08', 'faulty'], ['R11', 'supply_fault'],
-    ['R15', 'supply_fault'], ['R06', 'node_fault'], ['R05', 'sensor_fault'],
+    ['R18', 'node_fault'],
+    ['R08', 'faulty'],
+    ['R11', 'supply_fault'],
+    ['R15', 'supply_fault'],
+    ['R06', 'node_fault'],
+    ['R05', 'sensor_fault'],
   ]) {
     assert.equal(
-      resolveOverviewLanternStatus({
-        ...litAt0519(), lifecycle_status: 'ACTIVE', active_rule_id: ruleId,
-      }, 'stale', MORNING_MYT),
+      resolveOverviewLanternStatus(
+        {
+          ...litAt0519(),
+          lifecycle_status: 'ACTIVE',
+          active_rule_id: ruleId,
+        },
+        'stale',
+        MORNING_MYT,
+      ),
       expected,
       `${ruleId} must survive the morning reset`,
     );
@@ -658,7 +818,7 @@ test('the morning reset does not un-do itself when the next window opens', () =>
     latest_update_at: new Date(Date.UTC(2026, 8, 13, 22, 10, 50)).toISOString(),
   });
 
-  const EVENING_14TH = Date.UTC(2026, 8, 14, 11, 5, 0);       // 19:05 MYT, 14 Sept
+  const EVENING_14TH = Date.UTC(2026, 8, 14, 11, 5, 0); // 19:05 MYT, 14 Sept
   const PAST_MIDNIGHT_15TH = Date.UTC(2026, 8, 14, 16, 15, 0); // 00:15 MYT, 15 Sept
 
   assert.equal(resolveOverviewLanternStatus(lit0148(), 'stale', EVENING_14TH), 'off');
@@ -668,8 +828,11 @@ test('the morning reset does not un-do itself when the next window opens', () =>
   // Not even its own timetable resurrects it: at night the timetable expects
   // every lantern on, and this one has nothing to show for it.
   assert.equal(
-    resolveOverviewLanternStatus({ ...lit0148(), expected_lantern_on: true },
-      'stale', PAST_MIDNIGHT_15TH),
+    resolveOverviewLanternStatus(
+      { ...lit0148(), expected_lantern_on: true },
+      'stale',
+      PAST_MIDNIGHT_15TH,
+    ),
     'off',
   );
 
@@ -765,12 +928,18 @@ test('one parliament is one snapshot slot, however its name is spelled', () => {
 test('data freshness is reported separately from lantern state', () => {
   const reading = (msAgo) => new Date(NIGHT_MYT - msAgo).toISOString();
   assert.equal(lanternDataFreshness({ latest_update_at: reading(60 * 1000) }, NIGHT_MYT), 'FRESH');
-  assert.equal(lanternDataFreshness({ latest_update_at: reading(3 * 60 * 60 * 1000) }, NIGHT_MYT), 'STALE');
+  assert.equal(
+    lanternDataFreshness({ latest_update_at: reading(3 * 60 * 60 * 1000) }, NIGHT_MYT),
+    'STALE',
+  );
   assert.equal(lanternDataFreshness({}, NIGHT_MYT), 'MISSING');
   // Past the retention window there is no retained state, so the record is
   // MISSING rather than STALE -- the same bound resolveOverviewLanternStatus
   // uses to report it Offline.
-  assert.equal(lanternDataFreshness({ latest_update_at: reading(400 * 24 * 60 * 60 * 1000) }, NIGHT_MYT), 'MISSING');
+  assert.equal(
+    lanternDataFreshness({ latest_update_at: reading(400 * 24 * 60 * 60 * 1000) }, NIGHT_MYT),
+    'MISSING',
+  );
   // The point payload names the same field `last_seen`; both shapes resolve.
   assert.equal(lanternDataFreshness({ last_seen: reading(60 * 1000) }, NIGHT_MYT), 'FRESH');
 
@@ -817,21 +986,37 @@ test('the issue-scoped point payload carries exactly what the issue counters cou
   // A latched fault on a lantern that has gone quiet is still a fault: it is
   // counted and transferred like any other, and the point carries its
   // staleness alongside so the map can draw it faded rather than drop it.
-  assert.equal(isOverviewIssuePoint({
-    status: resolveOverviewLanternStatus({
-      classification_authority: 'streetlight_rule_engine_v2',
-      lifecycle_status: 'ACTIVE',
-      active_rule_id: 'R18',
-      latest_update_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-    }, 'stale'),
-  }), true);
+  assert.equal(
+    isOverviewIssuePoint({
+      status: resolveOverviewLanternStatus(
+        {
+          classification_authority: 'streetlight_rule_engine_v2',
+          lifecycle_status: 'ACTIVE',
+          active_rule_id: 'R18',
+          latest_update_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+        },
+        'stale',
+      ),
+    }),
+    true,
+  );
 
-  assert.equal(sumOverviewIssueCounts({
-    on: 40, off: 12, offline: 900,
-    critical: 1, lantern_fault: 2, supply_fault: 3,
-    day_burner: 0, node_fault: 0, sensor_fault: 0, asset_fault: 4,
-    incomplete_telemetry: 7,
-  }), 10);
+  assert.equal(
+    sumOverviewIssueCounts({
+      on: 40,
+      off: 12,
+      offline: 900,
+      critical: 1,
+      lantern_fault: 2,
+      supply_fault: 3,
+      day_burner: 0,
+      node_fault: 0,
+      sensor_fault: 0,
+      asset_fault: 4,
+      incomplete_telemetry: 7,
+    }),
+    10,
+  );
 });
 
 test('live_status_fallback telemetry never overwrites a real electrical reading', () => {
@@ -852,7 +1037,10 @@ test('live_status_fallback telemetry never overwrites a real electrical reading'
     pwr: 0,
     dim_ctrl: 0,
   };
-  const fallbackTelemetry = { telemetry_source: 'live_status_fallback', acknowledgement_code: 'off' };
+  const fallbackTelemetry = {
+    telemetry_source: 'live_status_fallback',
+    acknowledgement_code: 'off',
+  };
   assert.equal(operationalColumnsFromSelmosTelemetry(fallbackTelemetry, columns), null);
 
   // The same shape from a real feed (status-history, or the bulk sync) must

@@ -23,13 +23,34 @@ export const NIGHT_V2_AUTHORITY = 'streetlight_rule_engine_v2';
 const BATCH_SIZE = Math.max(50, Number(process.env.NIGHT_V2_REPLAY_BATCH_SIZE || 500));
 const RULE_IDS = Object.freeze(Object.keys(RULE_CATALOG));
 const SELMOS_TELEMETRY_22_FIELDS = Object.freeze([
-  'time_stamp', 'dc_status', 'vrms', 'irms', 'pwr', 'pf', 'node_id', 'ack_code',
-  'msg_id', 'siv', 'hdop', 'gps_timefix', 'ac_status', 'zcd', 'vsensor',
-  'off_ctrl', 'on_ctrl', 'dim_ctrl', 'auto_profile', 'ctrl_mode', 'lamp_ctrl',
+  'time_stamp',
+  'dc_status',
+  'vrms',
+  'irms',
+  'pwr',
+  'pf',
+  'node_id',
+  'ack_code',
+  'msg_id',
+  'siv',
+  'hdop',
+  'gps_timefix',
+  'ac_status',
+  'zcd',
+  'vsensor',
+  'off_ctrl',
+  'on_ctrl',
+  'dim_ctrl',
+  'auto_profile',
+  'ctrl_mode',
+  'lamp_ctrl',
   'queue_msg',
 ]);
 
-const token = (value) => String(value ?? '').trim().toUpperCase();
+const token = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 const asDate = (value) => {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
@@ -41,15 +62,17 @@ const increment = (counts, key) => {
 const json = (value) => JSON.stringify(value ?? null);
 
 export function normalizeHistoricalSelmosHeartbeat(row = {}) {
-  const raw = row.raw_payload && typeof row.raw_payload === 'object' && !Array.isArray(row.raw_payload)
-    ? row.raw_payload
-    : {};
-  const missingFields = SELMOS_TELEMETRY_22_FIELDS.filter((field) => (
-    !Object.hasOwn(raw, field)
-    || raw[field] === null
-    || raw[field] === undefined
-    || String(raw[field]).trim() === ''
-  ));
+  const raw =
+    row.raw_payload && typeof row.raw_payload === 'object' && !Array.isArray(row.raw_payload)
+      ? row.raw_payload
+      : {};
+  const missingFields = SELMOS_TELEMETRY_22_FIELDS.filter(
+    (field) =>
+      !Object.hasOwn(raw, field) ||
+      raw[field] === null ||
+      raw[field] === undefined ||
+      String(raw[field]).trim() === '',
+  );
   // Diagnostic only, never used to gate classifiability below.
   // `raw_status_history` is one specific SELMOS export bundling all 22
   // fields into `raw_payload`; the routine "reduced bulk status" sync (97.6%
@@ -66,16 +89,21 @@ export function normalizeHistoricalSelmosHeartbeat(row = {}) {
   // vrms/irms/power_w to be present before it will classify anything, so
   // that stays the single source of truth for classifiability.
   const verifiedTelemetry22 = row.raw_source === 'raw_status_history' && missingFields.length === 0;
-  const observedAt = asDate(row.observed_at || row.raw_reported_at || row.refresh_time || row.generate_time);
-  const observation = normalizeSelmosObservation({
-    ...row,
-    raw_payload: Object.keys(raw).length ? raw : null,
-    ack_code: raw.ack_code ?? row.ack_code ?? null,
-    raw_reported_at: observedAt?.toISOString(),
-  }, {
-    sourceTimezoneOffset: '+08:00',
-    receivedAt: row.raw_synced_at || row.synced_at || row.refresh_time,
-  });
+  const observedAt = asDate(
+    row.observed_at || row.raw_reported_at || row.refresh_time || row.generate_time,
+  );
+  const observation = normalizeSelmosObservation(
+    {
+      ...row,
+      raw_payload: Object.keys(raw).length ? raw : null,
+      ack_code: raw.ack_code ?? row.ack_code ?? null,
+      raw_reported_at: observedAt?.toISOString(),
+    },
+    {
+      sourceTimezoneOffset: '+08:00',
+      receivedAt: row.raw_synced_at || row.synced_at || row.refresh_time,
+    },
+  );
   observation.telemetry_22_verified = verifiedTelemetry22;
   observation.source_context = {
     ...observation.source_context,
@@ -133,13 +161,14 @@ function moreSevereRule(currentRuleId, candidateRuleId) {
 function commandEvidenceFor(node, observation) {
   const expected = token(node.expected_state_snapshot);
   const pwm = Number(node.expected_pwm_snapshot);
-  const scheduled = expected === 'OFF'
-    ? 'OFF'
-    : expected === 'DIM' || (Number.isFinite(pwm) && pwm > 0 && pwm < 100)
-      ? 'DIM'
-      : expected === 'ON' || (Number.isFinite(pwm) && pwm >= 100)
-        ? 'ON'
-        : '';
+  const scheduled =
+    expected === 'OFF'
+      ? 'OFF'
+      : expected === 'DIM' || (Number.isFinite(pwm) && pwm > 0 && pwm < 100)
+        ? 'DIM'
+        : expected === 'ON' || (Number.isFinite(pwm) && pwm >= 100)
+          ? 'ON'
+          : '';
   if (scheduled) {
     return {
       schedule_command: scheduled,
@@ -204,18 +233,15 @@ function emptyReplay(node) {
 }
 
 function hasExplicitE2(observation = {}) {
-  const raw = observation.raw_input && typeof observation.raw_input === 'object'
-    ? observation.raw_input
-    : {};
+  const raw =
+    observation.raw_input && typeof observation.raw_input === 'object' ? observation.raw_input : {};
   // Controller acknowledgements only. SELMOS's status / final_status columns
   // are its own derived verdict ('power_loss', 'cut', ...), not an E2 the node
   // sent, and counting them here inflated the nightly R12 outcome with
   // lanterns the rule table never classified as a power loss.
-  return [
-    observation.ack_code_label,
-    observation.ack_code_raw,
-    raw.ack_code,
-  ].some(isExplicitPowerCutAck);
+  return [observation.ack_code_label, observation.ack_code_raw, raw.ack_code].some(
+    isExplicitPowerCutAck,
+  );
 }
 
 function replayObservation(result, observation, config) {
@@ -223,7 +249,7 @@ function replayObservation(result, observation, config) {
   const decision = classifyStreetlight(
     observation,
     evaluationContext(result.node, observation),
-    config
+    config,
   );
   const previous = result.state;
   const transition = reduceStreetlightLifecycle(previous, decision, config);
@@ -283,10 +309,12 @@ function replayObservation(result, observation, config) {
     result.latestNormalRuleId = decisionRuleId;
   }
 
-  const symptomRun = ['R08', 'R17'].includes(transition.candidate_rule_id)
-    || ['R08', 'R17'].includes(transition.active_rule_id);
+  const symptomRun =
+    ['R08', 'R17'].includes(transition.candidate_rule_id) ||
+    ['R08', 'R17'].includes(transition.active_rule_id);
   if (!symptomRun) result.informedR08InRun = false;
-  else if (decisionRuleId === 'R08' && !isUninformedR08Decision(decision)) result.informedR08InRun = true;
+  else if (decisionRuleId === 'R08' && !isUninformedR08Decision(decision))
+    result.informedR08InRun = true;
 
   const activeRuleId = transition.active_rule_id;
   if (activeRuleId) {
@@ -318,10 +346,11 @@ export function replayNightlyV2Node(node, observations, suppliedConfig = {}) {
   const result = emptyReplay(node);
   [...observations]
     .filter((observation) => asDate(observation.source_timestamp))
-    .sort((left, right) => (
-      asDate(left.source_timestamp).getTime() - asDate(right.source_timestamp).getTime()
-      || String(left.message_id || '').localeCompare(String(right.message_id || ''))
-    ))
+    .sort(
+      (left, right) =>
+        asDate(left.source_timestamp).getTime() - asDate(right.source_timestamp).getTime() ||
+        String(left.message_id || '').localeCompare(String(right.message_id || '')),
+    )
     .forEach((observation) => replayObservation(result, observation, config));
   return result;
 }
@@ -343,9 +372,9 @@ function addAreaBlackouts(results, windowTo, suppliedConfig = {}) {
     if (!group.events.length) return;
     const stateByIdentity = new Map();
     let areaState = {};
-    const events = [...group.events].sort((left, right) => (
-      asDate(left.timestamp).getTime() - asDate(right.timestamp).getTime()
-    ));
+    const events = [...group.events].sort(
+      (left, right) => asDate(left.timestamp).getTime() - asDate(right.timestamp).getTime(),
+    );
     const evaluate = (timestamp) => {
       const evaluatedAt = asDate(timestamp);
       const nodes = group.members.map((member) => {
@@ -360,12 +389,16 @@ function addAreaBlackouts(results, windowTo, suppliedConfig = {}) {
           source_timestamp: state?.timestamp || null,
         };
       });
-      const evaluation = correlateAreaBlackoutV2(nodes, {
-        now: evaluatedAt,
-        topology_valid: true,
-        topology_version: `night:${groupId}`,
-        otbr_online: true,
-      }, config);
+      const evaluation = correlateAreaBlackoutV2(
+        nodes,
+        {
+          now: evaluatedAt,
+          topology_valid: true,
+          topology_version: `night:${groupId}`,
+          otbr_online: true,
+        },
+        config,
+      );
       areaState = reduceAreaLifecycleV2(areaState, evaluation, config, evaluatedAt);
       if (areaState.status === 'ACTIVE' && evaluation.rule_id === 'R13') {
         evaluation.affected_node_ids.forEach((identityKey) => {
@@ -406,29 +439,30 @@ export function nightlyReplayRecord(result, replayedAt = new Date()) {
     ? result.explicitE2Decision || result.worstDecision || finalDecision
     : result.worstDecision || finalDecision;
   const hasPendingCandidate = !result.nightOutcomeRuleId && Boolean(result.state.candidate_rule_id);
-  const hasUnconfirmedEvidence = !result.nightOutcomeRuleId
-    && Object.keys(result.candidateRuleCounts).length > 0;
-  const worstState = result.observationCount === 0
-    ? 'no_data'
-    : hasExplicitE2Evidence
-      ? 'critical'
-    : result.classifiableCount === 0
-      ? 'incomplete_telemetry'
-    : result.nightOutcomeRuleId
-      ? nightlyStateForRule(result.nightOutcomeRuleId)
-      // Fault readings that never ran to confirmCount in a row -- whether the
-      // run was still open at dawn or a normal reading ended it. Only possible
-      // with confirmCount above 1. They are not faults, and they are not "no
-      // rule matched" either: filing them under 'warning' put them in the
-      // statistics page's Unclassified Telemetry bucket.
-      : (hasPendingCandidate || hasUnconfirmedEvidence)
-        ? 'pending_confirmation'
-        // A reading no rule matched is not a lantern condition. Checked on 27
-        // Oct: of 880 such nights, 879 were healthy lamps (a lit dim reading,
-        // or a lit E1 power-up, which no rule names normal). The user
-        // dropped the "Unclassified Telemetry" outcome, so such a night is
-        // normal; the count stays in the evidence for diagnosis.
-        : 'normal';
+  const hasUnconfirmedEvidence =
+    !result.nightOutcomeRuleId && Object.keys(result.candidateRuleCounts).length > 0;
+  const worstState =
+    result.observationCount === 0
+      ? 'no_data'
+      : hasExplicitE2Evidence
+        ? 'critical'
+        : result.classifiableCount === 0
+          ? 'incomplete_telemetry'
+          : result.nightOutcomeRuleId
+            ? nightlyStateForRule(result.nightOutcomeRuleId)
+            : // Fault readings that never ran to confirmCount in a row -- whether the
+              // run was still open at dawn or a normal reading ended it. Only possible
+              // with confirmCount above 1. They are not faults, and they are not "no
+              // rule matched" either: filing them under 'warning' put them in the
+              // statistics page's Unclassified Telemetry bucket.
+              hasPendingCandidate || hasUnconfirmedEvidence
+              ? 'pending_confirmation'
+              : // A reading no rule matched is not a lantern condition. Checked on 27
+                // Oct: of 880 such nights, 879 were healthy lamps (a lit dim reading,
+                // or a lit E1 power-up, which no rule names normal). The user
+                // dropped the "Unclassified Telemetry" outcome, so such a night is
+                // normal; the count stays in the evidence for diagnosis.
+                'normal';
   return {
     identity_key: result.identityKey,
     worst_state: worstState,
@@ -439,15 +473,30 @@ export function nightlyReplayRecord(result, replayedAt = new Date()) {
     active_rule_id: result.state.active_rule_id || null,
     candidate_rule_id: result.state.candidate_rule_id || null,
     night_outcome_rule_id: outcomeRuleId,
-    lifecycle_status: result.state.status || (['no_data', 'incomplete_telemetry'].includes(worstState) ? 'HELD' : 'NORMAL'),
-    rule_category: outcomeRule?.category || (worstState === 'incomplete_telemetry' ? 'DATA_QUALITY' : null),
-    health_status: outcomeRule?.health || (['no_data', 'incomplete_telemetry'].includes(worstState) ? 'UNKNOWN' : 'NORMAL'),
-    fault_code: outcomeRule?.health === 'NORMAL'
-      ? null
-      : outcomeRule?.label
-        || (worstState === 'incomplete_telemetry' ? 'INCOMPLETE_TELEMETRY' : finalDecision.fault_code || null),
-    fault_domain: outcomeRule?.domain || (worstState === 'incomplete_telemetry' ? 'data_quality' : null),
-    severity: outcomeRule?.severity || (hasPendingCandidate || hasUnconfirmedEvidence || ['no_data', 'incomplete_telemetry', 'warning'].includes(worstState) ? 'warning' : 'normal'),
+    lifecycle_status:
+      result.state.status ||
+      (['no_data', 'incomplete_telemetry'].includes(worstState) ? 'HELD' : 'NORMAL'),
+    rule_category:
+      outcomeRule?.category || (worstState === 'incomplete_telemetry' ? 'DATA_QUALITY' : null),
+    health_status:
+      outcomeRule?.health ||
+      (['no_data', 'incomplete_telemetry'].includes(worstState) ? 'UNKNOWN' : 'NORMAL'),
+    fault_code:
+      outcomeRule?.health === 'NORMAL'
+        ? null
+        : outcomeRule?.label ||
+          (worstState === 'incomplete_telemetry'
+            ? 'INCOMPLETE_TELEMETRY'
+            : finalDecision.fault_code || null),
+    fault_domain:
+      outcomeRule?.domain || (worstState === 'incomplete_telemetry' ? 'data_quality' : null),
+    severity:
+      outcomeRule?.severity ||
+      (hasPendingCandidate ||
+      hasUnconfirmedEvidence ||
+      ['no_data', 'incomplete_telemetry', 'warning'].includes(worstState)
+        ? 'warning'
+        : 'normal'),
     priority: outcomeRule?.priority || null,
     classification_evidence: {
       operation_replay: true,
@@ -465,28 +514,34 @@ export function nightlyReplayRecord(result, replayedAt = new Date()) {
       final_lifecycle: result.state,
       outcome_decision: evidenceDecision,
     },
-    rule_counts: Object.fromEntries(RULE_IDS.map((ruleId) => [ruleId, Number(result.ruleCounts[ruleId] || 0)])),
-    candidate_rule_counts: Object.fromEntries(RULE_IDS.map((ruleId) => [ruleId, Number(result.candidateRuleCounts[ruleId] || 0)])),
+    rule_counts: Object.fromEntries(
+      RULE_IDS.map((ruleId) => [ruleId, Number(result.ruleCounts[ruleId] || 0)]),
+    ),
+    candidate_rule_counts: Object.fromEntries(
+      RULE_IDS.map((ruleId) => [ruleId, Number(result.candidateRuleCounts[ruleId] || 0)]),
+    ),
     lifecycle_counts: result.lifecycleCounts,
     classification_replayed_at: replayedAt,
   };
 }
 
 function aliasesFor(node) {
-  return [...new Set([
-    node.identity_key,
-    node.lantern_id,
-    node.eui64,
-    node.node_id,
-    node.otbr_id,
-  ].map(token).filter(Boolean))];
+  return [
+    ...new Set(
+      [node.identity_key, node.lantern_id, node.eui64, node.node_id, node.otbr_id]
+        .map(token)
+        .filter(Boolean),
+    ),
+  ];
 }
 
 function nodeAliasIndex(nodes) {
   const result = new Map();
-  nodes.forEach((node) => aliasesFor(node).forEach((alias) => {
-    if (!result.has(alias)) result.set(alias, node);
-  }));
+  nodes.forEach((node) =>
+    aliasesFor(node).forEach((alias) => {
+      if (!result.has(alias)) result.set(alias, node);
+    }),
+  );
   return result;
 }
 
@@ -494,7 +549,8 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
   const aliases = [...new Set(nodes.flatMap(aliasesFor))];
   if (!aliases.length) return new Map();
   const [heartbeatRows, selmosRows] = await Promise.all([
-    sequelize.query(`
+    sequelize.query(
+      `
       SELECT h.*
       FROM heartbeats h
       WHERE h.created_at >= :from AND h.created_at <= :to
@@ -503,8 +559,11 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
           OR coalesce(h.otbr_id, '') IN (:aliases)
         )
       ORDER BY h.created_at ASC, h.node_id ASC
-    `, { replacements: { from, to, aliases }, type: QueryTypes.SELECT, transaction }),
-    sequelize.query(`
+    `,
+      { replacements: { from, to, aliases }, type: QueryTypes.SELECT, transaction },
+    ),
+    sequelize.query(
+      `
       SELECT s.*,
         coalesce(s.refresh_time, s.generate_time) AS observed_at
       FROM selmos_heartbeats s
@@ -512,7 +571,9 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
         AND s.refresh_time <= :to
         AND coalesce(s.node_id, '') IN (:aliases)
       ORDER BY observed_at ASC, s.node_id ASC
-    `, { replacements: { from, to, aliases }, type: QueryTypes.SELECT, transaction }),
+    `,
+      { replacements: { from, to, aliases }, type: QueryTypes.SELECT, transaction },
+    ),
   ]);
   const index = nodeAliasIndex(nodes);
   const byIdentity = new Map(nodes.map((node) => [token(node.identity_key), []]));
@@ -520,11 +581,14 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
   heartbeatRows.forEach((row) => {
     const node = index.get(token(row.node_id)) || index.get(token(row.otbr_id));
     if (!node) return;
-    const observation = normalizeKafkaHeartbeat({
-      ...row,
-      timestamp: asDate(row.created_at)?.toISOString(),
-      time_stamp: undefined,
-    }, { receivedAt: row.created_at });
+    const observation = normalizeKafkaHeartbeat(
+      {
+        ...row,
+        timestamp: asDate(row.created_at)?.toISOString(),
+        time_stamp: undefined,
+      },
+      { receivedAt: row.created_at },
+    );
     observation.data_source = 'HISTORICAL_HEARTBEAT_DB';
     observation.source_context = {
       ...observation.source_context,
@@ -567,7 +631,8 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
   const canonicalOnly = nodes.filter((node) => !byIdentity.get(token(node.identity_key))?.length);
   if (canonicalOnly.length) {
     const canonicalAliases = [...new Set(canonicalOnly.flatMap(aliasesFor))];
-    const canonicalRows = await sequelize.query(`
+    const canonicalRows = await sequelize.query(
+      `
       SELECT o.identity_key, o.canonical_payload
       FROM canonical_node_observations o
       WHERE o.source_timestamp >= :from
@@ -577,7 +642,13 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
         -- is what lets the (identity_key, source_timestamp) index serve it.
         AND coalesce(o.identity_key, '') IN (:aliases)
       ORDER BY o.source_timestamp ASC, o.id ASC
-    `, { replacements: { from, to, aliases: canonicalAliases }, type: QueryTypes.SELECT, transaction });
+    `,
+      {
+        replacements: { from, to, aliases: canonicalAliases },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
+    );
 
     const canonicalIndex = nodeAliasIndex(canonicalOnly);
     canonicalRows.forEach((row) => {
@@ -594,7 +665,8 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
 
 async function persistReplayRecords(operationDate, records, transaction) {
   if (!records.length) return;
-  await sequelize.query(`
+  await sequelize.query(
+    `
       UPDATE night_operation_lantern_daily AS daily
       SET
         worst_state = replay.worst_state,
@@ -643,21 +715,24 @@ async function persistReplayRecords(operationDate, records, transaction) {
       )
       WHERE daily.operation_date = :operation_date::date
         AND upper(daily.identity_key) = replay.identity_key
-    `, {
+    `,
+    {
       replacements: {
         operation_date: operationDate,
         records: json(records),
       },
       type: QueryTypes.UPDATE,
       transaction,
-    });
+    },
+  );
 }
 
 export async function replayNightOperationV2ForDate(operationDate, options = {}) {
   const transaction = options.transaction || null;
   const from = asDate(options.from);
   const to = asDate(options.to);
-  if (!from || !to || from >= to) throw new Error('Night V2 replay requires a valid from/to window');
+  if (!from || !to || from >= to)
+    throw new Error('Night V2 replay requires a valid from/to window');
   const nodes = await NightOperationLanternDaily.findAll({
     where: { operation_date: operationDate },
     raw: true,
@@ -669,11 +744,9 @@ export async function replayNightOperationV2ForDate(operationDate, options = {})
     const batch = nodes.slice(offset, offset + BATCH_SIZE);
     const observations = await rawObservationsForBatch(batch, from, to, transaction);
     batch.forEach((node) => {
-      results.push(replayNightlyV2Node(
-        node,
-        observations.get(token(node.identity_key)) || [],
-        options.config
-      ));
+      results.push(
+        replayNightlyV2Node(node, observations.get(token(node.identity_key)) || [], options.config),
+      );
     });
   }
   addAreaBlackouts(results, to, options.config);
@@ -681,21 +754,29 @@ export async function replayNightOperationV2ForDate(operationDate, options = {})
   const records = results.map((result) => nightlyReplayRecord(result, replayedAt));
   if (options.persist !== false) {
     for (let offset = 0; offset < records.length; offset += BATCH_SIZE) {
-      await persistReplayRecords(operationDate, records.slice(offset, offset + BATCH_SIZE), transaction);
+      await persistReplayRecords(
+        operationDate,
+        records.slice(offset, offset + BATCH_SIZE),
+        transaction,
+      );
     }
   }
   const counts = records.reduce((summary, record) => {
     increment(summary, record.worst_state);
     return summary;
   }, {});
-  const ruleCounts = Object.fromEntries(RULE_IDS.map((ruleId) => [
-    ruleId,
-    records.reduce((sum, record) => sum + Number(record.rule_counts[ruleId] || 0), 0),
-  ]));
-  const candidateRuleCounts = Object.fromEntries(RULE_IDS.map((ruleId) => [
-    ruleId,
-    records.reduce((sum, record) => sum + Number(record.candidate_rule_counts[ruleId] || 0), 0),
-  ]));
+  const ruleCounts = Object.fromEntries(
+    RULE_IDS.map((ruleId) => [
+      ruleId,
+      records.reduce((sum, record) => sum + Number(record.rule_counts[ruleId] || 0), 0),
+    ]),
+  );
+  const candidateRuleCounts = Object.fromEntries(
+    RULE_IDS.map((ruleId) => [
+      ruleId,
+      records.reduce((sum, record) => sum + Number(record.candidate_rule_counts[ruleId] || 0), 0),
+    ]),
+  );
   return {
     operation_date: operationDate,
     classification_authority: NIGHT_V2_AUTHORITY,

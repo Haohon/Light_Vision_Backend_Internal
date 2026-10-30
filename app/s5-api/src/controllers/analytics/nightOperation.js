@@ -82,7 +82,8 @@ async function storedNightOperationTrendDates(query = {}) {
   }
 
   const whereFilters = [...scopeFilters, ...rangeFilters];
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT operation_date
     FROM (
       SELECT DISTINCT d.operation_date::text AS operation_date
@@ -92,16 +93,20 @@ async function storedNightOperationTrendDates(query = {}) {
       ${explicitRange ? '' : 'LIMIT :requested_days'}
     ) completed_dates
     ORDER BY operation_date ASC
-  `, {
-    replacements: queryReplacements,
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: queryReplacements,
+      type: QueryTypes.SELECT,
+    },
+  );
 
   return rows.map((row) => row.operation_date).filter(Boolean);
 }
 
 function isNightHeartbeatFault(row = {}) {
-  const status = normalizeText(row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code);
+  const status = normalizeText(
+    row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code,
+  );
   const lanternStatus = normalizeText(row.lantern_status);
   return (
     toNumber(row.lantern_fault) === 1 ||
@@ -111,7 +116,9 @@ function isNightHeartbeatFault(row = {}) {
 }
 
 function isNightPowerCut(row = {}) {
-  const status = normalizeText(row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code);
+  const status = normalizeText(
+    row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code,
+  );
   const voltage = toNumber(row.night_vrms ?? row.vrms);
   const acStatus = row.night_ac_status ?? row.ac_status;
   return (
@@ -132,7 +139,9 @@ function isNightSupplyFault(row = {}) {
 }
 
 function isNightSensorFault(row = {}) {
-  const status = normalizeText(row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code);
+  const status = normalizeText(
+    row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code,
+  );
   const hasVsensorReading = row.night_vsensor !== null && row.night_vsensor !== undefined;
   return status === 'SENSOR_FAULT' || (hasVsensorReading && toNumber(row.night_vsensor) <= 0);
 }
@@ -145,7 +154,9 @@ function isNightNodeFault(row = {}) {
 }
 
 function isNightLanternFault(row = {}) {
-  const status = normalizeText(row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code);
+  const status = normalizeText(
+    row.night_heartbeat_status || row.night_ack_code || row.heartbeat_status || row.ack_code,
+  );
   const lanternStatus = normalizeText(row.lantern_status);
   const power = toNumber(row.night_pwr ?? row.pwr);
   const brightness = toNumber(row.night_brightness ?? row.brightness);
@@ -163,7 +174,14 @@ function nightSummaryStatusKey(status = '') {
 }
 
 function isNightFaultStatus(status = '') {
-  return ['critical', 'lantern_fault', 'supply_fault', 'sensor_fault', 'node_fault', 'fault'].includes(status);
+  return [
+    'critical',
+    'lantern_fault',
+    'supply_fault',
+    'sensor_fault',
+    'node_fault',
+    'fault',
+  ].includes(status);
 }
 
 function classifyNightOperationRow(row = {}, kwh = {}) {
@@ -183,14 +201,23 @@ function classifyNightOperationRow(row = {}, kwh = {}) {
 
   const actualPower = toNumber(row.night_pwr ?? row.pwr);
   const actualOn = isLitByPower(actualPower);
-  const actualDim = toNumber(row.night_brightness ?? row.brightness) > 0
-    && toNumber(row.night_brightness ?? row.brightness) < 100;
+  const actualDim =
+    toNumber(row.night_brightness ?? row.brightness) > 0 &&
+    toNumber(row.night_brightness ?? row.brightness) < 100;
   const powerCut = isNightPowerCut(row);
   const lanternFault = !powerCut && isNightLanternFault(row);
   const supplyFault = !powerCut && !lanternFault && isNightSupplyFault(row);
   const sensorFault = !powerCut && !lanternFault && !supplyFault && isNightSensorFault(row);
-  const nodeFault = !powerCut && !lanternFault && !supplyFault && !sensorFault && isNightNodeFault(row);
-  const failedToTurnOn = expectedOn && !actualOn && !powerCut && !lanternFault && !supplyFault && !sensorFault && !nodeFault;
+  const nodeFault =
+    !powerCut && !lanternFault && !supplyFault && !sensorFault && isNightNodeFault(row);
+  const failedToTurnOn =
+    expectedOn &&
+    !actualOn &&
+    !powerCut &&
+    !lanternFault &&
+    !supplyFault &&
+    !sensorFault &&
+    !nodeFault;
   const warning = !kwhComplete || failedToTurnOn;
 
   if (powerCut) {
@@ -264,14 +291,22 @@ function classifyNightOperationRow(row = {}, kwh = {}) {
 }
 
 function normalizeAlertStatus(value) {
-  const status = String(value || '').trim().toLowerCase();
+  const status = String(value || '')
+    .trim()
+    .toLowerCase();
   if (['active', 'resolved', 'acknowledged'].includes(status)) return status;
   return status || 'info';
 }
 
 function warningSeverity(type) {
-  if (['FAILED_TO_TURN_ON', 'FAILED_TO_TURN_OFF', 'ZCD_FAULT', 'SENSOR_FAULT'].includes(type)) return 'high';
-  if (['NO_HEARTBEAT_DURING_OPERATION', 'LOW_VOLTAGE', 'HIGH_VOLTAGE', 'HIGH_POWER_ANOMALY'].includes(type)) return 'medium';
+  if (['FAILED_TO_TURN_ON', 'FAILED_TO_TURN_OFF', 'ZCD_FAULT', 'SENSOR_FAULT'].includes(type))
+    return 'high';
+  if (
+    ['NO_HEARTBEAT_DURING_OPERATION', 'LOW_VOLTAGE', 'HIGH_VOLTAGE', 'HIGH_POWER_ANOMALY'].includes(
+      type,
+    )
+  )
+    return 'medium';
   return 'low';
 }
 
@@ -317,17 +352,23 @@ function makeWarningRow(type, row = {}, patch = {}) {
 function warningRowsForNightOperation(row = {}, kwh = {}, window = {}) {
   const warnings = [];
   const referenceDate = window.to instanceof Date ? window.to : new Date();
-  const profileSource = profileArray(row.node_profiles).length ? 'lantern'
-    : (profileArray(row.group_profiles).length ? 'group' : 'fallback');
-  const activeProfile = row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
+  const profileSource = profileArray(row.node_profiles).length
+    ? 'lantern'
+    : profileArray(row.group_profiles).length
+      ? 'group'
+      : 'fallback';
+  const activeProfile =
+    row.node_active_profile ?? row.auto_profile ?? row.group_active_profile ?? 0;
   const profile = findProfile(
     profileSource === 'lantern' ? row.node_profiles : row.group_profiles,
     activeProfile,
   );
-  const expected = profile ? profileExpectedForNow(profile, referenceDate) : {
-    expectedOn: isExpectedLanternOn(row, referenceDate),
-    dim: isExpectedLanternOn(row, referenceDate) ? 100 : 0,
-  };
+  const expected = profile
+    ? profileExpectedForNow(profile, referenceDate)
+    : {
+        expectedOn: isExpectedLanternOn(row, referenceDate),
+        dim: isExpectedLanternOn(row, referenceDate) ? 100 : 0,
+      };
   const classification = classifyNightOperationRow(row, kwh);
   const hasNightHeartbeat = classification.missingHeartbeat === false;
   const kwhComplete = hasRequiredNightKwhReports(kwh);
@@ -338,109 +379,189 @@ function warningRowsForNightOperation(row = {}, kwh = {}, window = {}) {
     : 'OFF';
 
   if (classification.missingHeartbeat) {
-    warnings.push(makeWarningRow('NO_HEARTBEAT_DURING_OPERATION', row, {
-      time: window.to?.toISOString?.() || null,
-      expected_state: 'Heartbeat report during operation window',
-      actual_reading: { source: 'heartbeat', window_from: window.from?.toISOString?.() || null, window_to: window.to?.toISOString?.() || null },
-      status: 'info',
-    }));
+    warnings.push(
+      makeWarningRow('NO_HEARTBEAT_DURING_OPERATION', row, {
+        time: window.to?.toISOString?.() || null,
+        expected_state: 'Heartbeat report during operation window',
+        actual_reading: {
+          source: 'heartbeat',
+          window_from: window.from?.toISOString?.() || null,
+          window_to: window.to?.toISOString?.() || null,
+        },
+        status: 'info',
+      }),
+    );
   }
 
   if (!kwhComplete) {
-    warnings.push(makeWarningRow('NO_KWH_REPORT', row, {
-      time: kwh.latest_update_at || window.to?.toISOString?.() || null,
-      expected_state: 'Evening and morning cumulative kWh reports',
-      actual_reading: {
-        source: 'kWh report',
-        morning_update_at: kwh.morning_update_at || null,
-        evening_update_at: kwh.night_evening_update_at || kwh.evening_update_at || null,
-      },
-      status: 'info',
-    }));
+    warnings.push(
+      makeWarningRow('NO_KWH_REPORT', row, {
+        time: kwh.latest_update_at || window.to?.toISOString?.() || null,
+        expected_state: 'Evening and morning cumulative kWh reports',
+        actual_reading: {
+          source: 'kWh report',
+          morning_update_at: kwh.morning_update_at || null,
+          evening_update_at: kwh.night_evening_update_at || kwh.evening_update_at || null,
+        },
+        status: 'info',
+      }),
+    );
   }
 
-  if (hasNightHeartbeat && expected.expectedOn && !actualOn && !isNightHeartbeatFault(row) && !isNightPowerCut(row)) {
-    warnings.push(makeWarningRow('FAILED_TO_TURN_ON', row, {
-      expected_state: expectedState,
-      actual_reading: {
-        source: 'heartbeat',
-        pwr: row.night_pwr ?? null,
-        expected_profile_source: profileSource,
-        expected_dim: expected.dim ?? null,
-      },
-    }));
+  if (
+    hasNightHeartbeat &&
+    expected.expectedOn &&
+    !actualOn &&
+    !isNightHeartbeatFault(row) &&
+    !isNightPowerCut(row)
+  ) {
+    warnings.push(
+      makeWarningRow('FAILED_TO_TURN_ON', row, {
+        expected_state: expectedState,
+        actual_reading: {
+          source: 'heartbeat',
+          pwr: row.night_pwr ?? null,
+          expected_profile_source: profileSource,
+          expected_dim: expected.dim ?? null,
+        },
+      }),
+    );
   }
 
-  if (hasNightHeartbeat && !expected.expectedOn && actualOn && !isNightHeartbeatFault(row) && !isNightPowerCut(row)) {
-    warnings.push(makeWarningRow('FAILED_TO_TURN_OFF', row, {
-      expected_state: expectedState,
-      actual_reading: {
-        source: 'heartbeat',
-        pwr: row.night_pwr ?? null,
-        expected_profile_source: profileSource,
-        expected_dim: expected.dim ?? null,
-      },
-    }));
+  if (
+    hasNightHeartbeat &&
+    !expected.expectedOn &&
+    actualOn &&
+    !isNightHeartbeatFault(row) &&
+    !isNightPowerCut(row)
+  ) {
+    warnings.push(
+      makeWarningRow('FAILED_TO_TURN_OFF', row, {
+        expected_state: expectedState,
+        actual_reading: {
+          source: 'heartbeat',
+          pwr: row.night_pwr ?? null,
+          expected_profile_source: profileSource,
+          expected_dim: expected.dim ?? null,
+        },
+      }),
+    );
   }
 
-  if (hasNightHeartbeat && expected.expectedOn && actualOn && actualPower < LANTERN_RATED_POWER_WATTS * LOW_POWER_RATIO) {
-    warnings.push(makeWarningRow('LOW_POWER_WHILE_ON', row, {
-      expected_state: expectedState,
-      actual_reading: { source: 'heartbeat', pwr: row.night_pwr ?? null, threshold_w: Number((LANTERN_RATED_POWER_WATTS * LOW_POWER_RATIO).toFixed(2)) },
-    }));
+  if (
+    hasNightHeartbeat &&
+    expected.expectedOn &&
+    actualOn &&
+    actualPower < LANTERN_RATED_POWER_WATTS * LOW_POWER_RATIO
+  ) {
+    warnings.push(
+      makeWarningRow('LOW_POWER_WHILE_ON', row, {
+        expected_state: expectedState,
+        actual_reading: {
+          source: 'heartbeat',
+          pwr: row.night_pwr ?? null,
+          threshold_w: Number((LANTERN_RATED_POWER_WATTS * LOW_POWER_RATIO).toFixed(2)),
+        },
+      }),
+    );
   }
 
-  if (hasNightHeartbeat && expected.expectedOn && actualOn && actualPower > LANTERN_RATED_POWER_WATTS * HIGH_POWER_RATIO) {
-    warnings.push(makeWarningRow('HIGH_POWER_ANOMALY', row, {
-      expected_state: expectedState,
-      actual_reading: { source: 'heartbeat', pwr: row.night_pwr ?? null, threshold_w: Number((LANTERN_RATED_POWER_WATTS * HIGH_POWER_RATIO).toFixed(2)) },
-    }));
+  if (
+    hasNightHeartbeat &&
+    expected.expectedOn &&
+    actualOn &&
+    actualPower > LANTERN_RATED_POWER_WATTS * HIGH_POWER_RATIO
+  ) {
+    warnings.push(
+      makeWarningRow('HIGH_POWER_ANOMALY', row, {
+        expected_state: expectedState,
+        actual_reading: {
+          source: 'heartbeat',
+          pwr: row.night_pwr ?? null,
+          threshold_w: Number((LANTERN_RATED_POWER_WATTS * HIGH_POWER_RATIO).toFixed(2)),
+        },
+      }),
+    );
   }
 
   const voltage = toNumber(row.night_vrms);
   if (hasNightHeartbeat && voltage > 0 && voltage < LOW_VOLTAGE_THRESHOLD) {
-    warnings.push(makeWarningRow('LOW_VOLTAGE', row, {
-      actual_reading: { source: 'heartbeat', vrms: row.night_vrms, threshold_v: LOW_VOLTAGE_THRESHOLD },
-    }));
+    warnings.push(
+      makeWarningRow('LOW_VOLTAGE', row, {
+        actual_reading: {
+          source: 'heartbeat',
+          vrms: row.night_vrms,
+          threshold_v: LOW_VOLTAGE_THRESHOLD,
+        },
+      }),
+    );
   }
 
   if (hasNightHeartbeat && voltage > HIGH_VOLTAGE_THRESHOLD) {
-    warnings.push(makeWarningRow('HIGH_VOLTAGE', row, {
-      actual_reading: { source: 'heartbeat', vrms: row.night_vrms, threshold_v: HIGH_VOLTAGE_THRESHOLD },
-    }));
+    warnings.push(
+      makeWarningRow('HIGH_VOLTAGE', row, {
+        actual_reading: {
+          source: 'heartbeat',
+          vrms: row.night_vrms,
+          threshold_v: HIGH_VOLTAGE_THRESHOLD,
+        },
+      }),
+    );
   }
 
   const pf = toNumber(row.night_pf);
   if (hasNightHeartbeat && pf > 0 && pf < LOW_POWER_FACTOR_THRESHOLD) {
-    warnings.push(makeWarningRow('ABNORMAL_POWER_FACTOR', row, {
-      actual_reading: { source: 'heartbeat', pf: row.night_pf, threshold: LOW_POWER_FACTOR_THRESHOLD },
-    }));
+    warnings.push(
+      makeWarningRow('ABNORMAL_POWER_FACTOR', row, {
+        actual_reading: {
+          source: 'heartbeat',
+          pf: row.night_pf,
+          threshold: LOW_POWER_FACTOR_THRESHOLD,
+        },
+      }),
+    );
   }
 
   if (hasNightHeartbeat && toNumber(row.night_gps_timefix) === 0) {
-    warnings.push(makeWarningRow('GPS_TIME_INVALID', row, {
-      actual_reading: { source: 'heartbeat', gps_timefix: row.night_gps_timefix },
-    }));
+    warnings.push(
+      makeWarningRow('GPS_TIME_INVALID', row, {
+        actual_reading: { source: 'heartbeat', gps_timefix: row.night_gps_timefix },
+      }),
+    );
   }
 
   if (hasNightHeartbeat && toNumber(row.night_zcd) > 0) {
-    warnings.push(makeWarningRow('ZCD_FAULT', row, {
-      actual_reading: { source: 'heartbeat', zcd: row.night_zcd },
-    }));
+    warnings.push(
+      makeWarningRow('ZCD_FAULT', row, {
+        actual_reading: { source: 'heartbeat', zcd: row.night_zcd },
+      }),
+    );
   }
 
   const hasVsensorReading = row.night_vsensor !== null && row.night_vsensor !== undefined;
-  if (hasNightHeartbeat && ((hasVsensorReading && toNumber(row.night_vsensor) <= 0) || normalizeText(row.night_ack_code).includes('SENSOR'))) {
-    warnings.push(makeWarningRow('SENSOR_FAULT', row, {
-      actual_reading: { source: 'heartbeat', vsensor: row.night_vsensor ?? null, ack_code: row.night_ack_code || null },
-    }));
+  if (
+    hasNightHeartbeat &&
+    ((hasVsensorReading && toNumber(row.night_vsensor) <= 0) ||
+      normalizeText(row.night_ack_code).includes('SENSOR'))
+  ) {
+    warnings.push(
+      makeWarningRow('SENSOR_FAULT', row, {
+        actual_reading: {
+          source: 'heartbeat',
+          vsensor: row.night_vsensor ?? null,
+          ack_code: row.night_ack_code || null,
+        },
+      }),
+    );
   }
 
   return warnings;
 }
 
 function filterWarnings(items = [], query = {}) {
-  const severity = String(query.severity || '').trim().toLowerCase();
+  const severity = String(query.severity || '')
+    .trim()
+    .toLowerCase();
   if (!severity || severity === 'all') return items;
   return items.filter((item) => item.severity === severity);
 }
@@ -450,7 +571,8 @@ async function getNightOperationDataset(query = {}, window = nightOperationWindo
   const { whereSql, replacements: nodeReplacements } = makeNightOperationNodeFilter(query);
 
   const [nodeRows, kwhRows] = await Promise.all([
-    sequelize.query(`${ANALYTICS_NODES_CTE}
+    sequelize.query(
+      `${ANALYTICS_NODES_CTE}
       SELECT
         c.*,
         night_hb.ack_code AS night_ack_code,
@@ -544,13 +666,16 @@ async function getNightOperationDataset(query = {}, window = nightOperationWindo
         LIMIT 1
       ) linked_alert ON true
       ${whereSql}
-    `, {
-      replacements: { ...nodeReplacements, from, to },
-      type: QueryTypes.SELECT,
-    }),
+    `,
+      {
+        replacements: { ...nodeReplacements, from, to },
+        type: QueryTypes.SELECT,
+      },
+    ),
     (async () => {
       const { baseCte, replacements } = makeKwhQueryParts(query, { from, to });
-      return sequelize.query(`${baseCte}
+      return sequelize.query(
+        `${baseCte}
         SELECT
           identity_key,
           lantern_id,
@@ -566,16 +691,23 @@ async function getNightOperationDataset(query = {}, window = nightOperationWindo
           evening_update_at,
           night_evening_update_at
         FROM grouped
-      `, { replacements, type: QueryTypes.SELECT });
+      `,
+        { replacements, type: QueryTypes.SELECT },
+      );
     })(),
   ]);
 
   const kwhByKey = mapKwhRowsByIdentity(kwhRows);
   const rows = nodeRows.map((row) => ({
     row,
-    kwh: identityKeysForRow(row).map((key) => kwhByKey.get(key)).find(Boolean) || {},
+    kwh:
+      identityKeysForRow(row)
+        .map((key) => kwhByKey.get(key))
+        .find(Boolean) || {},
   }));
-  const warnings = rows.flatMap(({ row, kwh }) => warningRowsForNightOperation(row, kwh, { from, to }));
+  const warnings = rows.flatMap(({ row, kwh }) =>
+    warningRowsForNightOperation(row, kwh, { from, to }),
+  );
 
   return { from, to, rows, warnings };
 }
@@ -614,31 +746,41 @@ function summarizeNightOperationDataset(dataset = {}) {
     summary.total_night_kwh += toNumber(kwh.night_kwh);
   }
 
-  summary.fault = summary.critical
-    + summary.supply_fault
-    + summary.sensor_fault
-    + summary.node_fault
-    + summary.lantern_faults;
+  summary.fault =
+    summary.critical +
+    summary.supply_fault +
+    summary.sensor_fault +
+    summary.node_fault +
+    summary.lantern_faults;
   summary.active_warnings = summary.warning + summary.fault;
   summary.power_loss = 0;
   summary.blackout = 0;
 
   const complianceBase = summary.total_lanterns - summary.no_data;
-  summary.operation_compliance_pct = complianceBase > 0
-    ? Number(((summary.normal / complianceBase) * 100).toFixed(1))
-    : 0;
-  summary.heartbeat_reporting_rate_pct = summary.total_lanterns > 0
-    ? Number((((summary.total_lanterns - summary.missing_heartbeat) / summary.total_lanterns) * 100).toFixed(1))
-    : 0;
+  summary.operation_compliance_pct =
+    complianceBase > 0 ? Number(((summary.normal / complianceBase) * 100).toFixed(1)) : 0;
+  summary.heartbeat_reporting_rate_pct =
+    summary.total_lanterns > 0
+      ? Number(
+          (
+            ((summary.total_lanterns - summary.missing_heartbeat) / summary.total_lanterns) *
+            100
+          ).toFixed(1),
+        )
+      : 0;
   summary.uptime_pct = summary.heartbeat_reporting_rate_pct;
   summary.sla_performance_pct = summary.operation_compliance_pct;
-  summary.sla_status = summary.total_lanterns > 0
-    ? (summary.sla_performance_pct >= SLA_TARGET_PCT ? 'met' : 'missed')
-    : 'no_data';
+  summary.sla_status =
+    summary.total_lanterns > 0
+      ? summary.sla_performance_pct >= SLA_TARGET_PCT
+        ? 'met'
+        : 'missed'
+      : 'no_data';
   summary.total_night_kwh = Number(summary.total_night_kwh.toFixed(3));
-  summary.avg_night_kwh = summary.total_lanterns > 0
-    ? Number((summary.total_night_kwh / summary.total_lanterns).toFixed(3))
-    : 0;
+  summary.avg_night_kwh =
+    summary.total_lanterns > 0
+      ? Number((summary.total_night_kwh / summary.total_lanterns).toFixed(3))
+      : 0;
 
   return summary;
 }
@@ -663,8 +805,10 @@ function makeZoneBucket(map, zone, patch = {}) {
 }
 
 function topWarningType(warningTypes = {}) {
-  return Object.entries(warningTypes)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || null;
+  return (
+    Object.entries(warningTypes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ||
+    null
+  );
 }
 
 function operationDateFromNightQuery(query = {}) {
@@ -719,17 +863,20 @@ function makeDailyNightFilter(query = {}, alias = 'd') {
 
 async function latestStoredNightOperationDate(query = {}) {
   const { whereSql, replacements } = makeDailyNightScopeFilter(query);
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT d.operation_date::text AS operation_date
     FROM night_operation_lantern_daily d
     ${whereSql}
     GROUP BY d.operation_date
     ORDER BY d.operation_date DESC
     LIMIT 1
-  `, {
-    replacements,
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements,
+      type: QueryTypes.SELECT,
+    },
+  );
   return rows[0]?.operation_date || null;
 }
 
@@ -749,7 +896,8 @@ async function storedNightOperationDates() {
   if (storedNightDatesCache && Date.now() - storedNightDatesCache.at < STORED_NIGHT_DATES_TTL_MS) {
     return storedNightDatesCache.dates;
   }
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     WITH RECURSIVE stored AS (
       (SELECT operation_date FROM night_operation_lantern_daily ORDER BY operation_date LIMIT 1)
       UNION ALL
@@ -767,7 +915,9 @@ async function storedNightOperationDates() {
     FROM stored
     WHERE operation_date IS NOT NULL
     ORDER BY operation_date
-  `, { type: QueryTypes.SELECT });
+  `,
+    { type: QueryTypes.SELECT },
+  );
   const dates = rows.map((row) => row.operation_date).filter(Boolean);
   storedNightDatesCache = { at: Date.now(), dates };
   return dates;
@@ -809,15 +959,21 @@ function dailySummaryFromRow(row = {}) {
   const dayBurner = toNumber(row.day_burner ?? row.day_burners);
   const assetFault = toNumber(row.asset_fault ?? row.asset_faults);
   const lanternFault = toNumber(row.lantern_faults ?? row.lantern_faulty ?? row.lantern_fault);
-  const fault = critical + blackout + supplyFault + sensorFault + nodeFault + dayBurner + assetFault + lanternFault;
+  const fault =
+    critical +
+    blackout +
+    supplyFault +
+    sensorFault +
+    nodeFault +
+    dayBurner +
+    assetFault +
+    lanternFault;
   const totalNightKwh = Number(toNumber(row.total_night_kwh).toFixed(3));
   const complianceBase = totalLanterns - noData - incompleteTelemetry;
-  const operationCompliancePct = complianceBase > 0
-    ? Number(((normal / complianceBase) * 100).toFixed(1))
-    : 0;
-  const heartbeatReportingRatePct = totalLanterns > 0
-    ? Number((((totalLanterns - noData) / totalLanterns) * 100).toFixed(1))
-    : 0;
+  const operationCompliancePct =
+    complianceBase > 0 ? Number(((normal / complianceBase) * 100).toFixed(1)) : 0;
+  const heartbeatReportingRatePct =
+    totalLanterns > 0 ? Number((((totalLanterns - noData) / totalLanterns) * 100).toFixed(1)) : 0;
 
   return {
     total_lanterns: totalLanterns,
@@ -844,12 +1000,14 @@ function dailySummaryFromRow(row = {}) {
     total_night_kwh: totalNightKwh,
     avg_night_kwh: totalLanterns > 0 ? Number((totalNightKwh / totalLanterns).toFixed(3)) : 0,
     consumption_accumulator_kwh: totalNightKwh,
-    avg_consumption_accumulator_kwh: totalLanterns > 0 ? Number((totalNightKwh / totalLanterns).toFixed(3)) : 0,
+    avg_consumption_accumulator_kwh:
+      totalLanterns > 0 ? Number((totalNightKwh / totalLanterns).toFixed(3)) : 0,
     heartbeat_reporting_rate_pct: heartbeatReportingRatePct,
     uptime_pct: heartbeatReportingRatePct,
     sla_target_pct: SLA_TARGET_PCT,
     sla_performance_pct: operationCompliancePct,
-    sla_status: totalLanterns > 0 ? (operationCompliancePct >= SLA_TARGET_PCT ? 'met' : 'missed') : 'no_data',
+    sla_status:
+      totalLanterns > 0 ? (operationCompliancePct >= SLA_TARGET_PCT ? 'met' : 'missed') : 'no_data',
     active_warnings: warning + pendingConfirmation + incompleteTelemetry + fault,
     repeated_fault_locations: 0,
     failed_on_duration_minutes: Number(toNumber(row.off_minutes).toFixed(1)),
@@ -876,8 +1034,18 @@ function dailySummaryFromRow(row = {}) {
 
 async function getStoredNightSummary(operationDate, query = {}) {
   const { whereSql, replacements } = makeDailyNightFilter(query);
-  const [summaryRows, detailRows, uptimeByParlimen, uptimeByJalan, turnOnRows, turnOnTimelineRows, ruleCountRows, controllerRows] = await Promise.all([
-    sequelize.query(`
+  const [
+    summaryRows,
+    detailRows,
+    uptimeByParlimen,
+    uptimeByJalan,
+    turnOnRows,
+    turnOnTimelineRows,
+    ruleCountRows,
+    controllerRows,
+  ] = await Promise.all([
+    sequelize.query(
+      `
     SELECT
       count(*)::int AS total_lanterns,
       count(*) FILTER (WHERE d.night_outcome_rule_id = 'R02')::int AS normal_on,
@@ -936,13 +1104,16 @@ async function getStoredNightSummary(operationDate, query = {}) {
       ,max(d.classification_replayed_at) AS classification_replayed_at
     FROM night_operation_lantern_daily d
     ${whereSql}
-  `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
+  `,
+      {
+        replacements: { ...replacements, operation_date: operationDate },
+        type: QueryTypes.SELECT,
+      },
+    ),
     query.summary_only === 'true'
       ? Promise.resolve([])
-      : sequelize.query(`
+      : sequelize.query(
+          `
         SELECT
           d.identity_key,
           d.lantern_id,
@@ -1017,12 +1188,17 @@ async function getStoredNightSummary(operationDate, query = {}) {
           d.group_id NULLS LAST,
           d.lantern_id NULLS LAST,
           d.eui64 NULLS LAST
-      `, {
-        replacements: { ...replacements, operation_date: operationDate },
-        type: QueryTypes.SELECT,
-      }),
+      `,
+          {
+            replacements: { ...replacements, operation_date: operationDate },
+            type: QueryTypes.SELECT,
+          },
+        ),
     // The two uptime breakdowns are the night report's; the trend never shows them.
-    query.summary_only === 'true' ? Promise.resolve([]) : sequelize.query(`
+    query.summary_only === 'true'
+      ? Promise.resolve([])
+      : sequelize.query(
+          `
       SELECT
         coalesce(nullif(d.parlimen, ''), 'Unknown') AS name,
         count(*)::int AS total_lanterns,
@@ -1060,11 +1236,16 @@ async function getStoredNightSummary(operationDate, query = {}) {
       ${whereSql}
       GROUP BY coalesce(nullif(d.parlimen, ''), 'Unknown')
       ORDER BY operational_uptime_pct ASC NULLS LAST, total_lanterns DESC
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
-    query.summary_only === 'true' ? Promise.resolve([]) : sequelize.query(`
+    `,
+          {
+            replacements: { ...replacements, operation_date: operationDate },
+            type: QueryTypes.SELECT,
+          },
+        ),
+    query.summary_only === 'true'
+      ? Promise.resolve([])
+      : sequelize.query(
+          `
       SELECT
         coalesce(nullif(d.group_id, ''), 'Unknown road') AS name,
         coalesce(nullif(d.parlimen, ''), 'Unknown') AS parlimen,
@@ -1104,11 +1285,14 @@ async function getStoredNightSummary(operationDate, query = {}) {
       GROUP BY coalesce(nullif(d.group_id, ''), 'Unknown road'), coalesce(nullif(d.parlimen, ''), 'Unknown')
       ORDER BY lit_uptime_pct ASC NULLS LAST, observation_coverage_pct ASC, total_lanterns DESC
       LIMIT 250
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
-    sequelize.query(`
+    `,
+          {
+            replacements: { ...replacements, operation_date: operationDate },
+            type: QueryTypes.SELECT,
+          },
+        ),
+    sequelize.query(
+      `
       SELECT
         count(*)::int AS total_lanterns,
         count(*) FILTER (WHERE d.turn_on_status = 'on_time')::int AS on_time,
@@ -1120,17 +1304,20 @@ async function getStoredNightSummary(operationDate, query = {}) {
         coalesce(sum(d.early_off_event_count), 0)::int AS early_off_event_count
       FROM night_operation_lantern_daily d
       ${whereSql}
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
+    `,
+      {
+        replacements: { ...replacements, operation_date: operationDate },
+        type: QueryTypes.SELECT,
+      },
+    ),
     // Each lantern in the hour it switched on AS CLASSIFIED, so the hourly bars
     // add up to the On time and Late On cards. An on-time lantern first heard
     // after the grace, already lit, has no known switch-on time (its delay is
     // null): the report calls it on time, so it is placed at its scheduled
     // switch-on. Bucketed by when it was first heard, it stood among the late
     // hours -- 7 Oct: 76 on s3-gw-58 at 02:00, 92 in all, beside a Late On of 10.
-    sequelize.query(`
+    sequelize.query(
+      `
       WITH switched AS (
         SELECT
           d.turn_on_status,
@@ -1154,11 +1341,14 @@ async function getStoredNightSummary(operationDate, query = {}) {
       ORDER BY
         date_trunc('hour', switched_on_at AT TIME ZONE 'Asia/Kuala_Lumpur'),
         CASE turn_on_status WHEN 'on_time' THEN 0 ELSE 1 END
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
-    sequelize.query(`
+    `,
+      {
+        replacements: { ...replacements, operation_date: operationDate },
+        type: QueryTypes.SELECT,
+      },
+    ),
+    sequelize.query(
+      `
       WITH filtered AS (
         SELECT d.rule_counts, d.candidate_rule_counts
         FROM night_operation_lantern_daily d
@@ -1177,21 +1367,26 @@ async function getStoredNightSummary(operationDate, query = {}) {
       SELECT
         coalesce((SELECT jsonb_object_agg(rule_id, total) FROM active_counts), '{}'::jsonb) AS rule_counts,
         coalesce((SELECT jsonb_object_agg(rule_id, total) FROM candidate_counts), '{}'::jsonb) AS candidate_rule_counts
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
+    `,
+      {
+        replacements: { ...replacements, operation_date: operationDate },
+        type: QueryTypes.SELECT,
+      },
+    ),
     // The night's lamp faults that may be the controller's (nightStateDimensions).
-    sequelize.query(`
+    sequelize.query(
+      `
       SELECT d.identity_key, d.night_outcome_rule_id, d.window_to
       FROM night_operation_lantern_daily d
       ${whereSql}
         AND d.worst_state = 'lantern_fault'
         AND d.night_outcome_rule_id IN ('R08', 'R18')
-    `, {
-      replacements: { ...replacements, operation_date: operationDate },
-      type: QueryTypes.SELECT,
-    }),
+    `,
+      {
+        replacements: { ...replacements, operation_date: operationDate },
+        type: QueryTypes.SELECT,
+      },
+    ),
   ]);
 
   /*
@@ -1204,10 +1399,11 @@ async function getStoredNightSummary(operationDate, query = {}) {
   // count as the lantern's, and such a night is not kept (nightTrendCache).
   let controllerLookupFailed = false;
   const controllerFaults = await nightControllerFaults(controllerRows, {
-    lookup: (pairs) => controllerOutputsAt(pairs).catch((error) => {
-      controllerLookupFailed = true;
-      throw error;
-    }),
+    lookup: (pairs) =>
+      controllerOutputsAt(pairs).catch((error) => {
+        controllerLookupFailed = true;
+        throw error;
+      }),
   });
   const row = summaryRows[0] || {};
   if (controllerFaults.size) {
@@ -1226,7 +1422,8 @@ async function getStoredNightSummary(operationDate, query = {}) {
   if (!toNumber(row.total_lanterns)) return null;
   const turnOn = turnOnRows[0] || {};
   const turnOnTotal = toNumber(turnOn.total_lanterns);
-  const pct = (value) => turnOnTotal > 0 ? Number(((toNumber(value) / turnOnTotal) * 100).toFixed(1)) : 0;
+  const pct = (value) =>
+    turnOnTotal > 0 ? Number(((toNumber(value) / turnOnTotal) * 100).toFixed(1)) : 0;
   let cumulative = 0;
   const timeline = turnOnTimelineRows.map((bucket) => {
     cumulative += toNumber(bucket.lanterns);
@@ -1277,7 +1474,11 @@ async function getStoredNightSummary(operationDate, query = {}) {
 export async function generateNightOperationDailyHandler(req, res, next) {
   try {
     const options = {
-      operationDate: req.body?.operation_date || req.body?.operationDate || req.query?.operation_date || req.query?.operationDate,
+      operationDate:
+        req.body?.operation_date ||
+        req.body?.operationDate ||
+        req.query?.operation_date ||
+        req.query?.operationDate,
       days: req.body?.days || req.query?.days || 1,
     };
     const result = await generateNightOperationDaily(options);
@@ -1298,15 +1499,19 @@ export async function generateNightOperationDailyHandler(req, res, next) {
  */
 async function nightBlackoutGroupsRaw(window = {}, query = {}) {
   const parlimenFilter = normalizeParlimenFilter(query.parlimen);
-  return (await historicalBlackoutGroups(window.from, window.to))
-    .filter((group) => !parlimenFilter || normalizeParlimenFilter(group.parlimen) === parlimenFilter);
+  return (await historicalBlackoutGroups(window.from, window.to)).filter(
+    (group) => !parlimenFilter || normalizeParlimenFilter(group.parlimen) === parlimenFilter,
+  );
 }
 
 async function nightBlackoutGroups(operationDate, window = {}, query = {}, preloaded = null) {
-  const groups = preloaded || await nightBlackoutGroupsRaw(window, query);
-  const keys = [...new Set(groups.flatMap((group) => group.members.flatMap((member) => member.keys)))];
+  const groups = preloaded || (await nightBlackoutGroupsRaw(window, query));
+  const keys = [
+    ...new Set(groups.flatMap((group) => group.members.flatMap((member) => member.keys))),
+  ];
   if (!keys.length) return [];
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT identity_key, lantern_id, node_id, eui64
     FROM night_operation_lantern_daily
     WHERE operation_date = :operation_date::date
@@ -1316,11 +1521,15 @@ async function nightBlackoutGroups(operationDate, window = {}, query = {}, prelo
         OR upper(coalesce(lantern_id, '')) IN (:keys)
         OR upper(coalesce(node_id, '')) IN (:keys)
       )
-  `, { replacements: { operation_date: operationDate, keys }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { operation_date: operationDate, keys }, type: QueryTypes.SELECT },
+  );
   const criticalByKey = new Map();
   for (const row of rows) {
     for (const key of [row.identity_key, row.lantern_id, row.node_id]) {
-      const id = String(key ?? '').trim().toUpperCase();
+      const id = String(key ?? '')
+        .trim()
+        .toUpperCase();
       if (id && !criticalByKey.has(id)) criticalByKey.set(id, row.lantern_id || row.identity_key);
     }
   }
@@ -1328,9 +1537,14 @@ async function nightBlackoutGroups(operationDate, window = {}, query = {}, prelo
     const lanterns = [];
     for (const member of group.members) {
       const lantern = member.keys.map((key) => criticalByKey.get(key)).find(Boolean);
-      if (lantern) lanterns.push({ lantern_id: lantern, cut_at: new Date(member.cutMs).toISOString() });
+      if (lantern)
+        lanterns.push({ lantern_id: lantern, cut_at: new Date(member.cutMs).toISOString() });
     }
-    lanterns.sort((a, b) => a.cut_at.localeCompare(b.cut_at) || String(a.lantern_id).localeCompare(String(b.lantern_id)));
+    lanterns.sort(
+      (a, b) =>
+        a.cut_at.localeCompare(b.cut_at) ||
+        String(a.lantern_id).localeCompare(String(b.lantern_id)),
+    );
     return { ...groupRecord(group), critical_count: lanterns.length, critical_lanterns: lanterns };
   });
 }
@@ -1341,7 +1555,12 @@ async function nightBlackoutGroups(operationDate, window = {}, query = {}, prelo
  * Statistics page paints its overview from the rest (~80 KB) and loads the
  * rows on their own for the lantern tables.
  */
-export const wantsNightLanterns = (query = {}) => !['0', 'false', 'no'].includes(String(query.lanterns ?? '').trim().toLowerCase());
+export const wantsNightLanterns = (query = {}) =>
+  !['0', 'false', 'no'].includes(
+    String(query.lanterns ?? '')
+      .trim()
+      .toLowerCase(),
+  );
 
 export async function nightOperationSummary(req, res, next) {
   try {
@@ -1349,16 +1568,23 @@ export async function nightOperationSummary(req, res, next) {
     const { from, to } = nightOperationWindow(req.query || {});
     const operationDate = hasExplicitOperationDate(req.query || {})
       ? operationDateFromNightQuery(req.query || {})
-      : (await latestStoredNightOperationDate(req.query || {})) || operationDateFromNightQuery(req.query || {});
+      : (await latestStoredNightOperationDate(req.query || {})) ||
+        operationDateFromNightQuery(req.query || {});
     const stored = await getStoredNightSummary(operationDate, req.query || {});
     if (stored) {
       // Never at the cost of the report itself.
-      const rawGroups = await nightBlackoutGroupsRaw(stored.window, req.query || {}).catch(() => []);
-      const blackoutGroups = await nightBlackoutGroups(operationDate, stored.window, req.query || {}, rawGroups)
-        .catch((error) => {
-          console.warn('[analytics] night blackout groups unavailable:', error.message);
-          return [];
-        });
+      const rawGroups = await nightBlackoutGroupsRaw(stored.window, req.query || {}).catch(
+        () => [],
+      );
+      const blackoutGroups = await nightBlackoutGroups(
+        operationDate,
+        stored.window,
+        req.query || {},
+        rawGroups,
+      ).catch((error) => {
+        console.warn('[analytics] night blackout groups unavailable:', error.message);
+        return [];
+      });
       // The night on the live map's four lines (nightStateDimensions): the
       // counts, and the same verdict on each lantern's row.
       let stateDimensions = null;
@@ -1383,7 +1609,8 @@ export async function nightOperationSummary(req, res, next) {
           detail.device_fault = verdict.device;
           detail.site_condition = verdict.site;
           detail.lifecycle = verdict.lifecycle;
-          if (verdict.late_power_on_min !== null) detail.late_power_on_min = verdict.late_power_on_min;
+          if (verdict.late_power_on_min !== null)
+            detail.late_power_on_min = verdict.late_power_on_min;
         }
       } catch (error) {
         console.warn('[analytics] night state dimensions unavailable:', error.message);
@@ -1401,9 +1628,10 @@ export async function nightOperationSummary(req, res, next) {
         source: 'night_operation_lantern_daily',
         operation_date: operationDate,
         summary: stored.summary,
-        turn_on_analysis: withLanterns || !stored.turn_on_analysis
-          ? stored.turn_on_analysis
-          : { ...stored.turn_on_analysis, lanterns: undefined, lanterns_omitted: true },
+        turn_on_analysis:
+          withLanterns || !stored.turn_on_analysis
+            ? stored.turn_on_analysis
+            : { ...stored.turn_on_analysis, lanterns: undefined, lanterns_omitted: true },
         uptime_by_parlimen: stored.uptime_by_parlimen,
         uptime_by_jalan: stored.uptime_by_jalan,
       });
@@ -1411,10 +1639,13 @@ export async function nightOperationSummary(req, res, next) {
 
     const accumulator = accumulatorWindow(req.query || {});
     const filters = nightOperationFilters(req.query || {});
-    const { whereSql, replacements: nodeReplacements } = makeNightOperationNodeFilter(req.query || {});
+    const { whereSql, replacements: nodeReplacements } = makeNightOperationNodeFilter(
+      req.query || {},
+    );
 
     const [nodeRows, kwhRows, accumulatorRows] = await Promise.all([
-      sequelize.query(`${ANALYTICS_NODES_CTE}
+      sequelize.query(
+        `${ANALYTICS_NODES_CTE}
         SELECT
           c.*,
           night_hb.ack_code AS night_ack_code,
@@ -1478,13 +1709,16 @@ export async function nightOperationSummary(req, res, next) {
           LIMIT 1
         ) linked_alert ON true
         ${whereSql}
-      `, {
-        replacements: { ...nodeReplacements, from, to },
-        type: QueryTypes.SELECT,
-      }),
+      `,
+        {
+          replacements: { ...nodeReplacements, from, to },
+          type: QueryTypes.SELECT,
+        },
+      ),
       (async () => {
         const { baseCte, replacements } = makeKwhQueryParts(req.query || {}, { from, to });
-        return sequelize.query(`${baseCte}
+        return sequelize.query(
+          `${baseCte}
           SELECT
             identity_key,
             lantern_id,
@@ -1499,14 +1733,17 @@ export async function nightOperationSummary(req, res, next) {
             evening_update_at,
             night_evening_update_at
           FROM grouped
-        `, { replacements, type: QueryTypes.SELECT });
+        `,
+          { replacements, type: QueryTypes.SELECT },
+        );
       })(),
       (async () => {
         const { baseCte, replacements } = makeKwhQueryParts(req.query || {}, {
           from: accumulator.from,
           to: accumulator.to,
         });
-        return sequelize.query(`${baseCte}
+        return sequelize.query(
+          `${baseCte}
           SELECT
             identity_key,
             lantern_id,
@@ -1516,7 +1753,9 @@ export async function nightOperationSummary(req, res, next) {
             period_kwh,
             night_kwh
           FROM grouped
-        `, { replacements, type: QueryTypes.SELECT });
+        `,
+          { replacements, type: QueryTypes.SELECT },
+        );
       })(),
     ]);
 
@@ -1555,8 +1794,14 @@ export async function nightOperationSummary(req, res, next) {
     const repeatedFaultMap = new Map();
 
     for (const row of nodeRows) {
-      const kwh = identityKeysForRow(row).map((key) => kwhByKey.get(key)).find(Boolean) || {};
-      const accumulatorKwh = identityKeysForRow(row).map((key) => accumulatorByKey.get(key)).find(Boolean) || {};
+      const kwh =
+        identityKeysForRow(row)
+          .map((key) => kwhByKey.get(key))
+          .find(Boolean) || {};
+      const accumulatorKwh =
+        identityKeysForRow(row)
+          .map((key) => accumulatorByKey.get(key))
+          .find(Boolean) || {};
       const classification = classifyNightOperationRow(row, kwh);
       summary[nightStatusBucket(classification)] += 1;
       const statusKey = nightSummaryStatusKey(classification.status);
@@ -1564,54 +1809,70 @@ export async function nightOperationSummary(req, res, next) {
       if (summary[statusKey] !== undefined) summary[statusKey] += 1;
       summary.missing_heartbeat += classification.missingHeartbeat ? 1 : 0;
       summary.missing_kwh_report += classification.missingKwh ? 1 : 0;
-      summary.active_warnings += (
+      summary.active_warnings +=
         classification.status === 'warning' ||
         isNightFaultStatus(classification.status) ||
         row.linked_alert_status === 'active' ||
         row.linked_alert_status === 'acknowledged'
-      ) ? 1 : 0;
+          ? 1
+          : 0;
       summary.total_night_kwh += toNumber(kwh.night_kwh);
-      summary.consumption_accumulator_kwh += accumulator.period === 'night'
-        ? toNumber(accumulatorKwh.night_kwh)
-        : toNumber(accumulatorKwh.period_kwh);
+      summary.consumption_accumulator_kwh +=
+        accumulator.period === 'night'
+          ? toNumber(accumulatorKwh.night_kwh)
+          : toNumber(accumulatorKwh.period_kwh);
 
       if (isNightFaultStatus(classification.status)) {
         const faultKey = [
           normalizeText(row.parlimen || 'UNKNOWN'),
-          normalizeText(row.group_id || row.jalan || row.otbr_id || row.lantern_id || row.eui64 || 'UNKNOWN'),
+          normalizeText(
+            row.group_id || row.jalan || row.otbr_id || row.lantern_id || row.eui64 || 'UNKNOWN',
+          ),
         ].join('|');
         repeatedFaultMap.set(faultKey, (repeatedFaultMap.get(faultKey) || 0) + 1);
       }
     }
 
-    summary.fault = summary.critical
-      + summary.supply_fault
-      + summary.sensor_fault
-      + summary.node_fault
-      + summary.lantern_faults;
+    summary.fault =
+      summary.critical +
+      summary.supply_fault +
+      summary.sensor_fault +
+      summary.node_fault +
+      summary.lantern_faults;
 
     const complianceBase = summary.total_lanterns - summary.no_data;
-    summary.operation_compliance_pct = complianceBase > 0
-      ? Number(((summary.normal / complianceBase) * 100).toFixed(1))
-      : 0;
+    summary.operation_compliance_pct =
+      complianceBase > 0 ? Number(((summary.normal / complianceBase) * 100).toFixed(1)) : 0;
     summary.total_night_kwh = Number(summary.total_night_kwh.toFixed(3));
-    summary.avg_night_kwh = summary.total_lanterns > 0
-      ? Number((summary.total_night_kwh / summary.total_lanterns).toFixed(3))
-      : 0;
+    summary.avg_night_kwh =
+      summary.total_lanterns > 0
+        ? Number((summary.total_night_kwh / summary.total_lanterns).toFixed(3))
+        : 0;
     summary.consumption_accumulator_kwh = Number(summary.consumption_accumulator_kwh.toFixed(3));
-    summary.avg_consumption_accumulator_kwh = summary.total_lanterns > 0
-      ? Number((summary.consumption_accumulator_kwh / summary.total_lanterns).toFixed(3))
-      : 0;
-    summary.heartbeat_reporting_rate_pct = summary.total_lanterns > 0
-      ? Number((((summary.total_lanterns - summary.missing_heartbeat) / summary.total_lanterns) * 100).toFixed(1))
-      : 0;
+    summary.avg_consumption_accumulator_kwh =
+      summary.total_lanterns > 0
+        ? Number((summary.consumption_accumulator_kwh / summary.total_lanterns).toFixed(3))
+        : 0;
+    summary.heartbeat_reporting_rate_pct =
+      summary.total_lanterns > 0
+        ? Number(
+            (
+              ((summary.total_lanterns - summary.missing_heartbeat) / summary.total_lanterns) *
+              100
+            ).toFixed(1),
+          )
+        : 0;
     summary.uptime_pct = summary.heartbeat_reporting_rate_pct;
     summary.sla_performance_pct = summary.operation_compliance_pct;
-    summary.sla_status = summary.total_lanterns > 0
-      ? (summary.sla_performance_pct >= SLA_TARGET_PCT ? 'met' : 'missed')
-      : 'no_data';
-    summary.repeated_fault_locations = [...repeatedFaultMap.values()]
-      .filter((count) => count > 1).length;
+    summary.sla_status =
+      summary.total_lanterns > 0
+        ? summary.sla_performance_pct >= SLA_TARGET_PCT
+          ? 'met'
+          : 'missed'
+        : 'no_data';
+    summary.repeated_fault_locations = [...repeatedFaultMap.values()].filter(
+      (count) => count > 1,
+    ).length;
     summary.failed_on_duration_minutes = 0;
 
     return res.json({
@@ -1636,10 +1897,13 @@ export async function nightOperationWarnings(req, res, next) {
   try {
     const { from, to } = nightOperationWindow(req.query || {});
     const filters = nightOperationFilters(req.query || {});
-    const { whereSql, replacements: nodeReplacements } = makeNightOperationNodeFilter(req.query || {});
+    const { whereSql, replacements: nodeReplacements } = makeNightOperationNodeFilter(
+      req.query || {},
+    );
 
     const [nodeRows, kwhRows] = await Promise.all([
-      sequelize.query(`${ANALYTICS_NODES_CTE}
+      sequelize.query(
+        `${ANALYTICS_NODES_CTE}
         SELECT
           c.*,
           night_hb.ack_code AS night_ack_code,
@@ -1733,13 +1997,16 @@ export async function nightOperationWarnings(req, res, next) {
           LIMIT 1
         ) linked_alert ON true
         ${whereSql}
-      `, {
-        replacements: { ...nodeReplacements, from, to },
-        type: QueryTypes.SELECT,
-      }),
+      `,
+        {
+          replacements: { ...nodeReplacements, from, to },
+          type: QueryTypes.SELECT,
+        },
+      ),
       (async () => {
         const { baseCte, replacements } = makeKwhQueryParts(req.query || {}, { from, to });
-        return sequelize.query(`${baseCte}
+        return sequelize.query(
+          `${baseCte}
           SELECT
             identity_key,
             lantern_id,
@@ -1755,7 +2022,9 @@ export async function nightOperationWarnings(req, res, next) {
             evening_update_at,
             night_evening_update_at
           FROM grouped
-        `, { replacements, type: QueryTypes.SELECT });
+        `,
+          { replacements, type: QueryTypes.SELECT },
+        );
       })(),
     ]);
 
@@ -1763,17 +2032,19 @@ export async function nightOperationWarnings(req, res, next) {
     const items = [];
 
     for (const row of nodeRows) {
-      const kwh = identityKeysForRow(row).map((key) => kwhByKey.get(key)).find(Boolean) || {};
+      const kwh =
+        identityKeysForRow(row)
+          .map((key) => kwhByKey.get(key))
+          .find(Boolean) || {};
       items.push(...warningRowsForNightOperation(row, kwh, { from, to }));
     }
 
     const severityWeight = { critical: 4, high: 3, medium: 2, low: 1 };
-    const filteredItems = filterWarnings(items, req.query || {})
-      .sort((a, b) => {
-        const bySeverity = (severityWeight[b.severity] || 0) - (severityWeight[a.severity] || 0);
-        if (bySeverity) return bySeverity;
-        return String(b.time || '').localeCompare(String(a.time || ''));
-      });
+    const filteredItems = filterWarnings(items, req.query || {}).sort((a, b) => {
+      const bySeverity = (severityWeight[b.severity] || 0) - (severityWeight[a.severity] || 0);
+      if (bySeverity) return bySeverity;
+      return String(b.time || '').localeCompare(String(a.time || ''));
+    });
 
     return res.json({
       window: {
@@ -1792,35 +2063,52 @@ export async function nightOperationWarnings(req, res, next) {
  * One night's row of Statistics' 7/30-day charts, kept per night and area in
  * nightTrendCache (28 Oct: 30 days took 271 s to rebuild beside the backup).
  */
-const nightTrendRowOf = (date, stored) => (stored ? {
-  date,
-  window: stored.window,
-  ...stored.summary,
-  turn_on_analysis: stored.turn_on_analysis,
-  late_on: stored.turn_on_analysis?.late_on ?? stored.summary?.late_on ?? 0,
-  on_time: stored.turn_on_analysis?.on_time ?? stored.summary?.on_time ?? 0,
-  never_on: stored.turn_on_analysis?.never_on ?? stored.summary?.never_on ?? 0,
-  on_by_cutoff: stored.turn_on_analysis?.on_by_cutoff ?? stored.summary?.on_by_cutoff ?? 0,
-  early_off: stored.turn_on_analysis?.early_off ?? stored.summary?.early_off ?? 0,
-  warnings: stored.summary.active_warnings,
-  source: 'night_operation_lantern_daily',
-} : null);
+const nightTrendRowOf = (date, stored) =>
+  stored
+    ? {
+        date,
+        window: stored.window,
+        ...stored.summary,
+        turn_on_analysis: stored.turn_on_analysis,
+        late_on: stored.turn_on_analysis?.late_on ?? stored.summary?.late_on ?? 0,
+        on_time: stored.turn_on_analysis?.on_time ?? stored.summary?.on_time ?? 0,
+        never_on: stored.turn_on_analysis?.never_on ?? stored.summary?.never_on ?? 0,
+        on_by_cutoff: stored.turn_on_analysis?.on_by_cutoff ?? stored.summary?.on_by_cutoff ?? 0,
+        early_off: stored.turn_on_analysis?.early_off ?? stored.summary?.early_off ?? 0,
+        warnings: stored.summary.active_warnings,
+        source: 'night_operation_lantern_daily',
+      }
+    : null;
 
 /*
  * The code a kept row was built by. Bump the revision when a helper these
  * functions call changes what a night sums to.
  */
 const NIGHT_TREND_REVISION = 1;
-const NIGHT_TREND_LOGIC = crypto.createHash('sha1')
-  .update([NIGHT_TREND_REVISION, getStoredNightSummary, dailySummaryFromRow, nightControllerFaults, nightTrendRowOf].map(String).join('\n'))
+const NIGHT_TREND_LOGIC = crypto
+  .createHash('sha1')
+  .update(
+    [
+      NIGHT_TREND_REVISION,
+      getStoredNightSummary,
+      dailySummaryFromRow,
+      nightControllerFaults,
+      nightTrendRowOf,
+    ]
+      .map(String)
+      .join('\n'),
+  )
   .digest('hex')
   .slice(0, 16);
 
 // The area and filters a night is summed over, as getStoredNightSummary
 // applies them -- so 'Seputeh' and 'P.121 SEPUTEH' share their rows.
-const nightTrendScopeOf = (query = {}) => JSON.stringify(
-  Object.entries(makeDailyNightScopeFilter(query).replacements).sort(([a], [b]) => a.localeCompare(b)),
-);
+const nightTrendScopeOf = (query = {}) =>
+  JSON.stringify(
+    Object.entries(makeDailyNightScopeFilter(query).replacements).sort(([a], [b]) =>
+      a.localeCompare(b),
+    ),
+  );
 
 /*
  * Two nights summed at a time, each taking one heavy-report slot: the old six
@@ -1837,15 +2125,24 @@ async function nightTrendRows(query = {}, dates = []) {
   if (missing.length) {
     const changes = await nightChangeCounts(missing);
     for (let start = 0; start < missing.length; start += NIGHT_TREND_BUILD_CONCURRENCY) {
-      await Promise.all(missing.slice(start, start + NIGHT_TREND_BUILD_CONCURRENCY).map((date) => heavyAnalyticsLane.run(async () => {
-        const stored = await getStoredNightSummary(date, { ...query, summary_only: 'true' });
-        const row = nightTrendRowOf(date, stored);
-        rowsByDate.set(date, row);
-        if (changes?.has(date) && (!stored || stored.complete)) {
-          await storeNightTrendRow({ scope, logic: NIGHT_TREND_LOGIC, date, changes: changes.get(date), row })
-            .catch((error) => console.warn('[night-trend-cache] keep failed:', error.message));
-        }
-      })));
+      await Promise.all(
+        missing.slice(start, start + NIGHT_TREND_BUILD_CONCURRENCY).map((date) =>
+          heavyAnalyticsLane.run(async () => {
+            const stored = await getStoredNightSummary(date, { ...query, summary_only: 'true' });
+            const row = nightTrendRowOf(date, stored);
+            rowsByDate.set(date, row);
+            if (changes?.has(date) && (!stored || stored.complete)) {
+              await storeNightTrendRow({
+                scope,
+                logic: NIGHT_TREND_LOGIC,
+                date,
+                changes: changes.get(date),
+                row,
+              }).catch((error) => console.warn('[night-trend-cache] keep failed:', error.message));
+            }
+          }),
+        ),
+      );
     }
   }
   // Dates with no stored night are dropped.
@@ -1882,13 +2179,20 @@ async function nightTrendAreaNames() {
   if (Date.now() - nightTrendAreas.at < 6 * 60 * 60_000) return nightTrendAreas.names;
   const latest = await latestStoredNightOperationDate({});
   if (!latest) return [];
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT DISTINCT d.parlimen FROM night_operation_lantern_daily d
     WHERE d.operation_date = :latest AND nullif(btrim(d.parlimen), '') IS NOT NULL
-  `, { replacements: { latest }, type: QueryTypes.SELECT });
-  const names = [...new Map(rows
-    .map((row) => [normalizeParlimenFilter(row.parlimen), row.parlimen])
-    .filter(([key]) => key)).values()];
+  `,
+    { replacements: { latest }, type: QueryTypes.SELECT },
+  );
+  const names = [
+    ...new Map(
+      rows
+        .map((row) => [normalizeParlimenFilter(row.parlimen), row.parlimen])
+        .filter(([key]) => key),
+    ).values(),
+  ];
   nightTrendAreas = { at: Date.now(), names };
   return names;
 }

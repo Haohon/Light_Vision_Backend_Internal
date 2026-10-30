@@ -9,4 +9,5 @@ export const DATABASE_TESTS = process.env.S5_DB_TESTS === '1';
 const SKIP_REASON = 'needs a database: set S5_DB_TESTS=1 (they write test rows)';
 
 // `test`, skipped without a database.
-export const databaseTest = (name, fn) => test(name, DATABASE_TESTS ? {} : { skip: SKIP_REASON }, fn);
+export const databaseTest = (name, fn) =>
+  test(name, DATABASE_TESTS ? {} : { skip: SKIP_REASON }, fn);

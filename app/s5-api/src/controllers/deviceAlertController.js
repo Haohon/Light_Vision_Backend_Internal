@@ -12,9 +12,8 @@ import {
 import { BLACKOUT_CONFIG } from '../services/blackoutClassifier.js';
 
 const ISSUE_OPEN_STATUSES = ['open', 'in_progress', 'on_hold'];
-const blackoutFreshnessCutoff = () => new Date(
-  Date.now() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000
-);
+const blackoutFreshnessCutoff = () =>
+  new Date(Date.now() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000);
 
 function applyLiveBlackoutFreshness(where) {
   where[Op.and] = [
@@ -47,7 +46,9 @@ function buildWhere(query = {}) {
     if (query[field]) where[field] = String(query[field]).trim();
   }
 
-  const status = String(query.status || '').trim().toLowerCase();
+  const status = String(query.status || '')
+    .trim()
+    .toLowerCase();
   if (status && status !== 'all') {
     where.status = status;
   }
@@ -94,20 +95,30 @@ function alertEpisodeKey(alert, alertKey) {
 function maintenanceGroupScope(alert) {
   const payload = alert.latest_payload || {};
   const parlimen = String(
-    alert.parlimen || alert.parliament || payload.parlimen || payload.parliament || 'UNKNOWN'
-  ).trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    alert.parlimen || alert.parliament || payload.parlimen || payload.parliament || 'UNKNOWN',
+  )
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
   const group = String(alert.group_id || payload.group_id || 'UNKNOWN')
-    .trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
   return `${parlimen}:${group}`;
 }
 
 function isCriticalGroupAlert(alert) {
-  const severity = String(alert.severity || '').trim().toLowerCase();
-  const type = String(alert.type || alert.event || '').trim().toLowerCase();
-  return Boolean(alert.group_id) && (
-    ['critical', 'high', 'danger', 'error'].includes(severity)
-    || type.includes('blackout')
-    || type.includes('power')
+  const severity = String(alert.severity || '')
+    .trim()
+    .toLowerCase();
+  const type = String(alert.type || alert.event || '')
+    .trim()
+    .toLowerCase();
+  return (
+    Boolean(alert.group_id) &&
+    (['critical', 'high', 'danger', 'error'].includes(severity) ||
+      type.includes('blackout') ||
+      type.includes('power'))
   );
 }
 
@@ -136,10 +147,10 @@ async function findOrCreateIssueForAlert(alert) {
     // Multiple dashboards may observe the same incident simultaneously.
     // Serialize creation by group/episode so concurrent requests cannot both
     // pass the checks below and create duplicate tickets.
-    await sequelize.query(
-      'SELECT pg_advisory_xact_lock(hashtext(:lockKey))',
-      { replacements: { lockKey }, transaction }
-    );
+    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:lockKey))', {
+      replacements: { lockKey },
+      transaction,
+    });
 
     // An incident episode can create at most one ticket, even when that ticket
     // has already been resolved and the same live incident is still visible.
@@ -169,67 +180,82 @@ async function findOrCreateIssueForAlert(alert) {
     // A new critical alert for a group belongs to its current work item.
     // Once all group tickets are resolved, a genuinely new episode is allowed
     // to create a fresh To-do ticket.
-    const existing = isGroupIncident ? await Ticket.findOne({
-      where: {
-        status: { [Op.in]: ISSUE_OPEN_STATUSES },
-        [Op.or]: [
-          { description: { [Op.like]: `%maintenance_group_scope=${groupScope}%` } },
-          {
-            [Op.and]: [
-              { site: alert.group_id },
-              { description: { [Op.notLike]: '%maintenance_group_scope=%' } },
+    const existing = isGroupIncident
+      ? await Ticket.findOne({
+          where: {
+            status: { [Op.in]: ISSUE_OPEN_STATUSES },
+            [Op.or]: [
+              { description: { [Op.like]: `%maintenance_group_scope=${groupScope}%` } },
+              {
+                [Op.and]: [
+                  { site: alert.group_id },
+                  { description: { [Op.notLike]: '%maintenance_group_scope=%' } },
+                ],
+              },
             ],
           },
-        ],
-      },
-      order: [['updatedAt', 'DESC']],
-      transaction,
-    }) : null;
+          order: [['updatedAt', 'DESC']],
+          transaction,
+        })
+      : null;
     if (existing) return { created: false, ticket: existing };
 
-    const ticket = await Ticket.create({
-      title: alertIssueTitle(alert),
-      device_id: alertDeviceId(alert),
-      site: alertSite(alert),
-      status: 'open',
-      description: alertIssueDescription(alert, alertKey),
-    }, { transaction });
+    const ticket = await Ticket.create(
+      {
+        title: alertIssueTitle(alert),
+        device_id: alertDeviceId(alert),
+        site: alertSite(alert),
+        status: 'open',
+        description: alertIssueDescription(alert, alertKey),
+      },
+      { transaction },
+    );
     return { created: true, ticket };
   });
 }
 
-const safeDerivedText = (value, fallback = '', maxLength = 180) => (
-  String(value ?? '').trim().slice(0, maxLength) || fallback
-);
+const safeDerivedText = (value, fallback = '', maxLength = 180) =>
+  String(value ?? '')
+    .trim()
+    .slice(0, maxLength) || fallback;
 
-const normalizeScopePart = (value, fallback = 'UNKNOWN') => (
-  safeDerivedText(value, fallback).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || fallback
-);
+const normalizeScopePart = (value, fallback = 'UNKNOWN') =>
+  safeDerivedText(value, fallback)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || fallback;
 
-const blackoutScopeKey = (source, parlimen, groupId) => (
-  `${normalizeScopePart(source, 'DERIVED').toLowerCase()}:${normalizeScopePart(parlimen)}:${normalizeScopePart(groupId)}`
-);
+const blackoutScopeKey = (source, parlimen, groupId) =>
+  `${normalizeScopePart(source, 'DERIVED').toLowerCase()}:${normalizeScopePart(parlimen)}:${normalizeScopePart(groupId)}`;
 
 export async function createIssueFromDerivedBlackout(req, res, next) {
   try {
     const groupId = safeDerivedText(req.body?.group_id || req.body?.target?.group_id);
     if (!groupId) return res.status(400).json({ error: 'group_id is required' });
-    const parlimen = safeDerivedText(req.body?.parlimen || req.body?.target?.parlimen, 'Unknown parliament');
+    const parlimen = safeDerivedText(
+      req.body?.parlimen || req.body?.target?.parlimen,
+      'Unknown parliament',
+    );
     const source = 'derived';
     const scopeKey = blackoutScopeKey(source, parlimen, groupId);
     const now = new Date();
     let alert = await DeviceAlert.findOne({
       where: {
         type: 'blackout',
-        scope_key: { [Op.like]: `%:${normalizeScopePart(parlimen)}:${normalizeScopePart(groupId)}` },
+        scope_key: {
+          [Op.like]: `%:${normalizeScopePart(parlimen)}:${normalizeScopePart(groupId)}`,
+        },
         status: { [Op.in]: ['active', 'acknowledged'] },
       },
       order: [['last_seen_at', 'DESC']],
     });
 
     if (!alert) {
-      const slug = (value) => safeDerivedText(value, 'UNKNOWN')
-        .toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const slug = (value) =>
+        safeDerivedText(value, 'UNKNOWN')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
       const incidentId = `BO-DERIVED-${slug(parlimen)}-${slug(groupId)}-${now.getTime()}`;
       alert = await DeviceAlert.create({
         alert_key: `blackout:derived:${slug(parlimen)}:${slug(groupId)}:${incidentId}`,
@@ -264,15 +290,21 @@ export async function createIssueFromDerivedBlackout(req, res, next) {
     }
 
     const result = await findOrCreateIssueForAlert(alert);
-    return res.status(result.created ? 201 : 200).json({ ...result, alert: deviceAlertToNotification(alert) });
+    return res
+      .status(result.created ? 201 : 200)
+      .json({ ...result, alert: deviceAlertToNotification(alert) });
   } catch (err) {
     return next(err);
   }
 }
 
 function groupView(value) {
-  const normalized = String(value || 'active').trim().toLowerCase();
-  return ['active', 'recent', 'recurring', 'archive', 'all'].includes(normalized) ? normalized : 'active';
+  const normalized = String(value || 'active')
+    .trim()
+    .toLowerCase();
+  return ['active', 'recent', 'recurring', 'archive', 'all'].includes(normalized)
+    ? normalized
+    : 'active';
 }
 
 function queryDate(value) {
@@ -293,12 +325,15 @@ export async function listBlackoutIncidentGroups(req, res, next) {
       search: `%${String(req.query.search || '').trim()}%`,
       parlimen: String(req.query.parlimen || '').trim(),
       group_id: String(req.query.group_id || '').trim(),
-      source: String(req.query.source || '').trim().toLowerCase(),
+      source: String(req.query.source || '')
+        .trim()
+        .toLowerCase(),
       date_from: queryDate(req.query.date_from),
       date_to: queryDate(req.query.date_to),
       view,
     };
-    const [result] = await sequelize.query(`
+    const [result] = await sequelize.query(
+      `
       WITH filtered AS (
         SELECT
           d.*,
@@ -363,7 +398,9 @@ export async function listBlackoutIncidentGroups(req, res, next) {
       FROM visible
       ORDER BY is_active DESC, last_activity_at DESC
       LIMIT :limit OFFSET :offset
-    `, { replacements });
+    `,
+      { replacements },
+    );
     const items = result.map(({ full_count: _count, ...item }) => item);
     const total = Number(result[0]?.full_count || 0);
     return res.json({ success: true, items, total, page, limit, view });
@@ -377,7 +414,9 @@ export async function listDeviceFaultHistory(req, res, next) {
     const page = clampInt(req.query.page, 1, 1, 1000000);
     const limit = clampInt(req.query.limit, 25, 1, 100);
     const offset = (page - 1) * limit;
-    const status = String(req.query.status || 'all').trim().toLowerCase();
+    const status = String(req.query.status || 'all')
+      .trim()
+      .toLowerCase();
     const replacements = {
       limit,
       offset,
@@ -515,7 +554,9 @@ export async function listDeviceFaultEpisodes(req, res, next) {
     const page = clampInt(req.query.page, 1, 1, 1000000);
     const limit = clampInt(req.query.limit, 25, 1, 100);
     const offset = (page - 1) * limit;
-    const identityKey = String(req.params.identityKey || '').trim().toUpperCase();
+    const identityKey = String(req.params.identityKey || '')
+      .trim()
+      .toUpperCase();
     if (!identityKey) return res.status(400).json({ error: 'identityKey is required' });
     const { count, rows } = await DeviceFaultEpisode.findAndCountAll({
       where: { identity_key: identityKey },
@@ -530,18 +571,22 @@ export async function listDeviceFaultEpisodes(req, res, next) {
     // the same orphan-aware view the list and summary use, and carry the alert
     // resolution timestamp so the row can show when it actually recovered.
     const items = rows.map((row) => row.get({ plain: true }));
-    const openAlertIds = [...new Set(
-      items.filter((item) => item.status === 'active' && item.source_alert_id)
-        .map((item) => item.source_alert_id)
-    )];
+    const openAlertIds = [
+      ...new Set(
+        items
+          .filter((item) => item.status === 'active' && item.source_alert_id)
+          .map((item) => item.source_alert_id),
+      ),
+    ];
     if (openAlertIds.length) {
       const alerts = await DeviceAlert.findAll({
         where: { id: { [Op.in]: openAlertIds } },
         attributes: ['id', 'status', 'resolved_at'],
       });
       const resolvedAlerts = new Map(
-        alerts.filter((alert) => alert.status === 'resolved')
-          .map((alert) => [alert.id, alert.resolved_at])
+        alerts
+          .filter((alert) => alert.status === 'resolved')
+          .map((alert) => [alert.id, alert.resolved_at]),
       );
       items.forEach((item) => {
         if (item.status !== 'active' || !resolvedAlerts.has(item.source_alert_id)) return;
@@ -552,9 +597,10 @@ export async function listDeviceFaultEpisodes(req, res, next) {
         if (item.recovery_seconds === null || item.recovery_seconds === undefined) {
           const started = new Date(item.started_at).getTime();
           const ended = new Date(recoveredAt).getTime();
-          item.recovery_seconds = Number.isFinite(started) && Number.isFinite(ended)
-            ? Math.max(0, Math.round((ended - started) / 1000))
-            : null;
+          item.recovery_seconds =
+            Number.isFinite(started) && Number.isFinite(ended)
+              ? Math.max(0, Math.round((ended - started) / 1000))
+              : null;
         }
       });
     }
@@ -572,7 +618,10 @@ export async function listBlackoutIncidentEpisodes(req, res, next) {
     const operationalScope = String(req.params.scopeKey || '');
     const { rows, count } = await DeviceAlert.findAndCountAll({
       where: { type: 'blackout', scope_key: { [Op.like]: `%:${operationalScope}` } },
-      order: [['first_seen_at', 'DESC'], ['id', 'DESC']],
+      order: [
+        ['first_seen_at', 'DESC'],
+        ['id', 'DESC'],
+      ],
       limit,
       offset: (page - 1) * limit,
     });
@@ -599,9 +648,10 @@ export async function listDeviceAlerts(req, res, next) {
   try {
     const limit = clampInt(req.query.limit, 100, 1, 500);
     const page = clampInt(req.query.page, 1, 1, 1000000);
-    const offset = req.query.offset !== undefined
-      ? clampInt(req.query.offset, 0, 0, 1000000)
-      : (page - 1) * limit;
+    const offset =
+      req.query.offset !== undefined
+        ? clampInt(req.query.offset, 0, 0, 1000000)
+        : (page - 1) * limit;
     const where = buildWhere(req.query);
     // An alert merged into another (a lantern's No power inside a blackout
     // group, or a duplicate) is listed through the one it was merged into.
@@ -633,16 +683,17 @@ export async function listActiveDeviceAlerts(req, res, next) {
   try {
     const limit = clampInt(req.query.limit, 100, 1, 500);
     const page = clampInt(req.query.page, 1, 1, 1000000);
-    const offset = req.query.offset !== undefined
-      ? clampInt(req.query.offset, 0, 0, 1000000)
-      : (page - 1) * limit;
+    const offset =
+      req.query.offset !== undefined
+        ? clampInt(req.query.offset, 0, 0, 1000000)
+        : (page - 1) * limit;
 
     const where = applyLiveBlackoutFreshness({
-        ...buildWhere(req.query),
-        status: { [Op.in]: ['active', 'acknowledged'] },
-        // Listed through the alert it was merged into (see listDeviceAlerts).
-        merged_into_id: null,
-      });
+      ...buildWhere(req.query),
+      status: { [Op.in]: ['active', 'acknowledged'] },
+      // Listed through the alert it was merged into (see listDeviceAlerts).
+      merged_into_id: null,
+    });
     const { rows, count } = await DeviceAlert.findAndCountAll({
       where,
       order: alertOrder(),
@@ -676,7 +727,7 @@ export async function acknowledgeDeviceAlert(req, res, next) {
     if (!alert) return res.status(404).json({ error: 'Alert not found' });
     console.log(
       `DEVICE_ALERT|action=ack|id=${alert.id}|key=${alert.alert_key || '-'}|` +
-      `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}|status=${alert.status || '-'}`
+        `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}|status=${alert.status || '-'}`,
     );
     return res.json(alert);
   } catch (err) {
@@ -690,7 +741,7 @@ export async function resolveDeviceAlert(req, res, next) {
     if (!alert) return res.status(404).json({ error: 'Alert not found' });
     console.log(
       `DEVICE_ALERT|action=resolve|id=${alert.id}|key=${alert.alert_key || '-'}|` +
-      `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}|status=${alert.status || '-'}`
+        `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}|status=${alert.status || '-'}`,
     );
     return res.json(alert);
   } catch (err) {
@@ -709,7 +760,7 @@ export async function createIssueFromDeviceAlert(req, res, next) {
 
     console.log(
       `DEVICE_ALERT|action=create_issue|id=${alert.id}|key=${alertKey}|ticket_id=${ticket.id}|` +
-      `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}`
+        `eui64=${alert.eui64 || '-'}|event_code=${alert.event_code || 'general'}`,
     );
 
     return res.status(result.created ? 201 : 200).json(result);

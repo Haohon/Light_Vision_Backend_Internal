@@ -28,7 +28,9 @@ function parseBooleanLike(value) {
   if (value === true || value === false) return value;
   if (value === 1 || value === '1') return true;
   if (value === 0 || value === '0') return false;
-  const text = String(value ?? '').trim().toLowerCase();
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
   if (['true', 'yes', 'on', 'active', 'alarm', 'triggered'].includes(text)) return true;
   if (['false', 'no', 'off', 'clear', 'cleared', 'normal', 'inactive'].includes(text)) return false;
   return null;
@@ -48,19 +50,16 @@ function normalizeSeverity(value, fallback = 'info') {
 }
 
 function normalizeState(payload = {}, alarm = false) {
-  const state = normalizeString(payload.state || payload.status || payload.alarm_state)?.toLowerCase();
+  const state = normalizeString(
+    payload.state || payload.status || payload.alarm_state,
+  )?.toLowerCase();
   if (['active', 'cleared'].includes(state)) return state;
   if (['clear', 'normal', 'ok', 'inactive', 'false'].includes(state)) return 'cleared';
   return alarm ? 'active' : 'cleared';
 }
 
 function normalizeAlarm(payload = {}) {
-  for (const value of [
-    payload.alarm,
-    payload.tilt_alarm,
-    payload.tilted,
-    payload.alert_required,
-  ]) {
+  for (const value of [payload.alarm, payload.tilt_alarm, payload.tilted, payload.alert_required]) {
     const parsed = parseBooleanLike(value);
     if (parsed !== null) return parsed;
   }
@@ -89,7 +88,8 @@ export function normalizeTiltEventPayload(payload = {}, topic = null, topicParts
   const ftdEui64 = normalizeEui64(payload.ftd_eui64 || payload.eui64 || topicParts.eui64);
   const otbrId = normalizeString(payload.otbr_id || topicParts.otbr_id);
   const eventCode = normalizeString(payload.event_code)?.toUpperCase();
-  const source = normalizeString(payload.source || payload.event_source || payload.origin) || 'node_ftd';
+  const source =
+    normalizeString(payload.source || payload.event_source || payload.origin) || 'node_ftd';
 
   const normalized = {
     type: normalizeString(payload.type) || 'tilt_alarm',
@@ -111,7 +111,9 @@ export function normalizeTiltEventPayload(payload = {}, topic = null, topicParts
     group_id: normalizeString(payload.group_id),
     msg_id: toInteger(payload.msg_id),
     seq: toInteger(payload.seq),
-    tilt_angle_deg: toNumber(payload.tilt_angle_deg ?? payload.angle_deg ?? payload.angle) ?? cdegToDeg(payload.tilt_angle_cdeg),
+    tilt_angle_deg:
+      toNumber(payload.tilt_angle_deg ?? payload.angle_deg ?? payload.angle) ??
+      cdegToDeg(payload.tilt_angle_cdeg),
     roll_deg: toNumber(payload.roll_deg) ?? cdegToDeg(payload.roll_cdeg),
     pitch_deg: toNumber(payload.pitch_deg) ?? cdegToDeg(payload.pitch_cdeg),
     mag_mg: toInteger(payload.mag_mg),

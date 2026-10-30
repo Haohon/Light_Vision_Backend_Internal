@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 
 // Until 2026-10-05 the night job judged switch-on for SELMOS lanterns only, so
 // once SELMOS stopped every lantern on the Statistics page read "No data".
-const source = await readFile(new URL('../src/services/nightOperationDailyService.js', import.meta.url), 'utf8');
+const source = await readFile(
+  new URL('../src/services/nightOperationDailyService.js', import.meta.url),
+  'utf8',
+);
 
 test('S3 / FTD lanterns are judged on switch-on, not forced to no data', () => {
   assert.doesNotMatch(source, /WHEN n\.node_class <> 'selmos' THEN 'no_data'/);
@@ -13,7 +16,10 @@ test('S3 / FTD lanterns are judged on switch-on, not forced to no data', () => {
 
 test('an S3 lamp counts as on only at lamp power, against its own switch-on time', () => {
   // S3 nodes draw 2-8 W dark and send the dim output as a bit.
-  assert.match(source, /min\(created_at\) FILTER \(WHERE coalesce\(pwr, 0\) >= :litWatts\) AS first_lit_at/);
+  assert.match(
+    source,
+    /min\(created_at\) FILTER \(WHERE coalesce\(pwr, 0\) >= :litWatts\) AS first_lit_at/,
+  );
   // The engine's lamp band, not the retired V2 setting (23 Oct).
   assert.match(source, /const S3_LIT_WATTS = LAMP_DARK_BELOW_W/);
   assert.match(source, /LEFT JOIN switch_on so ON so\.identity_key = n\.identity_key/);

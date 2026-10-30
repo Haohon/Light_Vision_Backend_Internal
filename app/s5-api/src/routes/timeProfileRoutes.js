@@ -1,5 +1,5 @@
 // s5-api/src/routes/timeProfileRoutes.js
-console.log("timeProfileRoutes.js loaded");
+console.log('timeProfileRoutes.js loaded');
 
 import { Router } from 'express';
 

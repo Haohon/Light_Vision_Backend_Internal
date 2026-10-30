@@ -36,12 +36,8 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import { isAheadOfClock } from '../utils/deviceClock.js';
 import { isLitByPower } from './engineLampBand.js';
-import {
-  DEFAULT_V2_CONFIG,
-} from './streetlightRuleEngineV2.js';
-import {
-  RULE_CATALOG,
-} from './streetlightRuleEngine.js';
+import { DEFAULT_V2_CONFIG } from './streetlightRuleEngineV2.js';
+import { RULE_CATALOG } from './streetlightRuleEngine.js';
 import {
   DEFAULT_SWITCH_ON_MINUTE,
   knownSwitchWindows,
@@ -94,7 +90,9 @@ const finiteNumber = (value) => {
 function readingMs(decision = {}, state = {}) {
   // as_of is when it reached Kafka; received_at was our consumer's processing
   // time on decisions made before 19 Oct, hours late behind a backlog.
-  const received = Date.parse(decision.as_of || decision.received_at || state.last_received_at || '');
+  const received = Date.parse(
+    decision.as_of || decision.received_at || state.last_received_at || '',
+  );
   if (Number.isFinite(received)) return received;
   return Date.parse(decision.source_timestamp || state.last_source_timestamp || '');
 }
@@ -105,20 +103,44 @@ function readingMs(decision = {}, state = {}) {
  * the timing needs the node's profile (switchOnTiming). Returns what the rest
  * of the carry needs, or null.
  */
-export function powerUpCarryCandidate({ state = {}, decision = {}, row = {}, nowMs = Date.now(), config = DEFAULT_V2_CONFIG } = {}) {
-  if (!String(state.data_source || decision.data_source || '').toUpperCase().startsWith('CANONICAL')) return null;
-  if (!PROOF_ACK_CODES.has(String(decision.ack_code || '').trim().toUpperCase())) return null;
+export function powerUpCarryCandidate({
+  state = {},
+  decision = {},
+  row = {},
+  nowMs = Date.now(),
+  config = DEFAULT_V2_CONFIG,
+} = {}) {
+  if (
+    !String(state.data_source || decision.data_source || '')
+      .toUpperCase()
+      .startsWith('CANONICAL')
+  )
+    return null;
+  if (
+    !PROOF_ACK_CODES.has(
+      String(decision.ack_code || '')
+        .trim()
+        .toUpperCase(),
+    )
+  )
+    return null;
   if (decision.quality?.classifiable !== true) return null;
   // An active fault stands exactly as the engine has it. A warning rides
   // alongside the lit state, so it does not stop the carry.
-  const activeRuleId = String(state.status || '').toUpperCase() === 'ACTIVE' ? state.active_rule_id : null;
+  const activeRuleId =
+    String(state.status || '').toUpperCase() === 'ACTIVE' ? state.active_rule_id : null;
   if (activeRuleId && !RULE_CATALOG[activeRuleId]?.isWarning) return null;
 
   const evidence = decision.evidence || {};
   const vrms = finiteNumber(evidence.vrms);
   const power = finiteNumber(evidence.power_w);
   // "Node and power OK": the message arrived on a supply inside the normal band.
-  if (vrms === null || vrms < config.voltageLowMaxExclusive || vrms > config.voltageHighMaxInclusive) return null;
+  if (
+    vrms === null ||
+    vrms < config.voltageLowMaxExclusive ||
+    vrms > config.voltageHighMaxInclusive
+  )
+    return null;
   // Already lit by its own reading (the engine's lamp band, engineLampBand.js;
   // until 23 Oct the retired V2 engine's 10 W): nothing to carry.
   if (power === null || isLitByPower(power)) return null;
@@ -127,7 +149,9 @@ export function powerUpCarryCandidate({ state = {}, decision = {}, row = {}, now
   if (!Number.isFinite(at) || isAheadOfClock(at, nowMs)) return null;
   if (nowMs - at > POWER_UP_CARRY_MAX_AGE_MS) return null;
 
-  const identityKey = String(state.identity_key || '').trim().toUpperCase();
+  const identityKey = String(state.identity_key || '')
+    .trim()
+    .toUpperCase();
   if (!identityKey) return null;
   return {
     identityKey,
@@ -148,7 +172,8 @@ export function powerUpCarryCandidate({ state = {}, decision = {}, row = {}, now
  * before that switch-on and the switch-on has been reached.
  */
 export function switchOnTiming({ powerUpAtMs, onMinute, nowMs = Date.now() }) {
-  if (onMinute === null || onMinute === undefined || !Number.isFinite(Number(onMinute))) return null;
+  if (onMinute === null || onMinute === undefined || !Number.isFinite(Number(onMinute)))
+    return null;
   let switchOnMs = mytMidnightMs(powerUpAtMs) + Number(onMinute) * 60 * 1000;
   if (switchOnMs <= powerUpAtMs) switchOnMs += DAY_MS;
   if (switchOnMs - powerUpAtMs > POWER_UP_LEAD_MS) return null;
@@ -156,9 +181,10 @@ export function switchOnTiming({ powerUpAtMs, onMinute, nowMs = Date.now() }) {
   // The night that ended before this switch-on. The night report stores the
   // night ending at 07:00 under that morning's date, so a switch-on before
   // 07:00 belongs to the previous date's night.
-  const operationDate = mytMinuteOfDay(switchOnMs) >= NIGHT_RECORD_END_MINUTE
-    ? mytDate(switchOnMs)
-    : mytDate(switchOnMs - DAY_MS);
+  const operationDate =
+    mytMinuteOfDay(switchOnMs) >= NIGHT_RECORD_END_MINUTE
+      ? mytDate(switchOnMs)
+      : mytDate(switchOnMs - DAY_MS);
   return { switchOnMs, operationDate };
 }
 
@@ -169,12 +195,18 @@ export function switchOnTiming({ powerUpAtMs, onMinute, nowMs = Date.now() }) {
 export function carriedStateFromPreviousCycle(ending, config = DEFAULT_V2_CONFIG) {
   if (!ending) return null;
   // The night ended in a fault (or a pending one): nothing to vouch for.
-  const endRule = String(ending.end_active_rule_id || '').trim().toUpperCase();
+  const endRule = String(ending.end_active_rule_id || '')
+    .trim()
+    .toUpperCase();
   if (endRule && !RULE_CATALOG[endRule]?.isWarning) return null;
   // Seen lit at the end, by the same proof that clears a lamp fault.
   const power = finiteNumber(ending.last_power_w);
   if (power === null || power <= config.lanternClearPowerMinExclusive) return null;
-  return String(ending.last_command || '').trim().toUpperCase() === 'DIM' ? 'dim' : 'on';
+  return String(ending.last_command || '')
+    .trim()
+    .toUpperCase() === 'DIM'
+    ? 'dim'
+    : 'on';
 }
 
 /*
@@ -212,7 +244,8 @@ async function loadPreviousCycleEndings(operationDate, identityKeys, nowMs) {
     else missing.push(key);
   }
   if (missing.length) {
-    const rows = await sequelize.query(`
+    const rows = await sequelize.query(
+      `
       SELECT upper(identity_key) AS identity_key,
         classification_evidence #>> '{final_lifecycle,latest_decision,evidence,power_w}' AS last_power_w,
         classification_evidence #>> '{final_lifecycle,latest_decision,effective_command}' AS last_command,
@@ -222,7 +255,9 @@ async function loadPreviousCycleEndings(operationDate, identityKeys, nowMs) {
       WHERE operation_date = :operationDate
         AND classification_authority = 'streetlight_rule_engine_v2'
         AND upper(identity_key) IN (:keys)
-    `, { replacements: { operationDate, keys: missing }, type: QueryTypes.SELECT });
+    `,
+      { replacements: { operationDate, keys: missing }, type: QueryTypes.SELECT },
+    );
     const byKey = new Map(rows.map((row) => [row.identity_key, row]));
     for (const key of missing) {
       const ending = byKey.get(key) || null;
@@ -239,12 +274,15 @@ async function loadPreviousCycleEndings(operationDate, identityKeys, nowMs) {
  * which overviewStatusForFeature honours after its fault checks, and
  * row.power_up_carry (the proof message's time) for the browser.
  */
-export async function applyPowerUpCarryOver(candidates = [], {
-  nowMs = Date.now(),
-  config = DEFAULT_V2_CONFIG,
-  loadEndings = loadPreviousCycleEndings,
-  switchOnMinutes = knownSwitchOnMinutes,
-} = {}) {
+export async function applyPowerUpCarryOver(
+  candidates = [],
+  {
+    nowMs = Date.now(),
+    config = DEFAULT_V2_CONFIG,
+    loadEndings = loadPreviousCycleEndings,
+    switchOnMinutes = knownSwitchOnMinutes,
+  } = {},
+) {
   if (!candidates.length) return 0;
   const minutes = switchOnMinutes(candidates, { nowMs });
   const byDate = new Map();

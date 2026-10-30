@@ -5,8 +5,13 @@ import { DEFAULT_SWITCH_ON_MINUTE, resolveSwitchWindow } from './nodeSwitchWindo
 import { LAMP_DARK_BELOW_W } from './engineLampBand.js';
 
 const MY_TIMEZONE = 'Asia/Kuala_Lumpur';
-const HEARTBEAT_SEGMENT_CAP_MINUTES = Number(process.env.NIGHT_DAILY_HEARTBEAT_SEGMENT_CAP_MINUTES || 30);
-const SWITCH_ON_GRACE_MINUTES = Math.max(0, Number(process.env.NIGHT_SWITCH_ON_GRACE_MINUTES || 120));
+const HEARTBEAT_SEGMENT_CAP_MINUTES = Number(
+  process.env.NIGHT_DAILY_HEARTBEAT_SEGMENT_CAP_MINUTES || 30,
+);
+const SWITCH_ON_GRACE_MINUTES = Math.max(
+  0,
+  Number(process.env.NIGHT_SWITCH_ON_GRACE_MINUTES || 120),
+);
 // An S3 lamp counts as switched on from this reading power -- the engine's
 // lamp band (engineLampBand.js; below it the lamp is "not lighting"). S3 nodes
 // draw 2-14 W while dark and send the dim output as a 0/1 bit, so the generic
@@ -23,7 +28,8 @@ const S3_LIT_WATTS = LAMP_DARK_BELOW_W;
  * SELMOS lanterns only, so once SELMOS stopped every lantern read "No data".
  */
 async function expectedSwitchOnTimes(operationDate, transaction) {
-  const nodes = await sequelize.query(`
+  const nodes = await sequelize.query(
+    `
     SELECT DISTINCT ON (identity_key) identity_key, lantern_id, eui64, node_id, group_id
     FROM (
       SELECT coalesce(nullif(btrim(lantern_id), ''), nullif(btrim(eui64), ''), nullif(btrim(node_id), '')) AS identity_key,
@@ -35,7 +41,9 @@ async function expectedSwitchOnTimes(operationDate, transaction) {
       FROM otbrs
     ) catalog
     WHERE identity_key IS NOT NULL
-  `, { type: QueryTypes.SELECT, transaction });
+  `,
+    { type: QueryTypes.SELECT, transaction },
+  );
   const evening = addDaysToMalaysiaDate(operationDate, -1);
   const times = [];
   for (const node of nodes) {
@@ -46,18 +54,28 @@ async function expectedSwitchOnTimes(operationDate, transaction) {
       group_id: node.group_id || null,
     });
     const onMinute = Number(window?.onMinute);
-    if (window?.onMinute === null || window?.onMinute === undefined || !Number.isFinite(onMinute)) continue;
+    if (window?.onMinute === null || window?.onMinute === undefined || !Number.isFinite(onMinute))
+      continue;
     // An evening switch-on falls on the evening's date, an after-midnight one
     // on the morning's.
     const date = onMinute >= 12 * 60 ? evening : operationDate;
     const at = new Date(Date.parse(`${date}T00:00:00+08:00`) + onMinute * 60 * 1000);
     // The morning switch-off bounds early off: a cut after it is the schedule.
     const offMinute = Number(window?.offMinute);
-    const offAt = window?.offMinute !== null && window?.offMinute !== undefined
-      && Number.isFinite(offMinute) && offMinute < 12 * 60
-      ? new Date(Date.parse(`${operationDate}T00:00:00+08:00`) + offMinute * 60 * 1000).toISOString()
-      : null;
-    times.push({ identity_key: node.identity_key, expected_on_at: at.toISOString(), expected_off_at: offAt });
+    const offAt =
+      window?.offMinute !== null &&
+      window?.offMinute !== undefined &&
+      Number.isFinite(offMinute) &&
+      offMinute < 12 * 60
+        ? new Date(
+            Date.parse(`${operationDate}T00:00:00+08:00`) + offMinute * 60 * 1000,
+          ).toISOString()
+        : null;
+    times.push({
+      identity_key: node.identity_key,
+      expected_on_at: at.toISOString(),
+      expected_off_at: offAt,
+    });
   }
   return times;
 }
@@ -68,10 +86,12 @@ function malaysiaDateParts(date = new Date()) {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(date).reduce((acc, part) => {
-    acc[part.type] = part.value;
-    return acc;
-  }, {});
+  })
+    .formatToParts(date)
+    .reduce((acc, part) => {
+      acc[part.type] = part.value;
+      return acc;
+    }, {});
 }
 
 export function formatMalaysiaDate(date = new Date()) {
@@ -81,7 +101,7 @@ export function formatMalaysiaDate(date = new Date()) {
 
 export function addDaysToMalaysiaDate(dateText, days) {
   const base = new Date(`${dateText}T00:00:00.000+08:00`);
-  return formatMalaysiaDate(new Date(base.getTime() + (days * 24 * 60 * 60 * 1000)));
+  return formatMalaysiaDate(new Date(base.getTime() + days * 24 * 60 * 60 * 1000));
 }
 
 export function resolveOperationDate(value) {
@@ -132,13 +152,17 @@ export async function generateNightOperationDaily(options = {}) {
   };
 }
 
-export async function generateNightOperationDailyForDate(operationDate, { transaction = null } = {}) {
+export async function generateNightOperationDailyForDate(
+  operationDate,
+  { transaction = null } = {},
+) {
   const { from, to } = nightWindowForOperationDate(operationDate);
   const earlyOffFrom = new Date(`${operationDate}T05:00:00.000+08:00`);
   const earlyOffTo = new Date(`${operationDate}T07:00:00.000+08:00`);
   const switchOnTimes = await expectedSwitchOnTimes(operationDate, transaction);
 
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     WITH switch_on AS (
       SELECT identity_key, expected_on_at, expected_off_at
       FROM jsonb_to_recordset(CAST(:switchOn AS jsonb)) AS s(identity_key text, expected_on_at timestamptz, expected_off_at timestamptz)
@@ -930,24 +954,29 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       count(*) FILTER (WHERE worst_state = 'blackout')::int AS blackout,
       count(*) FILTER (WHERE worst_state = 'no_data')::int AS no_data
     FROM upserted
-  `, {
-    replacements: {
-      operationDate,
-      from,
-      to,
-      // Lit from the engine's 15 W (engineLampBand.js), not a line of its own.
-      lampLitFromWatts: LAMP_DARK_BELOW_W,
-      litWatts: S3_LIT_WATTS,
-      defaultSwitchOnAt: new Date(Date.parse(`${addDaysToMalaysiaDate(operationDate, -1)}T00:00:00+08:00`) + DEFAULT_SWITCH_ON_MINUTE * 60 * 1000),
-      switchOn: JSON.stringify(switchOnTimes),
-      switchOnGraceMinutes: SWITCH_ON_GRACE_MINUTES,
-      segmentCapMinutes: HEARTBEAT_SEGMENT_CAP_MINUTES,
-      earlyOffFrom,
-      earlyOffTo,
+  `,
+    {
+      replacements: {
+        operationDate,
+        from,
+        to,
+        // Lit from the engine's 15 W (engineLampBand.js), not a line of its own.
+        lampLitFromWatts: LAMP_DARK_BELOW_W,
+        litWatts: S3_LIT_WATTS,
+        defaultSwitchOnAt: new Date(
+          Date.parse(`${addDaysToMalaysiaDate(operationDate, -1)}T00:00:00+08:00`) +
+            DEFAULT_SWITCH_ON_MINUTE * 60 * 1000,
+        ),
+        switchOn: JSON.stringify(switchOnTimes),
+        switchOnGraceMinutes: SWITCH_ON_GRACE_MINUTES,
+        segmentCapMinutes: HEARTBEAT_SEGMENT_CAP_MINUTES,
+        earlyOffFrom,
+        earlyOffTo,
+      },
+      type: QueryTypes.SELECT,
+      transaction,
     },
-    type: QueryTypes.SELECT,
-    transaction,
-  });
+  );
 
   const summary = rows[0] || {};
   const v2Replay = await replayNightOperationV2ForDate(operationDate, {
@@ -980,14 +1009,15 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
     node_fault: Number(v2Counts.node_fault || 0),
     day_burner: Number(v2Counts.day_burner || 0),
     asset_fault: Number(v2Counts.asset_fault || 0),
-    fault: Number(v2Counts.critical || 0)
-      + Number(v2Counts.blackout || 0)
-      + Number(v2Counts.lantern_fault || 0)
-      + Number(v2Counts.supply_fault || 0)
-      + Number(v2Counts.sensor_fault || 0)
-      + Number(v2Counts.node_fault || 0)
-      + Number(v2Counts.day_burner || 0)
-      + Number(v2Counts.asset_fault || 0),
+    fault:
+      Number(v2Counts.critical || 0) +
+      Number(v2Counts.blackout || 0) +
+      Number(v2Counts.lantern_fault || 0) +
+      Number(v2Counts.supply_fault || 0) +
+      Number(v2Counts.sensor_fault || 0) +
+      Number(v2Counts.node_fault || 0) +
+      Number(v2Counts.day_burner || 0) +
+      Number(v2Counts.asset_fault || 0),
     power_loss: Number(v2Counts.critical || 0),
     blackout: Number(v2Counts.blackout || 0),
     no_data: Number(v2Counts.no_data || 0),

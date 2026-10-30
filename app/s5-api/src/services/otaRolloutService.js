@@ -9,7 +9,17 @@ import { isFtdOtaParentOtbrTarget } from './otaParentOtbrSupport.js';
 
 const ACTIVE_ATTEMPT_STATUSES = ['publishing', 'received', 'downloading', 'verifying', 'rebooting'];
 const TERMINAL_ATTEMPT_STATUSES = ['succeeded', 'failed', 'rejected'];
-const VALID_DEVICE_STATUSES = ['received', 'downloading', 'verifying', 'rebooting', 'failed', 'rejected', 'valid', 'rolled_back', 'unreachable'];
+const VALID_DEVICE_STATUSES = [
+  'received',
+  'downloading',
+  'verifying',
+  'rebooting',
+  'failed',
+  'rejected',
+  'valid',
+  'rolled_back',
+  'unreachable',
+];
 const SUPPORTED_FTD_HW = 'esp32-c6';
 const DEFAULT_FTD_CHUNK_SIZE = 512;
 const ATTEMPT_INSERT_BATCH_SIZE = 1000;
@@ -77,7 +87,9 @@ async function publishFtdOtaUpdate({
 }
 
 function envFlag(name) {
-  const value = String(process.env[name] || '').trim().toLowerCase();
+  const value = String(process.env[name] || '')
+    .trim()
+    .toLowerCase();
   return ['1', 'true', 'yes', 'on'].includes(value);
 }
 
@@ -97,7 +109,10 @@ function normalizeOtbrIds(body) {
 }
 
 function normalizeTargetClass(value) {
-  const raw = String(value || 'node-otbr').trim().toLowerCase().replace(/_/g, '-');
+  const raw = String(value || 'node-otbr')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
   if (['node-ftd', 'ftd', 'snode', 'ftd-eui64', 'ftd-eui64-list'].includes(raw)) return 'node-ftd';
   return 'node-otbr';
 }
@@ -123,7 +138,9 @@ function parseDateEnd(value) {
 }
 
 function historyDateWhere({ range, from, to }) {
-  const normalizedRange = String(range || '30d').trim().toLowerCase();
+  const normalizedRange = String(range || '30d')
+    .trim()
+    .toLowerCase();
   const createdAt = {};
   const now = Date.now();
 
@@ -141,12 +158,20 @@ function historyDateWhere({ range, from, to }) {
 }
 
 function normalizeEui64(value) {
-  const cleaned = String(value || '').replace(/[^a-fA-F0-9]/g, '').toUpperCase();
+  const cleaned = String(value || '')
+    .replace(/[^a-fA-F0-9]/g, '')
+    .toUpperCase();
   return cleaned.length > 0 ? cleaned : null;
 }
 
 function normalizeFtdEui64s(body) {
-  const raw = body.ftd_eui64s || body.ftdEui64s || body.targets || body.target_values || body.targetValues || [];
+  const raw =
+    body.ftd_eui64s ||
+    body.ftdEui64s ||
+    body.targets ||
+    body.target_values ||
+    body.targetValues ||
+    [];
   const values = Array.isArray(raw) ? raw : [raw];
   const seen = new Set();
 
@@ -161,7 +186,9 @@ function normalizeFtdEui64s(body) {
 }
 
 function normalizeSelectionMode(body) {
-  const raw = String(body.selection_mode || body.selectionMode || '').trim().toLowerCase();
+  const raw = String(body.selection_mode || body.selectionMode || '')
+    .trim()
+    .toLowerCase();
   if (raw === 'filter' || body.target_filter || body.targetFilter) return 'filter';
   return 'selected';
 }
@@ -179,7 +206,9 @@ async function bulkCreateAttempts(rows) {
 function assertCommonFirmwareRequest(body) {
   const version = String(body.version || '').trim();
   const url = String(body.url || '').trim();
-  const sha256 = String(body.sha256 || '').trim().toLowerCase();
+  const sha256 = String(body.sha256 || '')
+    .trim()
+    .toLowerCase();
 
   if (!version) {
     const err = new Error('version is required');
@@ -196,7 +225,9 @@ function assertCommonFirmwareRequest(body) {
   if (!/^https:\/\//i.test(url)) {
     const allowHttp = envFlag('OTA_ALLOW_INSECURE_HTTP_DEV');
     if (!allowHttp || !/^http:\/\//i.test(url)) {
-      const err = new Error('url must start with https:// unless OTA_ALLOW_INSECURE_HTTP_DEV is enabled for http://');
+      const err = new Error(
+        'url must start with https:// unless OTA_ALLOW_INSECURE_HTTP_DEV is enabled for http://',
+      );
       err.status = 400;
       throw err;
     }
@@ -235,7 +266,9 @@ function assertValidFtdRequest(body) {
   const targetFilter = normalizeFilterSnapshot(body.target_filter || body.targetFilter || {});
   const size = Number(body.size || body.image_size || body.imageSize);
   const chunkSize = Number(body.chunk_size || body.chunkSize || DEFAULT_FTD_CHUNK_SIZE);
-  const hw = String(body.hw || '').trim().toLowerCase();
+  const hw = String(body.hw || '')
+    .trim()
+    .toLowerCase();
   const imageId = String(body.image_id || body.imageId || '').trim();
 
   if (selectionMode === 'selected' && ftdEui64s.length === 0) {
@@ -312,21 +345,36 @@ async function refreshJobProgress(jobId) {
   const completed = attempts.length > 0 && success.length === attempts.length;
   const previousRollout = job?.rollout && typeof job.rollout === 'object' ? job.rollout : {};
 
-  await OtaJob.update({
-    status: completed ? 'completed' : paused ? 'failed' : fail.length > 0 && active.length === 0 ? 'failed' : 'running',
-    progress: { success, fail, pending, active },
-    rollout: {
-      ...previousRollout,
-      status: completed ? 'completed' : paused ? 'paused' : fail.length > 0 ? 'failed' : 'running',
-      total: attempts.length,
-      success: success.length,
-      fail: fail.length,
-      pending: pending.length,
-      active: active.length,
+  await OtaJob.update(
+    {
+      status: completed
+        ? 'completed'
+        : paused
+          ? 'failed'
+          : fail.length > 0 && active.length === 0
+            ? 'failed'
+            : 'running',
+      progress: { success, fail, pending, active },
+      rollout: {
+        ...previousRollout,
+        status: completed
+          ? 'completed'
+          : paused
+            ? 'paused'
+            : fail.length > 0
+              ? 'failed'
+              : 'running',
+        total: attempts.length,
+        success: success.length,
+        fail: fail.length,
+        pending: pending.length,
+        active: active.length,
+      },
     },
-  }, {
-    where: { id: jobId },
-  });
+    {
+      where: { id: jobId },
+    },
+  );
 }
 
 async function publishNextAttempt(jobId) {
@@ -437,20 +485,24 @@ export async function createOtaRollout(body) {
     },
   });
 
-  await Promise.all(request.otbrIds.map((otbrId, index) => OtaAttempt.create({
-    job_id: job.id,
-    otbr_id: otbrId,
-    target_class: 'node-otbr',
-    target_type: 'otbr_id',
-    target_value: otbrId,
-    parent_otbr_id: otbrId,
-    sequence: index,
-    version: request.version,
-    url: request.url,
-    sha256: request.sha256,
-    force: request.force,
-    status: 'pending',
-  })));
+  await Promise.all(
+    request.otbrIds.map((otbrId, index) =>
+      OtaAttempt.create({
+        job_id: job.id,
+        otbr_id: otbrId,
+        target_class: 'node-otbr',
+        target_type: 'otbr_id',
+        target_value: otbrId,
+        parent_otbr_id: otbrId,
+        sequence: index,
+        version: request.version,
+        url: request.url,
+        sha256: request.sha256,
+        force: request.force,
+        status: 'pending',
+      }),
+    ),
+  );
 
   await publishNextAttempt(job.id);
   return loadJob(job.id);
@@ -497,12 +549,18 @@ async function createFtdOtaRollout(body) {
     throw err;
   }
 
-  const parentOtbrIds = [...new Set(orderedDevices
-    .map((device) => String(plainValue(device, 'otbr_id') || '').trim())
-    .filter(isFtdOtaParentOtbrTarget))];
+  const parentOtbrIds = [
+    ...new Set(
+      orderedDevices
+        .map((device) => String(plainValue(device, 'otbr_id') || '').trim())
+        .filter(isFtdOtaParentOtbrTarget),
+    ),
+  ];
 
   if (parentOtbrIds.length === 0) {
-    const err = new Error('FTD target(s) without parent OTBR: no eligible parent OTBR IDs were provided');
+    const err = new Error(
+      'FTD target(s) without parent OTBR: no eligible parent OTBR IDs were provided',
+    );
     err.status = 400;
     throw err;
   }
@@ -539,30 +597,32 @@ async function createFtdOtaRollout(body) {
     },
   });
 
-  await bulkCreateAttempts(orderedDevices.map((device, index) => {
-    const eui64 = normalizeEui64(plainValue(device, 'eui64'));
-    const parentOtbrId = String(plainValue(device, 'otbr_id') || '').trim();
-    return {
-      job_id: job.id,
-      otbr_id: parentOtbrId,
-      target_class: 'node-ftd',
-      target_type: 'ftd_eui64',
-      target_value: eui64,
-      parent_otbr_id: parentOtbrId,
-      node_id: plainValue(device, 'node_id') || null,
-      group_id: plainValue(device, 'group_id') || null,
-      sequence: index,
-      version: request.version,
-      url: request.url,
-      sha256: request.sha256,
-      image_size: request.size,
-      hw: request.hw,
-      image_id: request.imageId,
-      chunk_size: request.chunkSize,
-      force: request.force,
-      status: 'pending',
-    };
-  }));
+  await bulkCreateAttempts(
+    orderedDevices.map((device, index) => {
+      const eui64 = normalizeEui64(plainValue(device, 'eui64'));
+      const parentOtbrId = String(plainValue(device, 'otbr_id') || '').trim();
+      return {
+        job_id: job.id,
+        otbr_id: parentOtbrId,
+        target_class: 'node-ftd',
+        target_type: 'ftd_eui64',
+        target_value: eui64,
+        parent_otbr_id: parentOtbrId,
+        node_id: plainValue(device, 'node_id') || null,
+        group_id: plainValue(device, 'group_id') || null,
+        sequence: index,
+        version: request.version,
+        url: request.url,
+        sha256: request.sha256,
+        image_size: request.size,
+        hw: request.hw,
+        image_id: request.imageId,
+        chunk_size: request.chunkSize,
+        force: request.force,
+        status: 'pending',
+      };
+    }),
+  );
 
   const targetsByParent = new Map();
   for (const device of orderedDevices) {
@@ -583,11 +643,15 @@ async function createFtdOtaRollout(body) {
       },
     });
 
-    await Promise.all(attempts.map((attempt) => attempt.update({
-      status: 'publishing',
-      detail: 'publishing FTD OTA command to parent OTBR',
-      progress: 0,
-    })));
+    await Promise.all(
+      attempts.map((attempt) =>
+        attempt.update({
+          status: 'publishing',
+          detail: 'publishing FTD OTA command to parent OTBR',
+          progress: 0,
+        }),
+      ),
+    );
 
     try {
       const published = await publishFtdOtaUpdate({
@@ -603,17 +667,25 @@ async function createFtdOtaRollout(body) {
         force: request.force,
       });
 
-      await Promise.all(attempts.map((attempt) => attempt.update({
-        detail: 'FTD OTA command published to parent OTBR',
-        topic: published.topic,
-        published_at: new Date(),
-      })));
+      await Promise.all(
+        attempts.map((attempt) =>
+          attempt.update({
+            detail: 'FTD OTA command published to parent OTBR',
+            topic: published.topic,
+            published_at: new Date(),
+          }),
+        ),
+      );
     } catch (err) {
-      await Promise.all(attempts.map((attempt) => attempt.update({
-        status: 'failed',
-        detail: `MQTT publish failed: ${err.message}`,
-        completed_at: new Date(),
-      })));
+      await Promise.all(
+        attempts.map((attempt) =>
+          attempt.update({
+            status: 'failed',
+            detail: `MQTT publish failed: ${err.message}`,
+            completed_at: new Date(),
+          }),
+        ),
+      );
     }
   }
 
@@ -634,7 +706,9 @@ export async function listOtaRollouts({
   const currentPage = clampInt(page, 1, 1, 100000);
   const whereClause = {};
   const dateWhere = historyDateWhere({ range, from, to });
-  const normalizedStatus = String(status || '').trim().toLowerCase();
+  const normalizedStatus = String(status || '')
+    .trim()
+    .toLowerCase();
   const normalizedTargetClass = targetClass ? normalizeTargetClass(targetClass) : '';
 
   if (dateWhere) whereClause.createdAt = dateWhere;
@@ -678,10 +752,14 @@ export async function handleOtaStatusMessage(topic, payload, io = null) {
   if (!payload || payload.event !== 'ota_update_status') return false;
 
   const otbrId = String(payload.otbr_id || topic.split('/')[2] || '').trim();
-  const targetClass = normalizeTargetClass(payload.node_class || payload.target_class || payload.target_type || payload.target);
+  const targetClass = normalizeTargetClass(
+    payload.node_class || payload.target_class || payload.target_type || payload.target,
+  );
   const targetValue = normalizeEui64(payload.target_value || payload.eui64 || payload.ftd_eui64);
   const version = String(payload.version || '').trim();
-  const deviceStatus = String(payload.status || payload.state || '').trim().toLowerCase();
+  const deviceStatus = String(payload.status || payload.state || '')
+    .trim()
+    .toLowerCase();
 
   if (!otbrId || !VALID_DEVICE_STATUSES.includes(deviceStatus)) {
     return false;
@@ -727,7 +805,9 @@ export async function handleOtaStatusMessage(topic, payload, io = null) {
     detail: payload.detail || payload.reason || attempt.detail,
     raw_status: payload,
     last_status_at: new Date(),
-    completed_at: TERMINAL_ATTEMPT_STATUSES.includes(mappedStatus) ? new Date() : attempt.completed_at,
+    completed_at: TERMINAL_ATTEMPT_STATUSES.includes(mappedStatus)
+      ? new Date()
+      : attempt.completed_at,
   });
 
   await refreshJobProgress(attempt.job_id);

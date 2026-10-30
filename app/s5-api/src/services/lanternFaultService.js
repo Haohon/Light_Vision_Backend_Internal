@@ -13,13 +13,18 @@ import {
   LANTERN_FAULT_CONFIG,
   nextFaultLifecycle,
 } from './lanternFaultClassifier.js';
-export { classifyLanternFault, FAULT_LABELS, LANTERN_FAULT_CONFIG, nextFaultLifecycle } from './lanternFaultClassifier.js';
+export {
+  classifyLanternFault,
+  FAULT_LABELS,
+  LANTERN_FAULT_CONFIG,
+  nextFaultLifecycle,
+} from './lanternFaultClassifier.js';
 
 export function canonicalLanternIdentity(values = {}) {
-  const value = values.lantern_id || values.lanternId || values.eui64 || values.node_id || values.otbr_id;
+  const value =
+    values.lantern_id || values.lanternId || values.eui64 || values.node_id || values.otbr_id;
   return value == null ? null : String(value).trim().toUpperCase() || null;
 }
-
 
 export async function persistManualLanternExpectation(device, command, dim) {
   const identityKey = canonicalLanternIdentity(device);
@@ -28,7 +33,8 @@ export async function persistManualLanternExpectation(device, command, dim) {
     await LanternCommandExpectation.destroy({ where: { identity_key: identityKey } });
     return null;
   }
-  const expectedPwm = command === 'turn_off' ? 0 : command === 'turn_on' ? finite(dim) ?? 100 : finite(dim);
+  const expectedPwm =
+    command === 'turn_off' ? 0 : command === 'turn_on' ? (finite(dim) ?? 100) : finite(dim);
   if (expectedPwm === null) return null;
   const payload = {
     identity_key: identityKey,
@@ -64,7 +70,11 @@ async function resolveExpectedPwm(identity, at) {
   }
   try {
     const profile = await getExpectedProfileState({ ...identity, at });
-    return { expected_pwm: finite(profile.expected_brightness), source: profile.profile_source, changed_at: null };
+    return {
+      expected_pwm: finite(profile.expected_brightness),
+      source: profile.profile_source,
+      changed_at: null,
+    };
   } catch {
     return { expected_pwm: null, source: 'unknown', changed_at: null };
   }
@@ -72,14 +82,18 @@ async function resolveExpectedPwm(identity, at) {
 
 export async function resolveExpectedLanternState(values = {}, at = new Date()) {
   const identityKey = canonicalLanternIdentity(values);
-  if (!identityKey) return { expected_pwm: null, expected_on: null, source: 'unknown', changed_at: null };
-  const expected = await resolveExpectedPwm({
-    identity_key: identityKey,
-    lantern_id: values.lantern_id || null,
-    eui64: values.eui64 || null,
-    node_id: values.node_id || null,
-    group_id: values.group_id || null,
-  }, at);
+  if (!identityKey)
+    return { expected_pwm: null, expected_on: null, source: 'unknown', changed_at: null };
+  const expected = await resolveExpectedPwm(
+    {
+      identity_key: identityKey,
+      lantern_id: values.lantern_id || null,
+      eui64: values.eui64 || null,
+      node_id: values.node_id || null,
+      group_id: values.group_id || null,
+    },
+    at,
+  );
   return {
     ...expected,
     expected_on: expected.expected_pwm == null ? null : expected.expected_pwm > 0,
@@ -153,7 +167,9 @@ async function activateAlert(identity, code, classification, now, io) {
 
 async function resolveAlert(identity, code, classification, now, io) {
   if (!code) return;
-  const alert = await DeviceAlert.findOne({ where: { alert_key: `lantern_fault:${identity.identity_key}:${code}` } });
+  const alert = await DeviceAlert.findOne({
+    where: { alert_key: `lantern_fault:${identity.identity_key}:${code}` },
+  });
   if (!alert || alert.status === 'resolved') return;
   await alert.update({
     ...alertPayload(identity, code, classification, now, false),
@@ -164,7 +180,10 @@ async function resolveAlert(identity, code, classification, now, io) {
   io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
 }
 
-export async function evaluateAndPersistLanternFault(values = {}, { io = null, now = new Date() } = {}) {
+export async function evaluateAndPersistLanternFault(
+  values = {},
+  { io = null, now = new Date() } = {},
+) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required');
   const identity = {
@@ -188,7 +207,8 @@ export async function evaluateAndPersistLanternFault(values = {}, { io = null, n
     expected_pwm: expected.expected_pwm,
     rated_power_w: ratedPower,
     now,
-    in_settling_grace: Number.isFinite(changedAtMs) &&
+    in_settling_grace:
+      Number.isFinite(changedAtMs) &&
       now.getTime() - changedAtMs < LANTERN_FAULT_CONFIG.settlingGraceSeconds * 1000,
   });
   const [state] = await LanternFaultState.findOrCreate({
@@ -197,12 +217,15 @@ export async function evaluateAndPersistLanternFault(values = {}, { io = null, n
   });
 
   const heartbeatTsMs = finite(values.ts_ms ?? values.ts ?? values.timestamp ?? values.time_stamp);
-  const duplicateHeartbeat = heartbeatTsMs !== null && Number(state.last_heartbeat_ts_ms) === heartbeatTsMs;
+  const duplicateHeartbeat =
+    heartbeatTsMs !== null && Number(state.last_heartbeat_ts_ms) === heartbeatTsMs;
   const transition = duplicateHeartbeat
     ? { ...state.get({ plain: true }), action: 'held', activate_code: null, resolve_code: null }
     : nextFaultLifecycle(state.get({ plain: true }), classification);
-  if (transition.resolve_code) await resolveAlert(identity, transition.resolve_code, classification, now, io);
-  if (transition.activate_code) await activateAlert(identity, transition.activate_code, classification, now, io);
+  if (transition.resolve_code)
+    await resolveAlert(identity, transition.resolve_code, classification, now, io);
+  if (transition.activate_code)
+    await activateAlert(identity, transition.activate_code, classification, now, io);
   if (transition.action === 'updated' && transition.active_code) {
     await activateAlert(identity, transition.active_code, classification, now, io);
   }
@@ -211,7 +234,11 @@ export async function evaluateAndPersistLanternFault(values = {}, { io = null, n
     active_code: transition.active_code,
     active_label: transition.active_code ? FAULT_LABELS[transition.active_code] : null,
     status: transition.status,
-    first_seen_at: transition.activate_code ? now : transition.resolve_code ? null : state.first_seen_at,
+    first_seen_at: transition.activate_code
+      ? now
+      : transition.resolve_code
+        ? null
+        : state.first_seen_at,
     candidate_code: transition.candidate_code,
     candidate_count: transition.candidate_count,
     normal_count: transition.normal_count,
@@ -226,9 +253,10 @@ export async function evaluateAndPersistLanternFault(values = {}, { io = null, n
   });
 
   const active = state.active_code != null;
-  const mainsAvailable = classification.measurements.vrms !== null
-    ? classification.measurements.vrms >= LANTERN_FAULT_CONFIG.voltageMin
-    : null;
+  const mainsAvailable =
+    classification.measurements.vrms !== null
+      ? classification.measurements.vrms >= LANTERN_FAULT_CONFIG.voltageMin
+      : null;
   return {
     ...classification,
     lantern_fault_code: state.active_code,
@@ -244,11 +272,13 @@ export async function evaluateAndPersistLanternFault(values = {}, { io = null, n
     lantern_state_source: 'measured_v04',
     lantern_fault: active ? 1 : 0,
     lantern_status: active ? 'FAULTY' : 'HEALTHY',
-    lantern_warning: !active && classification.classification_code ? classification.classification_code : null,
+    lantern_warning:
+      !active && classification.classification_code ? classification.classification_code : null,
     lamp_state: active ? 'fault' : classification.actual_state.toLowerCase(),
     isFaultyLantern: active,
     is_lamp_on: classification.actual_state === 'ON',
-    expected_lamp_on: classification.expected_state === 'UNKNOWN' ? null : classification.expected_state === 'ON',
+    expected_lamp_on:
+      classification.expected_state === 'UNKNOWN' ? null : classification.expected_state === 'ON',
     mains_available: mainsAvailable,
     measurement_valid_for_fault: classification.classification_reason !== 'invalid_measurement',
     is_daylight_burner: classification.classification_code === 'LF-02',

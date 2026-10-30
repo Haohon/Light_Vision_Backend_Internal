@@ -28,10 +28,11 @@ const normString = (value) => String(value ?? '').trim();
 const normUpper = (value) => normString(value).toUpperCase();
 
 const normEui64 = (value) =>
-  normString(value).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  normString(value)
+    .replace(/[^0-9a-fA-F]/g, '')
+    .toUpperCase();
 
-export const groupProfileOwnerKey = (groupId) =>
-  `__GROUP__:${normUpper(groupId)}`;
+export const groupProfileOwnerKey = (groupId) => `__GROUP__:${normUpper(groupId)}`;
 
 function modelHasAttribute(model, attrName) {
   return Boolean(model?.rawAttributes?.[attrName]);
@@ -85,7 +86,9 @@ function clampInt(value, min, max, fallback) {
 function stageFromLegacyTime(stage = {}) {
   if (!stage?.time) return stage;
 
-  const [hRaw, mRaw] = String(stage.time || '00:00').split(':').map(Number);
+  const [hRaw, mRaw] = String(stage.time || '00:00')
+    .split(':')
+    .map(Number);
 
   return {
     ...stage,
@@ -101,9 +104,7 @@ function defaultStageForKey(key) {
 function normalizeStage(key, stage = {}) {
   const def = defaultStageForKey(key);
   const source = stageFromLegacyTime(
-    stage && typeof stage === 'object' && !Array.isArray(stage)
-      ? stage
-      : {}
+    stage && typeof stage === 'object' && !Array.isArray(stage) ? stage : {},
   );
 
   const out = {
@@ -125,9 +126,7 @@ function normalizeFirmwareProfile(profile = {}, fallbackId = 0) {
 
   if (Array.isArray(profile)) {
     // Support old UI array format.
-    const source = profile.length === 6
-      ? [...profile, { h: 7, m: 0, d: 0 }]
-      : profile;
+    const source = profile.length === 6 ? [...profile, { h: 7, m: 0, d: 0 }] : profile;
 
     PROFILE_STAGE_KEYS.forEach((key, index) => {
       out[key] = normalizeStage(key, source[index]);
@@ -136,10 +135,7 @@ function normalizeFirmwareProfile(profile = {}, fallbackId = 0) {
     return out;
   }
 
-  const source =
-    profile && typeof profile === 'object' && !Array.isArray(profile)
-      ? profile
-      : {};
+  const source = profile && typeof profile === 'object' && !Array.isArray(profile) ? profile : {};
 
   PROFILE_STAGE_KEYS.forEach((key) => {
     out[key] = normalizeStage(key, source[key]);
@@ -191,7 +187,7 @@ async function resolveTarget(input = {}) {
     input.lantern_id,
     input.lanternId,
     input.group_id,
-    input.groupId
+    input.groupId,
   );
 
   if (!targetType) {
@@ -344,11 +340,7 @@ async function findNodeProfileResult(target, activeOverride = null) {
   }
 
   // 2. Then try owner keys stored inside LanternProfile.lantern_id.
-  const ownerKeys = [
-    target.lantern_id,
-    target.node_id,
-    target.eui64,
-  ].filter(Boolean);
+  const ownerKeys = [target.lantern_id, target.node_id, target.eui64].filter(Boolean);
 
   for (const ownerKey of ownerKeys) {
     const row = await findLanternProfileByLanternId(ownerKey);
@@ -357,11 +349,12 @@ async function findNodeProfileResult(target, activeOverride = null) {
       row,
       source: 'node',
       sourceId: ownerKey,
-      scopeType: ownerKey === target.node_id
-        ? 'node_id'
-        : ownerKey === target.eui64
-          ? 'eui64'
-          : 'lantern_id',
+      scopeType:
+        ownerKey === target.node_id
+          ? 'node_id'
+          : ownerKey === target.eui64
+            ? 'eui64'
+            : 'lantern_id',
       scopeId: ownerKey,
       activeOverride,
       fallbackUsed: false,
@@ -454,13 +447,10 @@ function readGlobalProfileResult(target, activeOverride = null) {
 export async function getActiveProfileForTarget(input = {}) {
   try {
     const target = await resolveTarget(input);
-    const activeOverride = normalizeProfileIndex(
-      input.active_profile ?? input.activeProfile,
-      null
-    );
+    const activeOverride = normalizeProfileIndex(input.active_profile ?? input.activeProfile, null);
 
     const preferredScope = normString(
-      input.preferred_scope ?? input.preferredScope ?? input.scope_type ?? input.scopeType
+      input.preferred_scope ?? input.preferredScope ?? input.scope_type ?? input.scopeType,
     ).toLowerCase();
 
     const nodeResultPromise = () => findNodeProfileResult(target, activeOverride);

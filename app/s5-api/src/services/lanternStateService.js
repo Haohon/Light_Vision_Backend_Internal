@@ -59,7 +59,8 @@ export const HEALTH_FRESH_MS = 48 * 60 * 60 * 1000;
 // map layer (they all read the stored state). On 15 Oct 1,224 of the 2,117
 // lanterns then set ON had a heartbeat in the hour (S3 nodes lose their mains
 // in the day; about 1,200 report again 18:00-19:00).
-export const INFERENCE_FRESH_MS = Math.max(1, Number(process.env.SWITCH_ON_EVIDENCE_MINUTES) || 60) * 60 * 1000;
+export const INFERENCE_FRESH_MS =
+  Math.max(1, Number(process.env.SWITCH_ON_EVIDENCE_MINUTES) || 60) * 60 * 1000;
 // A timetable switch-on is not yet confirmed until the lantern's own first
 // heartbeat after it. One no heartbeat has confirmed within this long of its
 // switch-on (19:30 for 19:00) becomes OFF (user rules 2026-10-16: "after 30
@@ -67,7 +68,8 @@ export const INFERENCE_FRESH_MS = Math.max(1, Number(process.env.SWITCH_ON_EVIDE
 // UNKNOWN is only a lantern with no heartbeat for over 48 hours). Heard at
 // 18:45, it may still have lost its supply at 19:00. On 15 Oct 1,119 of
 // 1,224 such lanterns reported by 19:30.
-export const SWITCH_ON_CONFIRM_MS = Math.max(1, Number(process.env.SWITCH_ON_CONFIRM_MINUTES) || 30) * 60 * 1000;
+export const SWITCH_ON_CONFIRM_MS =
+  Math.max(1, Number(process.env.SWITCH_ON_CONFIRM_MINUTES) || 30) * 60 * 1000;
 // "Nothing ON before switch-on" (user rule 2026-10-07): a lit reading in the
 // hour before the cycle starts does not switch the lantern on.
 export const PRE_SWITCH_ON_HOLD_MS = 60 * 60 * 1000;
@@ -82,21 +84,21 @@ export const DAY_ON_RECONFIRM_MS = 60 * 60 * 1000;
 // failed (R20) -- the card's "Lantern out of service". Such a lantern is not
 // assumed lit at its switch-on (user, 22 Oct); a lit reading turns it ON.
 export const NOT_LIGHTING_RULE_IDS = new Set(['R08', 'R09', 'R17', 'R20']);
-const hasNotLightingFault = (state = {}) => upper(state.health_state) === 'FAULTY'
-  && NOT_LIGHTING_RULE_IDS.has(upper(state.health_rule_id));
+const hasNotLightingFault = (state = {}) =>
+  upper(state.health_state) === 'FAULTY' && NOT_LIGHTING_RULE_IDS.has(upper(state.health_rule_id));
 // Open faults that keep the lamp lit although told OFF: the controller will not
 // switch it off (R18), or a day burner (R04). The workbook's operating state ON.
 export const STUCK_ON_RULE_IDS = new Set(['R18', 'R04']);
-const hasStuckOnFault = (state = {}) => upper(state.health_state) === 'FAULTY'
-  && STUCK_ON_RULE_IDS.has(upper(state.health_rule_id));
+const hasStuckOnFault = (state = {}) =>
+  upper(state.health_state) === 'FAULTY' && STUCK_ON_RULE_IDS.has(upper(state.health_rule_id));
 // An open power loss (R12, or R13 in a blackout) is OFF whatever the command
 // (user, 28 Oct: "power loss shall not be ON"). The engine's verdict, not the
 // reading's mains test: on s3-gw-56 the zero-cross flag stays 1 at 0 V, even
 // on the E2 itself, so D1EA's next H1 after the 20:49 cut on 27 Oct passed
 // mainsPresent and turned it back ON with R12 still open.
 export const POWER_LOSS_RULE_IDS = new Set(['R12', 'R13']);
-const hasPowerLossFault = (state = {}) => upper(state.health_state) === 'FAULTY'
-  && POWER_LOSS_RULE_IDS.has(upper(state.health_rule_id));
+const hasPowerLossFault = (state = {}) =>
+  upper(state.health_state) === 'FAULTY' && POWER_LOSS_RULE_IDS.has(upper(state.health_rule_id));
 // A counter that steps back by at most this is a message delivered out of
 // order (a late burst); further back is a node that restarted.
 const COUNTER_RESET_STEP = 50;
@@ -104,9 +106,25 @@ const COUNTER_RESET_STEP = 50;
 // Rules whose ACTIVE state is a fault. R10 under-voltage is a warning, R01-R03
 // are the normal states.
 export const FAULT_RULE_IDS = new Set([
-  'R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20',
+  'R04',
+  'R05',
+  'R06',
+  'R07',
+  'R08',
+  'R09',
+  'R11',
+  'R12',
+  'R13',
+  'R14',
+  'R15',
+  'R16',
+  'R17',
+  'R18',
+  'R19',
+  'R20',
   // Node Degraded: a warning in severity, but drawn as the node problem it is.
-  'R21', 'R22',
+  'R21',
+  'R22',
 ]);
 // The diagnostics the DBKL role does not see (utils/mapAudience.js).
 const DIAGNOSTIC_RULE_IDS = new Set(['R05', 'R06', 'R07', 'R16', 'R17', 'R19', 'R20']);
@@ -115,7 +133,10 @@ const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
-const upper = (value) => String(value ?? '').trim().toUpperCase();
+const upper = (value) =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 const finite = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -135,7 +156,9 @@ export function healthFromRuleState(ruleState = {}) {
   const status = upper(ruleState.status);
   const ruleId = upper(ruleState.active_rule_id);
   if (status === 'ACTIVE') {
-    return FAULT_RULE_IDS.has(ruleId) ? { health: 'FAULTY', ruleId } : { health: 'GOOD', ruleId: null };
+    return FAULT_RULE_IDS.has(ruleId)
+      ? { health: 'FAULTY', ruleId }
+      : { health: 'GOOD', ruleId: null };
   }
   if (status === 'NORMAL' || status === 'RESOLVED') return { health: 'GOOD', ruleId: null };
   return null;
@@ -170,7 +193,11 @@ const isSupplyTransient = (reading) => ['E1', 'E2'].includes(upper(reading.ack))
 export function canRetestFault(ruleId, reading = {}) {
   const id = upper(ruleId);
   if (!reading.valid || !Number.isFinite(reading.at)) return false;
-  if ((SWITCHED_ON_TESTS.has(id) || SWITCHED_OFF_TESTS.has(id) || id === 'R04') && isSupplyTransient(reading)) return false;
+  if (
+    (SWITCHED_ON_TESTS.has(id) || SWITCHED_OFF_TESTS.has(id) || id === 'R04') &&
+    isSupplyTransient(reading)
+  )
+    return false;
   if (SWITCHED_ON_TESTS.has(id)) return isSwitchedOn(reading) && hasMains(reading);
   if (SWITCHED_OFF_TESTS.has(id)) return isSwitchedOff(reading) && hasMains(reading);
   if (id === 'R04') {
@@ -208,7 +235,8 @@ export function faultFreshness(state = {}, window = {}, nowMs = Date.now()) {
   const checkedMs = ms(state.fault_checked_at);
   if (!Number.isFinite(checkedMs) || nowMs - checkedMs > FAULT_CHECK_FRESH_MS) return 'UNVERIFIED';
   const cycle = cycleAt(window, nowMs);
-  const offTested = SWITCHED_OFF_TESTS.has(upper(state.health_rule_id)) || upper(state.health_rule_id) === 'R04';
+  const offTested =
+    SWITCHED_OFF_TESTS.has(upper(state.health_rule_id)) || upper(state.health_rule_id) === 'R04';
   const lastOffAt = cycle.phase === 'INACTIVE' ? cycle.offAt : cycle.offAt - DAY_MS;
   const periodStart = offTested ? lastOffAt : cycle.onAt;
   const sinceMs = ms(state.fault_since);
@@ -232,8 +260,12 @@ export function faultFreshness(state = {}, window = {}, nowMs = Date.now()) {
 export function isUsableReading(quality = {}, atMs = NaN, nowMs = Date.now()) {
   const status = upper(quality?.status);
   if (status === 'VALID') return true;
-  return status === 'STALE' && String(quality?.reason || '') === 'heartbeat_stale'
-    && Number.isFinite(atMs) && !isAheadOfClock(atMs, nowMs);
+  return (
+    status === 'STALE' &&
+    String(quality?.reason || '') === 'heartbeat_stale' &&
+    Number.isFinite(atMs) &&
+    !isAheadOfClock(atMs, nowMs)
+  );
 }
 
 export function readingFrom(canonical = {}, decision = {}, fallbackAt = null) {
@@ -253,7 +285,10 @@ export function readingFrom(canonical = {}, decision = {}, fallbackAt = null) {
     command: upper(evidence.effective_command ?? canonical.effective_command),
     ack: upper(canonical.ack_code_raw ?? canonical.ack_code ?? raw.ack_code ?? decision.ack_code),
     counter: finite(String(canonical.message_id ?? raw.msg_id ?? '').replace(/\D/g, '') || null),
-    valid: isUsableReading(decision.quality, ms(canonical.source_timestamp ?? decision.source_timestamp ?? fallbackAt)),
+    valid: isUsableReading(
+      decision.quality,
+      ms(canonical.source_timestamp ?? decision.source_timestamp ?? fallbackAt),
+    ),
   };
 }
 
@@ -268,9 +303,12 @@ export function readingFrom(canonical = {}, decision = {}, fallbackAt = null) {
 const MAINS_MIN_CURRENT_A = 0.1;
 export function mainsPresent(reading = {}) {
   if (reading.ack === 'E2') return false;
-  const lowVoltage = reading.vrms !== null && reading.vrms !== undefined && reading.vrms < MAINS_MIN_VRMS;
-  const otherwiseSeen = reading.zcd === 1 || reading.acStatus === 1 || (reading.irms ?? 0) >= MAINS_MIN_CURRENT_A;
-  if (reading.vrms === null || reading.vrms === undefined) return otherwiseSeen || (reading.power ?? 0) > 0;
+  const lowVoltage =
+    reading.vrms !== null && reading.vrms !== undefined && reading.vrms < MAINS_MIN_VRMS;
+  const otherwiseSeen =
+    reading.zcd === 1 || reading.acStatus === 1 || (reading.irms ?? 0) >= MAINS_MIN_CURRENT_A;
+  if (reading.vrms === null || reading.vrms === undefined)
+    return otherwiseSeen || (reading.power ?? 0) > 0;
   return !lowVoltage || otherwiseSeen;
 }
 
@@ -278,10 +316,16 @@ export function mainsPresent(reading = {}) {
 // engine's own test (the workbook's vsen_health, streetlightRuleEngine), so
 // the map and the fault rules agree. A real low supply is not this: the
 // sensor works. No PF: the workbook keeps it out of operating state.
-export const isVoltageSensorBlind = (reading = {}) => isVoltageSensorFailed({
-  vrms: reading.vrms, irms: reading.irms, power: reading.power, zcd: reading.zcd, vsensor: reading.vsensor,
-  acStatus: reading.acStatus, ack: reading.ack,
-});
+export const isVoltageSensorBlind = (reading = {}) =>
+  isVoltageSensorFailed({
+    vrms: reading.vrms,
+    irms: reading.irms,
+    power: reading.power,
+    zcd: reading.zcd,
+    vsensor: reading.vsensor,
+    acStatus: reading.acStatus,
+    ack: reading.ack,
+  });
 
 // The operating state from a reading (user rule, 22 Oct, = the workbook's
 // Decision Flow): ON is the lantern switched on, not lit. It follows the
@@ -292,26 +336,30 @@ export const isVoltageSensorBlind = (reading = {}) => isVoltageSensorFailed({
 // 21 Oct: commanded ON with R08 open, drawn ON all night. No mains is OFF
 // whatever the command. `state` carries the health this reading just set.
 export function operatingFromReading(reading = {}, state = {}) {
-  if (!mainsPresent(reading) || hasPowerLossFault(state)) return { state: 'OFF', reason: 'no_mains' };
+  if (!mainsPresent(reading) || hasPowerLossFault(state))
+    return { state: 'OFF', reason: 'no_mains' };
   // Since 26 Oct R17 / R18 are raised on the node's own result bit, whatever
   // the lamp shows (user: the control path is the first layer). The map's
   // ON / OFF then follows the lamp for them (user, 26 Oct): an R17 lantern
   // drawing lamp power is ON, an R18 lantern that is dark is OFF.
   const ruleId = upper(state.health_rule_id);
-  const lampLit = isLitByPower(reading.power) || (isVoltageSensorBlind(reading) && isLitByCurrent(reading.irms));
+  const lampLit =
+    isLitByPower(reading.power) || (isVoltageSensorBlind(reading) && isLitByCurrent(reading.irms));
   const lampKnown = reading.power !== null && reading.power !== undefined;
   if (hasNotLightingFault(state)) {
     if (ruleId === 'R17' && lampLit) return { state: 'ON', reason: 'lit_with_control_fault' };
     return { state: 'OFF', reason: 'not_operating_fault' };
   }
   if (hasStuckOnFault(state)) {
-    if (ruleId === 'R18' && lampKnown && !lampLit) return { state: 'OFF', reason: 'dark_with_control_fault' };
+    if (ruleId === 'R18' && lampKnown && !lampLit)
+      return { state: 'OFF', reason: 'dark_with_control_fault' };
     return { state: 'ON', reason: 'stuck_on_fault' };
   }
   if (['ON', 'DIM'].includes(reading.command) || reading.lampCtrl === 1 || reading.lampCtrl === 2) {
     return { state: 'ON', reason: 'switched_on' };
   }
-  if (reading.command === 'OFF' || reading.lampCtrl === 0) return { state: 'OFF', reason: 'switched_off' };
+  if (reading.command === 'OFF' || reading.lampCtrl === 0)
+    return { state: 'OFF', reason: 'switched_off' };
   // No command reported: what the lamp shows. With a blind voltage sensor the
   // node's power figure is 0 whatever the lamp does, so the current decides.
   // Lit by the engine's lamp band (engineLampBand.js): over 0.25 A by the
@@ -321,7 +369,9 @@ export function operatingFromReading(reading = {}, state = {}) {
     return { state: 'ON', reason: 'lit_by_current' };
   }
   if (reading.power !== null && reading.power !== undefined) {
-    return isLitByPower(reading.power) ? { state: 'ON', reason: 'lit' } : { state: 'OFF', reason: 'switched_off' };
+    return isLitByPower(reading.power)
+      ? { state: 'ON', reason: 'lit' }
+      : { state: 'OFF', reason: 'switched_off' };
   }
   return null;
 }
@@ -341,28 +391,34 @@ const mytDate = (atMs) => new Date(atMs + MYT_OFFSET_MS).toISOString().slice(0, 
  */
 export function cycleAt(window = {}, atMs = Date.now()) {
   const onMinute = Number.isFinite(window.onMinute) ? window.onMinute : DEFAULT_SWITCH_ON_MINUTE;
-  const offMinute = Number.isFinite(window.offMinute) ? window.offMinute : DEFAULT_SWITCH_OFF_MINUTE;
+  const offMinute = Number.isFinite(window.offMinute)
+    ? window.offMinute
+    : DEFAULT_SWITCH_OFF_MINUTE;
   const durationMs = ((((offMinute - onMinute) % 1440) + 1440) % 1440 || 1440) * MINUTE_MS;
   const today = mytDayStart(atMs);
   let best = null;
   for (let back = 2; back >= -1; back -= 1) {
     const onAt = today - back * DAY_MS + onMinute * MINUTE_MS;
     const offAt = onAt + durationMs;
-    for (const [kind, boundaryMs] of [['START', onAt], ['END', offAt]]) {
+    for (const [kind, boundaryMs] of [
+      ['START', onAt],
+      ['END', offAt],
+    ]) {
       if (boundaryMs <= atMs && (!best || boundaryMs > best.boundaryMs)) {
         best = { kind, boundaryMs, onAt, offAt, evening: mytDate(onAt) };
       }
     }
   }
-  const nextOnAt = best.kind === 'END'
-    ? (() => {
-      for (let ahead = -1; ahead <= 2; ahead += 1) {
-        const onAt = today + ahead * DAY_MS + onMinute * MINUTE_MS;
-        if (onAt > atMs) return onAt;
-      }
-      return null;
-    })()
-    : null;
+  const nextOnAt =
+    best.kind === 'END'
+      ? (() => {
+          for (let ahead = -1; ahead <= 2; ahead += 1) {
+            const onAt = today + ahead * DAY_MS + onMinute * MINUTE_MS;
+            if (onAt > atMs) return onAt;
+          }
+          return null;
+        })()
+      : null;
   return {
     phase: best.kind === 'START' ? 'ACTIVE' : 'INACTIVE',
     kind: best.kind,
@@ -383,10 +439,15 @@ export function cycleAt(window = {}, atMs = Date.now()) {
 export function decideReading(state = {}, reading = {}, window = {}) {
   if (!Number.isFinite(reading.at)) return { skip: 'no_timestamp' };
   const lastReadingMs = ms(state.reading_at);
-  if (Number.isFinite(lastReadingMs) && reading.at <= lastReadingMs) return { skip: 'older_than_last_reading' };
+  if (Number.isFinite(lastReadingMs) && reading.at <= lastReadingMs)
+    return { skip: 'older_than_last_reading' };
   const lastCounter = finite(state.reading_counter);
-  if (lastCounter !== null && reading.counter !== null && reading.counter < lastCounter
-    && lastCounter - reading.counter <= COUNTER_RESET_STEP) {
+  if (
+    lastCounter !== null &&
+    reading.counter !== null &&
+    reading.counter < lastCounter &&
+    lastCounter - reading.counter <= COUNTER_RESET_STEP
+  ) {
     return { skip: 'counter_out_of_order' };
   }
   const sinceMs = ms(state.state_since);
@@ -394,9 +455,16 @@ export function decideReading(state = {}, reading = {}, window = {}) {
   // but delivered after it is the evidence the switch-on should have had: a
   // no-evidence OFF becomes a not-yet-confirmed ON (on 15 Oct 12 of 1,224
   // lanterns' only 18:30-19:00 heartbeat arrived after 19:00).
-  if (upper(state.state_source) === 'SCHEDULE' && state.state_reason === 'cycle_start_no_recent_reading'
-    && !hasNotLightingFault(state) && !hasPowerLossFault(state)
-    && reading.valid && Number.isFinite(sinceMs) && reading.at < sinceMs && sinceMs - reading.at <= INFERENCE_FRESH_MS) {
+  if (
+    upper(state.state_source) === 'SCHEDULE' &&
+    state.state_reason === 'cycle_start_no_recent_reading' &&
+    !hasNotLightingFault(state) &&
+    !hasPowerLossFault(state) &&
+    reading.valid &&
+    Number.isFinite(sinceMs) &&
+    reading.at < sinceMs &&
+    sinceMs - reading.at <= INFERENCE_FRESH_MS
+  ) {
     const lastMs = ms(state.reading_at);
     return {
       fields: {
@@ -405,7 +473,9 @@ export function decideReading(state = {}, reading = {}, window = {}) {
         confirmed: false,
         state_reason: upper(state.health_state) === 'FAULTY' ? 'cycle_start_faulty' : 'cycle_start',
         state_since: new Date(sinceMs),
-        ...(!Number.isFinite(lastMs) || reading.at > lastMs ? { reading_at: new Date(reading.at), reading_counter: reading.counter } : {}),
+        ...(!Number.isFinite(lastMs) || reading.at > lastMs
+          ? { reading_at: new Date(reading.at), reading_counter: reading.counter }
+          : {}),
       },
       lateEvidence: true,
     };
@@ -414,29 +484,46 @@ export function decideReading(state = {}, reading = {}, window = {}) {
   // by one taken after the switch-on, however late it arrives: a 19:20
   // reading delivered at 20:30 still says the lantern was lit at 19:20.
   const cycleOnMs = ms(state.cycle_on_at);
-  const confirmsSwitchOn = state.state_reason === 'switch_on_not_confirmed'
-    && Number.isFinite(cycleOnMs) && reading.at >= cycleOnMs;
+  const confirmsSwitchOn =
+    state.state_reason === 'switch_on_not_confirmed' &&
+    Number.isFinite(cycleOnMs) &&
+    reading.at >= cycleOnMs;
   // Any other reading taken before a schedule boundary already applied
   // (delivered late) cannot reverse it: 18:59 delivered at 19:01 does not
   // undo a 19:00 switch-on.
-  if (!confirmsSwitchOn && upper(state.state_source) === 'SCHEDULE' && Number.isFinite(sinceMs) && reading.at < sinceMs) {
+  if (
+    !confirmsSwitchOn &&
+    upper(state.state_source) === 'SCHEDULE' &&
+    Number.isFinite(sinceMs) &&
+    reading.at < sinceMs
+  ) {
     return { skip: 'before_schedule_transition', recordReading: true };
   }
   let operating = operatingFromReading(reading, state);
   if (!operating) return { skip: 'no_operating_evidence', recordReading: true };
   const cycle = cycleAt(window, reading.at);
   const lit = isLitByPower(reading.power);
-  if (operating.state === 'ON' && cycle.phase === 'INACTIVE' && cycle.nextOnAt !== null
-    && cycle.nextOnAt - reading.at <= PRE_SWITCH_ON_HOLD_MS) {
+  if (
+    operating.state === 'ON' &&
+    cycle.phase === 'INACTIVE' &&
+    cycle.nextOnAt !== null &&
+    cycle.nextOnAt - reading.at <= PRE_SWITCH_ON_HOLD_MS
+  ) {
     operating = { state: 'OFF', reason: 'held_until_switch_on' };
-  } else if (operating.state === 'ON' && cycle.phase === 'INACTIVE' && operating.reason === 'switched_on' && !lit) {
+  } else if (
+    operating.state === 'ON' &&
+    cycle.phase === 'INACTIVE' &&
+    operating.reason === 'switched_on' &&
+    !lit
+  ) {
     // Outside the lit cycle a dark lamp still reporting its switch-on is the
     // node a few minutes behind the cycle end (7CCD: lamp_ctrl 1 at 07:03),
     // not a lantern on for the day. One lit by a command (a daytime test) is
     // ON.
     operating = { state: 'OFF', reason: 'dark_outside_cycle' };
   }
-  const unchanged = upper(state.operating_state) === operating.state && upper(state.state_source) === 'TELEMETRY';
+  const unchanged =
+    upper(state.operating_state) === operating.state && upper(state.state_source) === 'TELEMETRY';
   return {
     fields: {
       operating_state: operating.state,
@@ -459,7 +546,12 @@ export function decideReading(state = {}, reading = {}, window = {}) {
  * Returns the fields to write, or null when the boundary is already applied
  * or a heartbeat taken after it already decided the state.
  */
-export function decideBoundary(state = {}, window = {}, nowMs = Date.now(), { lastCycleState = null } = {}) {
+export function decideBoundary(
+  state = {},
+  window = {},
+  nowMs = Date.now(),
+  { lastCycleState = null } = {},
+) {
   const cycle = cycleAt(window, nowMs);
   if (state.cycle_key === cycle.key) return null;
   const base = {
@@ -468,7 +560,8 @@ export function decideBoundary(state = {}, window = {}, nowMs = Date.now(), { la
     cycle_off_at: new Date(cycle.offAt),
   };
   const readingMs = ms(state.reading_at);
-  if (Number.isFinite(readingMs) && readingMs >= cycle.boundaryMs) return { fields: base, cycle, marksOnly: true };
+  if (Number.isFinite(readingMs) && readingMs >= cycle.boundaryMs)
+    return { fields: base, cycle, marksOnly: true };
   const current = upper(state.operating_state) || 'UNKNOWN';
   if (cycle.kind === 'START') {
     // A heartbeat in the INFERENCE_FRESH_MS before this switch-on sets it
@@ -477,14 +570,16 @@ export function decideBoundary(state = {}, window = {}, nowMs = Date.now(), { la
     // 19:00 ... shown with their last state"). Not yet confirmed either way.
     const validatedMs = ms(state.health_validated_at);
     const evidenceAgeMs = cycle.boundaryMs - validatedMs;
-    const fresh = Number.isFinite(validatedMs) && evidenceAgeMs >= 0 && evidenceAgeMs <= INFERENCE_FRESH_MS;
+    const fresh =
+      Number.isFinite(validatedMs) && evidenceAgeMs >= 0 && evidenceAgeMs <= INFERENCE_FRESH_MS;
     const faulty = upper(state.health_state) === 'FAULTY';
     const lastOn = upper(lastCycleState) === 'ON';
     // A lamp with an open "not lighting" fault starts the night OFF: nothing
     // says it lights now, and the last readings said it did not.
     // An R17 on the node's bit with the lamp lit at the end of the last
     // cycle (user, 26 Oct) is not one.
-    const notLighting = hasNotLightingFault(state) && !(upper(state.health_rule_id) === 'R17' && lastOn);
+    const notLighting =
+      hasNotLightingFault(state) && !(upper(state.health_rule_id) === 'R17' && lastOn);
     // Its power loss still open: OFF until a reading shows the supply back.
     const powerLoss = hasPowerLossFault(state);
     let reason = 'cycle_start_no_recent_reading';
@@ -528,8 +623,14 @@ export function decideBoundary(state = {}, window = {}, nowMs = Date.now(), { la
  * to write, or null.
  */
 export function decideSwitchOnExpiry(state = {}, window = {}, nowMs = Date.now()) {
-  if (upper(state.operating_state) !== 'ON' || upper(state.state_source) !== 'SCHEDULE') return null;
-  if (!['cycle_start', 'cycle_start_faulty', 'cycle_start_last_state'].includes(String(state.state_reason || ''))) return null;
+  if (upper(state.operating_state) !== 'ON' || upper(state.state_source) !== 'SCHEDULE')
+    return null;
+  if (
+    !['cycle_start', 'cycle_start_faulty', 'cycle_start_last_state'].includes(
+      String(state.state_reason || ''),
+    )
+  )
+    return null;
   const cycle = cycleAt(window, nowMs);
   if (cycle.phase !== 'ACTIVE' || state.cycle_key !== cycle.key) return null;
   const readingMs = ms(state.reading_at);
@@ -559,7 +660,10 @@ export function decideDayOnExpiry(state = {}, window = {}, nowMs = Date.now()) {
   if (cycle.phase !== 'INACTIVE') return null;
   const readingMs = ms(state.reading_at);
   const sinceMs = ms(state.state_since);
-  const lastEvidenceMs = Math.max(Number.isFinite(readingMs) ? readingMs : -Infinity, Number.isFinite(sinceMs) ? sinceMs : -Infinity);
+  const lastEvidenceMs = Math.max(
+    Number.isFinite(readingMs) ? readingMs : -Infinity,
+    Number.isFinite(sinceMs) ? sinceMs : -Infinity,
+  );
   if (!Number.isFinite(lastEvidenceMs) || nowMs - lastEvidenceMs < DAY_ON_RECONFIRM_MS) return null;
   return {
     fields: {
@@ -581,21 +685,40 @@ export function decideDayOnExpiry(state = {}, window = {}, nowMs = Date.now()) {
  * open field report. With `hideDiagnostics` (the DBKL role) a controller or
  * sensor diagnostic is not a fault.
  */
-export function resolveDisplayState(state, { lifecycle = false, nowMs = Date.now(), hideDiagnostics = false } = {}) {
+export function resolveDisplayState(
+  state,
+  { lifecycle = false, nowMs = Date.now(), hideDiagnostics = false } = {},
+) {
   if (lifecycle) {
-    return { display: 'LIFECYCLE', operating: 'LIFECYCLE', health: state ? upper(state.health_state) || 'UNKNOWN' : 'UNKNOWN', inferred: false };
+    return {
+      display: 'LIFECYCLE',
+      operating: 'LIFECYCLE',
+      health: state ? upper(state.health_state) || 'UNKNOWN' : 'UNKNOWN',
+      inferred: false,
+    };
   }
-  if (!state) return { display: 'UNKNOWN', operating: 'UNKNOWN', health: 'UNKNOWN', inferred: false };
+  if (!state)
+    return { display: 'UNKNOWN', operating: 'UNKNOWN', health: 'UNKNOWN', inferred: false };
   const validatedMs = ms(state.health_validated_at);
   const healthFresh = Number.isFinite(validatedMs) && nowMs - validatedMs <= HEALTH_FRESH_MS;
-  let health = healthFresh ? (upper(state.health_state) || 'GOOD') : 'UNKNOWN';
-  if (hideDiagnostics && health === 'FAULTY' && DIAGNOSTIC_RULE_IDS.has(upper(state.health_rule_id))) health = 'GOOD';
+  let health = healthFresh ? upper(state.health_state) || 'GOOD' : 'UNKNOWN';
+  if (
+    hideDiagnostics &&
+    health === 'FAULTY' &&
+    DIAGNOSTIC_RULE_IDS.has(upper(state.health_rule_id))
+  )
+    health = 'GOOD';
   const inferred = upper(state.state_source) === 'SCHEDULE' && state.confirmed === false;
-  if (health === 'UNKNOWN') return { display: 'UNKNOWN', operating: 'UNKNOWN', health, inferred: false };
+  if (health === 'UNKNOWN')
+    return { display: 'UNKNOWN', operating: 'UNKNOWN', health, inferred: false };
   // Node Fault Matrix 7/8: lighting that cannot be verified is shown
   // Unverified and judged as UNKNOWN (user, 19 Oct). DBKL, which does not see
   // R17, keeps its ON/OFF.
-  if (health === 'FAULTY' && upper(state.health_rule_id) === 'R17' && state.fault_detail === 'current_unverified') {
+  if (
+    health === 'FAULTY' &&
+    upper(state.health_rule_id) === 'R17' &&
+    state.fault_detail === 'current_unverified'
+  ) {
     return { display: 'UNVERIFIED', operating: 'UNKNOWN', health, inferred: false };
   }
   // UNKNOWN is only a lantern with no valid heartbeat for HEALTH_FRESH_MS
@@ -643,12 +766,14 @@ export const forceLanternStateRevision = (nowMs = Date.now()) => {
 async function windowsFor(keys, concurrency = 6) {
   const windows = new Map();
   const queue = [...new Set(keys)];
-  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-    while (queue.length) {
-      const key = queue.shift();
-      windows.set(key, await resolveSwitchWindow(key, { node_id: key }).catch(() => ({})));
-    }
-  }));
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+      while (queue.length) {
+        const key = queue.shift();
+        windows.set(key, await resolveSwitchWindow(key, { node_id: key }).catch(() => ({})));
+      }
+    }),
+  );
   return windows;
 }
 
@@ -662,7 +787,11 @@ function serialised(key, task) {
   const previous = chains.get(key) || Promise.resolve();
   const next = previous.catch(() => {}).then(task);
   chains.set(key, next);
-  next.finally(() => { if (chains.get(key) === next) chains.delete(key); }).catch(() => {});
+  next
+    .finally(() => {
+      if (chains.get(key) === next) chains.delete(key);
+    })
+    .catch(() => {});
   return next;
 }
 
@@ -671,13 +800,26 @@ function serialised(key, task) {
  * verdict on the reading (streetlightLiveEvaluationService), so health is the
  * engine's current one.
  */
-export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {}, decision = {}, ruleState = {}, firstEverReading = false } = {}) {
+export function recordHeartbeatState({
+  identityKey,
+  nodeId = null,
+  canonical = {},
+  decision = {},
+  ruleState = {},
+  firstEverReading = false,
+} = {}) {
   const key = upper(identityKey);
   if (!key) return Promise.resolve(null);
   return serialised(key, async () => {
     const reading = readingFrom(canonical, decision, ruleState.last_source_timestamp);
     const existing = await LanternState.findByPk(key, { raw: true });
-    const state = existing || { identity_key: key, operating_state: 'UNKNOWN', health_state: 'GOOD', state_source: 'TELEMETRY', confirmed: true };
+    const state = existing || {
+      identity_key: key,
+      operating_state: 'UNKNOWN',
+      health_state: 'GOOD',
+      state_source: 'TELEMETRY',
+      confirmed: true,
+    };
     const window = (await windowsFor([key])).get(key) || {};
     const fields = { node_id: nodeId || state.node_id || null };
     // The engine had never seen this node before this reading: it was first
@@ -697,16 +839,28 @@ export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {
         const raisedNow = upper(state.health_state) !== 'FAULTY' || !state.fault_since;
         if (raisedNow) {
           const startedMs = ms(ruleState.first_active_at);
-          fields.fault_since = new Date(Number.isFinite(startedMs) ? startedMs : (Number.isFinite(reading.at) ? reading.at : Date.now()));
+          fields.fault_since = new Date(
+            Number.isFinite(startedMs)
+              ? startedMs
+              : Number.isFinite(reading.at)
+                ? reading.at
+                : Date.now(),
+          );
         }
         // The reading that raised it is its first check; otherwise only one
         // that can test it (a backfilled state's latest reading may not be).
         const activatedNow = ['activated', 'replaced'].includes(String(ruleState.action || ''));
-        if (Number.isFinite(reading.at) && (activatedNow || canRetestFault(health.ruleId, reading))) {
+        if (
+          Number.isFinite(reading.at) &&
+          (activatedNow || canRetestFault(health.ruleId, reading))
+        ) {
           const checkedMs = ms(state.fault_checked_at);
           if (!Number.isFinite(checkedMs) || reading.at > checkedMs) {
             fields.fault_checked_at = new Date(reading.at);
-            fields.fault_checked_cycle = cycleAt((await windowsFor([key])).get(key) || {}, reading.at).key;
+            fields.fault_checked_cycle = cycleAt(
+              (await windowsFor([key])).get(key) || {},
+              reading.at,
+            ).key;
           }
         }
       } else if (health.health === 'GOOD' && (state.fault_since || state.fault_checked_at)) {
@@ -714,27 +868,40 @@ export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {
         fields.fault_checked_at = null;
         fields.fault_checked_cycle = null;
       }
-      if (health.health !== upper(state.health_state) || (health.ruleId || null) !== (state.health_rule_id || null)) {
+      if (
+        health.health !== upper(state.health_state) ||
+        (health.ruleId || null) !== (state.health_rule_id || null)
+      ) {
         transitions.push({
-          identity_key: key, kind: 'HEALTH', from_state: existing ? state.health_state : null, to_state: health.health,
-          source: 'TELEMETRY', confirmed: true, reason: health.ruleId ? `rule_${health.ruleId}` : 'normal',
-          rule_id: health.ruleId, effective_at: new Date(Number.isFinite(reading.at) ? reading.at : Date.now()),
+          identity_key: key,
+          kind: 'HEALTH',
+          from_state: existing ? state.health_state : null,
+          to_state: health.health,
+          source: 'TELEMETRY',
+          confirmed: true,
+          reason: health.ruleId ? `rule_${health.ruleId}` : 'normal',
+          rule_id: health.ruleId,
+          effective_at: new Date(Number.isFinite(reading.at) ? reading.at : Date.now()),
           reading_at: Number.isFinite(reading.at) ? new Date(reading.at) : null,
         });
-        if (health.health !== upper(state.health_state)) fields.health_since = new Date(Number.isFinite(reading.at) ? reading.at : Date.now());
+        if (health.health !== upper(state.health_state))
+          fields.health_since = new Date(Number.isFinite(reading.at) ? reading.at : Date.now());
       }
-      if (!existing && !fields.health_since) fields.health_since = new Date(Number.isFinite(reading.at) ? reading.at : Date.now());
+      if (!existing && !fields.health_since)
+        fields.health_since = new Date(Number.isFinite(reading.at) ? reading.at : Date.now());
       fields.health_state = health.health;
       fields.health_rule_id = health.ruleId;
     }
     if (reading.valid && Number.isFinite(reading.at)) {
       const validatedMs = ms(state.health_validated_at);
-      if (!Number.isFinite(validatedMs) || reading.at > validatedMs) fields.health_validated_at = new Date(reading.at);
+      if (!Number.isFinite(validatedMs) || reading.at > validatedMs)
+        fields.health_validated_at = new Date(reading.at);
       // Node Fault Matrix: the current sensor's history (currentSensorVerdict).
       if (!state.isen_watch_since) fields.isen_watch_since = new Date(reading.at);
       if (!['E1', 'E2'].includes(reading.ack) && (reading.irms ?? 0) >= MAINS_MIN_CURRENT_A) {
         const aliveMs = ms(state.isen_alive_at);
-        if (!Number.isFinite(aliveMs) || reading.at > aliveMs) fields.isen_alive_at = new Date(reading.at);
+        if (!Number.isFinite(aliveMs) || reading.at > aliveMs)
+          fields.isen_alive_at = new Date(reading.at);
       }
     }
     // What an open R17 is, from the reading that names it; kept while it is
@@ -751,16 +918,27 @@ export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {
     // With the health this reading just set -- the fault decides ON/OFF over
     // the command -- and a late heartbeat that supplies the switch-on's
     // evidence sets ON or FAULTY from it.
-    const verdict = decideReading({
-      ...state,
-      health_state: fields.health_state ?? state.health_state,
-      health_rule_id: 'health_rule_id' in fields ? fields.health_rule_id : state.health_rule_id,
-    }, reading, window);
+    const verdict = decideReading(
+      {
+        ...state,
+        health_state: fields.health_state ?? state.health_state,
+        health_rule_id: 'health_rule_id' in fields ? fields.health_rule_id : state.health_rule_id,
+      },
+      reading,
+      window,
+    );
     if (verdict.lateEvidence) {
       transitions.push({
-        identity_key: key, kind: 'OPERATING', from_state: state.operating_state, to_state: 'ON',
-        source: 'SCHEDULE', confirmed: false, reason: 'cycle_start_late_evidence',
-        effective_at: verdict.fields.state_since, reading_at: new Date(reading.at), cycle_key: state.cycle_key,
+        identity_key: key,
+        kind: 'OPERATING',
+        from_state: state.operating_state,
+        to_state: 'ON',
+        source: 'SCHEDULE',
+        confirmed: false,
+        reason: 'cycle_start_late_evidence',
+        effective_at: verdict.fields.state_since,
+        reading_at: new Date(reading.at),
+        cycle_key: state.cycle_key,
       });
       Object.assign(fields, verdict.fields);
     } else if (verdict.fields) {
@@ -768,10 +946,20 @@ export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {
       const reconciled = !changed && upper(state.state_source) === 'SCHEDULE';
       if (changed || reconciled) {
         transitions.push({
-          identity_key: key, kind: 'OPERATING', from_state: existing ? state.operating_state : null,
-          to_state: verdict.fields.operating_state, source: 'TELEMETRY', confirmed: true,
-          reason: reconciled ? 'confirmed_by_heartbeat' : (upper(state.state_source) === 'SCHEDULE' ? `corrected_${verdict.fields.state_reason}` : verdict.fields.state_reason),
-          effective_at: new Date(reading.at), reading_at: new Date(reading.at), cycle_key: verdict.fields.cycle_key,
+          identity_key: key,
+          kind: 'OPERATING',
+          from_state: existing ? state.operating_state : null,
+          to_state: verdict.fields.operating_state,
+          source: 'TELEMETRY',
+          confirmed: true,
+          reason: reconciled
+            ? 'confirmed_by_heartbeat'
+            : upper(state.state_source) === 'SCHEDULE'
+              ? `corrected_${verdict.fields.state_reason}`
+              : verdict.fields.state_reason,
+          effective_at: new Date(reading.at),
+          reading_at: new Date(reading.at),
+          cycle_key: verdict.fields.cycle_key,
         });
       }
       Object.assign(fields, verdict.fields);
@@ -786,7 +974,9 @@ export function recordHeartbeatState({ identityKey, nodeId = null, canonical = {
     if (transitions.length || !existing) bump();
     // New to the engine is not new to the network: SELMOS may have known it.
     if (fields.first_heard_source === 'heartbeat') {
-      await verifyFirstHeard({ keys: [key] }).catch((error) => console.warn('[lantern-state] first-heard check failed:', error.message));
+      await verifyFirstHeard({ keys: [key] }).catch((error) =>
+        console.warn('[lantern-state] first-heard check failed:', error.message),
+      );
     }
     return { ...state, ...fields, skipped: verdict.skip || null };
   });
@@ -814,12 +1004,15 @@ export async function lastCycleStatesFor(rows = [], windows = new Map(), nowMs =
   }
   const states = new Map();
   for (const [prevEndMs, keys] of byPrevEnd) {
-    const found = await sequelize.query(`
+    const found = await sequelize.query(
+      `
       SELECT DISTINCT ON (identity_key) identity_key, to_state
       FROM lantern_state_transitions
       WHERE kind = 'OPERATING' AND identity_key IN (:keys) AND effective_at < :prevEnd
       ORDER BY identity_key, effective_at DESC, id DESC
-    `, { replacements: { keys, prevEnd: new Date(prevEndMs) }, type: QueryTypes.SELECT });
+    `,
+      { replacements: { keys, prevEnd: new Date(prevEndMs) }, type: QueryTypes.SELECT },
+    );
     for (const row of found) states.set(row.identity_key, upper(row.to_state));
   }
   return states;
@@ -834,22 +1027,37 @@ export async function runCycleBoundaries({ nowMs = Date.now() } = {}) {
   const transitions = [];
   for (const row of rows) {
     const window = windows.get(row.identity_key) || {};
-    const verdict = decideBoundary(row, window, nowMs, { lastCycleState: lastCycleStates.get(row.identity_key) })
-      || decideDayOnExpiry(row, window, nowMs)
-      || decideSwitchOnExpiry(row, window, nowMs);
+    const verdict =
+      decideBoundary(row, window, nowMs, {
+        lastCycleState: lastCycleStates.get(row.identity_key),
+      }) ||
+      decideDayOnExpiry(row, window, nowMs) ||
+      decideSwitchOnExpiry(row, window, nowMs);
     if (!verdict) continue;
     updates.push({ key: row.identity_key, fields: verdict.fields });
     if (!verdict.marksOnly && verdict.fields.operating_state !== upper(row.operating_state)) {
       transitions.push({
-        identity_key: row.identity_key, kind: 'OPERATING', from_state: row.operating_state,
-        to_state: verdict.fields.operating_state, source: 'SCHEDULE', confirmed: false,
-        reason: verdict.fields.state_reason, effective_at: verdict.fields.state_since, cycle_key: verdict.fields.cycle_key,
+        identity_key: row.identity_key,
+        kind: 'OPERATING',
+        from_state: row.operating_state,
+        to_state: verdict.fields.operating_state,
+        source: 'SCHEDULE',
+        confirmed: false,
+        reason: verdict.fields.state_reason,
+        effective_at: verdict.fields.state_since,
+        cycle_key: verdict.fields.cycle_key,
       });
     } else if (!verdict.marksOnly) {
       transitions.push({
-        identity_key: row.identity_key, kind: 'OPERATING', from_state: row.operating_state,
-        to_state: verdict.fields.operating_state, source: 'SCHEDULE', confirmed: false,
-        reason: `${verdict.fields.state_reason}_restated`, effective_at: verdict.fields.state_since, cycle_key: verdict.fields.cycle_key,
+        identity_key: row.identity_key,
+        kind: 'OPERATING',
+        from_state: row.operating_state,
+        to_state: verdict.fields.operating_state,
+        source: 'SCHEDULE',
+        confirmed: false,
+        reason: `${verdict.fields.state_reason}_restated`,
+        effective_at: verdict.fields.state_since,
+        cycle_key: verdict.fields.cycle_key,
       });
     }
   }
@@ -866,7 +1074,11 @@ export async function runCycleBoundaries({ nowMs = Date.now() } = {}) {
   }
   await writeTransitions(transitions);
   if (transitions.length) bump();
-  return { checked: rows.length, changed: transitions.length, marked: updates.length - transitions.length };
+  return {
+    checked: rows.length,
+    changed: transitions.length,
+    marked: updates.length - transitions.length,
+  };
 }
 
 /*
@@ -875,13 +1087,16 @@ export async function runCycleBoundaries({ nowMs = Date.now() } = {}) {
  * the next heartbeat. Lanterns already in the table are left alone.
  */
 export async function backfillLanternStates({ nowMs = Date.now() } = {}) {
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT s.identity_key, s.node_id, s.status, s.active_rule_id, s.first_active_at, s.last_source_timestamp, s.latest_decision
     FROM streetlight_rule_states s
     LEFT JOIN lantern_states l ON l.identity_key = upper(s.identity_key)
     WHERE l.identity_key IS NULL
       AND s.last_source_timestamp > :since
-  `, { replacements: { since: new Date(nowMs - HEALTH_FRESH_MS) }, type: QueryTypes.SELECT });
+  `,
+    { replacements: { since: new Date(nowMs - HEALTH_FRESH_MS) }, type: QueryTypes.SELECT },
+  );
   let created = 0;
   for (const row of rows) {
     const decision = row.latest_decision || {};
@@ -908,7 +1123,9 @@ export async function backfillLanternStates({ nowMs = Date.now() } = {}) {
  * fault, about 400 of them.
  */
 export async function repairFaultRecords() {
-  const [result] = await sequelize.query(`
+  const [result] = await sequelize
+    .query(
+      `
     WITH faults AS (
       SELECT l.identity_key, l.health_rule_id, s.first_active_at
       FROM lantern_states l
@@ -944,7 +1161,10 @@ export async function repairFaultRecords() {
     FROM checks c
     WHERE l.identity_key = c.identity_key
     RETURNING l.identity_key
-  `, { type: QueryTypes.SELECT }).then((rows) => [rows.length]);
+  `,
+      { type: QueryTypes.SELECT },
+    )
+    .then((rows) => [rows.length]);
   if (result) bump();
   return { repaired: result };
 }
@@ -987,7 +1207,8 @@ const windowOfState = (state = {}) => {
   const onMs = ms(state.cycle_on_at);
   const offMs = ms(state.cycle_off_at);
   if (!Number.isFinite(onMs) || !Number.isFinite(offMs)) return {};
-  const minute = (atMs) => Math.floor((((atMs + MYT_OFFSET_MS) % DAY_MS) + DAY_MS) % DAY_MS / MINUTE_MS);
+  const minute = (atMs) =>
+    Math.floor(((((atMs + MYT_OFFSET_MS) % DAY_MS) + DAY_MS) % DAY_MS) / MINUTE_MS);
   return { onMinute: minute(onMs), offMinute: minute(offMs) };
 };
 
@@ -1006,7 +1227,8 @@ export function faultCheckSummary(state, nowMs = Date.now()) {
   let nightsUnchecked = 0;
   if (Number.isFinite(checkedMs)) {
     const cycle = cycleAt(window, nowMs);
-    for (let onAt = cycle.onAt; onAt > checkedMs && nightsUnchecked < 60; onAt -= DAY_MS) nightsUnchecked += 1;
+    for (let onAt = cycle.onAt; onAt > checkedMs && nightsUnchecked < 60; onAt -= DAY_MS)
+      nightsUnchecked += 1;
   }
   return {
     freshness,
@@ -1047,19 +1269,33 @@ export function faultCheckSummary(state, nowMs = Date.now()) {
  */
 // The rule engine's records start the week of 24 Aug 2026 (2,420 nodes at
 // once); a record made after this is a node first heard after tracking began.
-export const FIRST_HEARD_TRACKING_BASELINE = process.env.FIRST_HEARD_TRACKING_BASELINE || '2026-09-01T00:00:00+08:00';
+export const FIRST_HEARD_TRACKING_BASELINE =
+  process.env.FIRST_HEARD_TRACKING_BASELINE || '2026-09-01T00:00:00+08:00';
 const NOT_INSTALLED_LIFECYCLES = new Set(['decommissioned']);
 // A first sighting after tracking began; 'baseline' is the one that is not.
 const FIRST_HEARD_SOURCES = ['heartbeat', 'engine_history', 'selmos_history', 'legacy_history'];
 
-export function installationOf(state, asset, { nowMs = Date.now(), fieldReportType = null, days = currentNewlyInstalledDays(), replacedAt = null } = {}) {
+export function installationOf(
+  state,
+  asset,
+  {
+    nowMs = Date.now(),
+    fieldReportType = null,
+    days = currentNewlyInstalledDays(),
+    replacedAt = null,
+  } = {},
+) {
   let installedAt = null;
   let source = null;
   const assetMs = ms(asset?.installed_at);
   if (Number.isFinite(assetMs)) {
     installedAt = assetMs;
     source = 'asset_register';
-  } else if (state && FIRST_HEARD_SOURCES.includes(state.first_heard_source) && Number.isFinite(ms(state.first_heard_at))) {
+  } else if (
+    state &&
+    FIRST_HEARD_SOURCES.includes(state.first_heard_source) &&
+    Number.isFinite(ms(state.first_heard_at))
+  ) {
     installedAt = ms(state.first_heard_at);
     source = 'first_heard';
   }
@@ -1071,8 +1307,10 @@ export function installationOf(state, asset, { nowMs = Date.now(), fieldReportTy
     source = 'replaced';
   }
   if (installedAt === null) return null;
-  const isNew = nowMs - installedAt <= days * DAY_MS && installedAt <= nowMs
-    && !NOT_INSTALLED_LIFECYCLES.has(String(fieldReportType || ''));
+  const isNew =
+    nowMs - installedAt <= days * DAY_MS &&
+    installedAt <= nowMs &&
+    !NOT_INSTALLED_LIFECYCLES.has(String(fieldReportType || ''));
   return { installedAt, source, isNew };
 }
 
@@ -1083,14 +1321,17 @@ export function installationOf(state, asset, { nowMs = Date.now(), fieldReportTy
  * began, else 'baseline'. Cheap; run at boot and hourly.
  */
 export async function backfillFirstHeard() {
-  const [, meta] = await sequelize.query(`
+  const [, meta] = await sequelize.query(
+    `
     UPDATE lantern_states l
     SET first_heard_at = CASE WHEN s.created_at > :baseline THEN s.created_at ELSE NULL END,
         first_heard_source = CASE WHEN s.created_at > :baseline THEN 'engine_history' ELSE 'baseline' END
     FROM streetlight_rule_states s
     WHERE upper(s.identity_key) = l.identity_key
       AND l.first_heard_source IS NULL
-  `, { replacements: { baseline: FIRST_HEARD_TRACKING_BASELINE } });
+  `,
+    { replacements: { baseline: FIRST_HEARD_TRACKING_BASELINE } },
+  );
   const updated = Number(meta?.rowCount ?? meta ?? 0);
   if (updated) bump();
   const { corrected } = await verifyFirstHeard();
@@ -1109,7 +1350,8 @@ export async function backfillFirstHeard() {
 export async function verifyFirstHeard({ keys = null } = {}) {
   const only = keys ? [...new Set(keys.map(upper).filter(Boolean))] : null;
   if (only && !only.length) return { corrected: 0 };
-  const [, meta] = await sequelize.query(`
+  const [, meta] = await sequelize.query(
+    `
     WITH candidates AS (
       SELECT l.identity_key, upper(coalesce(l.node_id, l.identity_key)) AS node_id, l.first_heard_at
       FROM lantern_states l
@@ -1136,7 +1378,15 @@ export async function verifyFirstHeard({ keys = null } = {}) {
     FROM sightings x
     WHERE l.identity_key = x.identity_key
       AND LEAST(x.selmos_at, x.legacy_at) < x.first_heard_at
-  `, { replacements: { sources: FIRST_HEARD_SOURCES, keys: only, baseline: FIRST_HEARD_TRACKING_BASELINE } });
+  `,
+    {
+      replacements: {
+        sources: FIRST_HEARD_SOURCES,
+        keys: only,
+        baseline: FIRST_HEARD_TRACKING_BASELINE,
+      },
+    },
+  );
   const corrected = Number(meta?.rowCount ?? meta ?? 0);
   if (corrected) bump();
   return { corrected };
@@ -1146,9 +1396,12 @@ export async function verifyFirstHeard({ keys = null } = {}) {
 let assetCache = { at: 0, byKey: new Map() };
 export async function loadInstalledAssets({ nowMs = Date.now() } = {}) {
   if (nowMs - assetCache.at < 60 * 1000) return assetCache.byKey;
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT lantern_id, eui64, installed_at FROM inventory_assets WHERE installed_at IS NOT NULL
-  `, { type: QueryTypes.SELECT });
+  `,
+    { type: QueryTypes.SELECT },
+  );
   const byKey = new Map();
   for (const row of rows) {
     for (const key of [row.lantern_id, row.eui64].map(upper).filter(Boolean)) {
@@ -1168,9 +1421,25 @@ const PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2']);
  * operating counts. A point the state table does not know (never heard by
  * the engine) is UNKNOWN.
  */
-export function applyLanternStateOverlay(points = [], byKey = new Map(), { nowMs = Date.now(), hideDiagnostics = false, assets = new Map(), newlyInstalledDays = currentNewlyInstalledDays(), replacements = new Map() } = {}) {
+export function applyLanternStateOverlay(
+  points = [],
+  byKey = new Map(),
+  {
+    nowMs = Date.now(),
+    hideDiagnostics = false,
+    assets = new Map(),
+    newlyInstalledDays = currentNewlyInstalledDays(),
+    replacements = new Map(),
+  } = {},
+) {
   const counts = {
-    ON: 0, OFF: 0, UNKNOWN: 0, LIFECYCLE: 0, inferred_on: 0, inferred_off: 0, faulty_on: 0,
+    ON: 0,
+    OFF: 0,
+    UNKNOWN: 0,
+    LIFECYCLE: 0,
+    inferred_on: 0,
+    inferred_off: 0,
+    faulty_on: 0,
     fault_freshness: { NEW: 0, RECONFIRMED: 0, CARRIED_OVER: 0, UNVERIFIED: 0 },
     // Inside UNKNOWN: lighting that cannot be verified (Node Fault Matrix 7/8).
     unverified: 0,
@@ -1186,7 +1455,11 @@ export function applyLanternStateOverlay(points = [], byKey = new Map(), { nowMs
       state = byKey.get(key);
       if (state) break;
     }
-    const resolved = resolveDisplayState(state, { lifecycle: Boolean(point.field_report_id), nowMs, hideDiagnostics });
+    const resolved = resolveDisplayState(state, {
+      lifecycle: Boolean(point.field_report_id),
+      nowMs,
+      hideDiagnostics,
+    });
     point.operating_state = resolved.operating;
     point.display_state = resolved.display;
     // True only on a lantern whose lighting cannot be verified (shown
@@ -1201,27 +1474,39 @@ export function applyLanternStateOverlay(points = [], byKey = new Map(), { nowMs
     point.lifecycle_operating_state = point.field_report_id
       ? resolveDisplayState(state, { nowMs, hideDiagnostics }).operating
       : null;
-    point.state_source = state ? (upper(state.state_source) === 'SCHEDULE' ? 'schedule' : 'telemetry') : null;
+    point.state_source = state
+      ? upper(state.state_source) === 'SCHEDULE'
+        ? 'schedule'
+        : 'telemetry'
+      : null;
     point.state_confirmed = state ? !resolved.inferred : null;
     point.state_since = state?.state_since ? new Date(state.state_since).toISOString() : null;
     point.state_reason = state?.state_reason || null;
-    point.health_validated_at = state?.health_validated_at ? new Date(state.health_validated_at).toISOString() : null;
+    point.health_validated_at = state?.health_validated_at
+      ? new Date(state.health_validated_at).toISOString()
+      : null;
     point.cycle_on_at = state?.cycle_on_at ? new Date(state.cycle_on_at).toISOString() : null;
     point.cycle_off_at = state?.cycle_off_at ? new Date(state.cycle_off_at).toISOString() : null;
     // The open fault's freshness, against the lantern's own cycle (its stored
     // cycle instants stand in for its timetable).
-    const freshness = state && resolved.health !== 'UNKNOWN'
-      ? faultFreshness(state, windowOfState(state), nowMs)
-      : null;
+    const freshness =
+      state && resolved.health !== 'UNKNOWN'
+        ? faultFreshness(state, windowOfState(state), nowMs)
+        : null;
     point.fault_freshness = freshness;
-    point.fault_since = freshness && state.fault_since ? new Date(state.fault_since).toISOString() : null;
-    point.fault_checked_at = freshness && state.fault_checked_at ? new Date(state.fault_checked_at).toISOString() : null;
+    point.fault_since =
+      freshness && state.fault_since ? new Date(state.fault_since).toISOString() : null;
+    point.fault_checked_at =
+      freshness && state.fault_checked_at ? new Date(state.fault_checked_at).toISOString() : null;
     if (freshness) counts.fault_freshness[freshness] += 1;
     // Newly Installed: from the asset register, else when it was first heard.
     let asset = null;
     for (const field of ['lantern_id', 'eui64', 'node_id', 'identity_key']) {
       const key = upper(point[field]);
-      if (key && !PLACEHOLDER_KEYS.has(key) && assets.has(key)) { asset = assets.get(key); break; }
+      if (key && !PLACEHOLDER_KEYS.has(key) && assets.has(key)) {
+        asset = assets.get(key);
+        break;
+      }
     }
     // Replaced through a lifecycle review: matched like a field report, on
     // the node, never the lantern id.
@@ -1229,16 +1514,27 @@ export function applyLanternStateOverlay(points = [], byKey = new Map(), { nowMs
     if (replacements.size) {
       for (const field of ['node_id', 'eui64', 'identity_key']) {
         const key = upper(point[field]).replace(/^0X/, '');
-        if (key && !PLACEHOLDER_KEYS.has(key) && replacements.has(key)) { replacedAt = replacements.get(key); break; }
+        if (key && !PLACEHOLDER_KEYS.has(key) && replacements.has(key)) {
+          replacedAt = replacements.get(key);
+          break;
+        }
       }
     }
-    const installation = installationOf(state, asset, { nowMs, fieldReportType: point.field_report_id ? point.field_report_type : null, days: newlyInstalledDays, replacedAt });
+    const installation = installationOf(state, asset, {
+      nowMs,
+      fieldReportType: point.field_report_id ? point.field_report_type : null,
+      days: newlyInstalledDays,
+      replacedAt,
+    });
     point.installed_at = installation ? new Date(installation.installedAt).toISOString() : null;
     point.installed_source = installation?.source || null;
     // Only a lantern the map can draw: the nodes with no position are test
     // and OTBR nodes the gateway adoption skipped (lat 0, 15 Oct).
-    const placed = Number(point.lat) !== 0 && Number.isFinite(Number(point.lat))
-      && Number(point.lng) !== 0 && Number.isFinite(Number(point.lng));
+    const placed =
+      Number(point.lat) !== 0 &&
+      Number.isFinite(Number(point.lat)) &&
+      Number(point.lng) !== 0 &&
+      Number.isFinite(Number(point.lng));
     point.newly_installed = installation?.isNew === true && placed;
     if (point.newly_installed) counts.newly_installed += 1;
     if (point.field_report_hidden === true) {
@@ -1262,13 +1558,21 @@ export function applyLanternStateOverlay(points = [], byKey = new Map(), { nowMs
 export async function operatingStatesAt(identities = [], atMs) {
   const keys = [...new Set(identities.map(upper).filter(Boolean))];
   if (!keys.length || !Number.isFinite(atMs)) return new Map();
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT DISTINCT ON (identity_key) identity_key, to_state, source, confirmed, effective_at
     FROM lantern_state_transitions
     WHERE kind = 'OPERATING' AND identity_key IN (:keys) AND effective_at <= :at
     ORDER BY identity_key, effective_at DESC, id DESC
-  `, { replacements: { keys, at: new Date(atMs) }, type: QueryTypes.SELECT });
-  return new Map(rows.map((row) => [row.identity_key, { state: row.to_state, source: row.source, confirmed: row.confirmed, at: row.effective_at }]));
+  `,
+    { replacements: { keys, at: new Date(atMs) }, type: QueryTypes.SELECT },
+  );
+  return new Map(
+    rows.map((row) => [
+      row.identity_key,
+      { state: row.to_state, source: row.source, confirmed: row.confirmed, at: row.effective_at },
+    ]),
+  );
 }
 
 /* --------------------------------------------------------------- scheduler */
@@ -1300,8 +1604,13 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
         // revision step, and open maps are told to fetch it now instead of at
         // their next one-minute poll (realtime.js, lantern-state:cycle-update).
         forceLanternStateRevision();
-        io?.emit?.('lantern-state:cycle-update', { changed: result.changed, at: new Date().toISOString() });
-        console.log(`[lantern-state] cycle transitions: ${result.changed} of ${result.checked} in ${Date.now() - startedMs} ms`);
+        io?.emit?.('lantern-state:cycle-update', {
+          changed: result.changed,
+          at: new Date().toISOString(),
+        });
+        console.log(
+          `[lantern-state] cycle transitions: ${result.changed} of ${result.checked} in ${Date.now() - startedMs} ms`,
+        );
       }
     } catch (error) {
       console.warn('[lantern-state] cycle pass failed:', error.message);
@@ -1311,10 +1620,13 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
   };
   // On the minute, re-aimed every pass so it never drifts off it.
   const scheduleNext = () => {
-    schedulerTimer = setTimeout(async () => {
-      await run();
-      scheduleNext();
-    }, msUntilNextPass(Date.now(), intervalMs));
+    schedulerTimer = setTimeout(
+      async () => {
+        await run();
+        scheduleNext();
+      },
+      msUntilNextPass(Date.now(), intervalMs),
+    );
     schedulerTimer.unref?.();
   };
   (async () => {
@@ -1325,7 +1637,8 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
       if (repaired) console.log(`[lantern-state] fault records repaired: ${repaired}`);
       const { updated, corrected } = await backfillFirstHeard();
       if (updated) console.log(`[lantern-state] first-heard records filled: ${updated}`);
-      if (corrected) console.log(`[lantern-state] first-heard moved to an earlier sighting: ${corrected}`);
+      if (corrected)
+        console.log(`[lantern-state] first-heard moved to an earlier sighting: ${corrected}`);
     } catch (error) {
       console.warn('[lantern-state] backfill failed:', error.message);
     }
@@ -1333,6 +1646,12 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
     scheduleNext();
     // States created since boot (backfilled, not first-ever readings) get
     // their first-heard record from the engine's history within the hour.
-    setInterval(() => backfillFirstHeard().catch((error) => console.warn('[lantern-state] first-heard fill failed:', error.message)), 60 * 60 * 1000).unref?.();
+    setInterval(
+      () =>
+        backfillFirstHeard().catch((error) =>
+          console.warn('[lantern-state] first-heard fill failed:', error.message),
+        ),
+      60 * 60 * 1000,
+    ).unref?.();
   })();
 }

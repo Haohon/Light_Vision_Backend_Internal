@@ -11,7 +11,7 @@ const ActiveProfileSchedule = sequelize.define(
       autoIncrement: true,
     },
     targetType: {
-      type: DataTypes.ENUM('node_id', 'group_id','eui64'),
+      type: DataTypes.ENUM('node_id', 'group_id', 'eui64'),
       allowNull: false,
     },
     targetId: {
@@ -39,7 +39,7 @@ const ActiveProfileSchedule = sequelize.define(
   {
     tableName: 'active_profile_schedules',
     timestamps: true,
-  }
+  },
 );
 
 export default ActiveProfileSchedule;

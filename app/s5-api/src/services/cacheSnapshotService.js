@@ -13,7 +13,11 @@ import { controllerOutputsSnapshot, restoreControllerOutputs } from './lampFault
 const TABLE = 'api_cache_snapshots';
 const SAVE_EVERY_MS = 10 * 60_000;
 const SNAPSHOTS = [
-  { name: 'controller_outputs_v1', take: () => controllerOutputsSnapshot(), put: (data) => restoreControllerOutputs(data) },
+  {
+    name: 'controller_outputs_v1',
+    take: () => controllerOutputsSnapshot(),
+    put: (data) => restoreControllerOutputs(data),
+  },
 ];
 
 async function ensureTable() {
@@ -30,16 +34,21 @@ export async function saveCacheSnapshots() {
   for (const snapshot of SNAPSHOTS) {
     const data = snapshot.take();
     if (!data.length) continue;
-    await sequelize.query(`
+    await sequelize.query(
+      `
       INSERT INTO ${TABLE} (name, saved_at, payload) VALUES (:name, now(), :payload)
       ON CONFLICT (name) DO UPDATE SET saved_at = excluded.saved_at, payload = excluded.payload
-    `, { replacements: { name: snapshot.name, payload: JSON.stringify(data) } });
+    `,
+      { replacements: { name: snapshot.name, payload: JSON.stringify(data) } },
+    );
   }
 }
 
 export async function restoreCacheSnapshots() {
   await ensureTable();
-  const rows = await sequelize.query(`SELECT name, payload FROM ${TABLE}`, { type: QueryTypes.SELECT });
+  const rows = await sequelize.query(`SELECT name, payload FROM ${TABLE}`, {
+    type: QueryTypes.SELECT,
+  });
   const byName = new Map(rows.map((row) => [row.name, row.payload]));
   const restored = {};
   for (const snapshot of SNAPSHOTS) {
@@ -60,7 +69,10 @@ export async function startCacheSnapshots({ everyMs = SAVE_EVERY_MS } = {}) {
   } catch (error) {
     console.warn('[cache-snapshot] restore failed:', error.message);
   }
-  const save = () => saveCacheSnapshots().catch((error) => console.warn('[cache-snapshot] save failed:', error.message));
+  const save = () =>
+    saveCacheSnapshots().catch((error) =>
+      console.warn('[cache-snapshot] save failed:', error.message),
+    );
   const timer = setInterval(save, everyMs);
   timer.unref?.();
   // A stop (docker compose up/stop sends SIGTERM) saves first, within 5 s.

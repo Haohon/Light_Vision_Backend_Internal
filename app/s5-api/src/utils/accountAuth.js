@@ -1,9 +1,4 @@
-import {
-  randomBytes,
-  randomUUID,
-  scryptSync,
-  timingSafeEqual,
-} from 'crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 
 const COOKIE_NAME = 's5_session';
@@ -29,26 +24,25 @@ const MIN_SECRET_LENGTH = 32;
 const jwtSecret = () => {
   const secret = String(process.env.ACCOUNT_JWT_SECRET || '');
   if (secret.length < MIN_SECRET_LENGTH) {
-    const error = new Error(`ACCOUNT_JWT_SECRET must contain at least ${MIN_SECRET_LENGTH} characters`);
+    const error = new Error(
+      `ACCOUNT_JWT_SECRET must contain at least ${MIN_SECRET_LENGTH} characters`,
+    );
     error.status = 503;
     throw error;
   }
   return secret;
 };
 
-export const normalizeUsername = (value) => String(value || '').trim().toLowerCase();
+export const normalizeUsername = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase();
 
-export const validateUsername = (username) => (
-  username.length >= 3
-  && username.length <= 32
-  && /^[a-z0-9._-]+$/.test(username)
-);
+export const validateUsername = (username) =>
+  username.length >= 3 && username.length <= 32 && /^[a-z0-9._-]+$/.test(username);
 
-export const validatePassword = (password) => (
-  typeof password === 'string'
-  && password.length >= 8
-  && password.length <= 128
-);
+export const validatePassword = (password) =>
+  typeof password === 'string' && password.length >= 8 && password.length <= 128;
 
 export function hashPassword(password) {
   const salt = randomBytes(16);
@@ -68,9 +62,8 @@ export function verifyPassword(password, encoded) {
   }
 }
 
-export const isContinuousSessionRole = (role) => (
-  String(role || '').toLowerCase() === CONTROL_ROOM_ROLE
-);
+export const isContinuousSessionRole = (role) =>
+  String(role || '').toLowerCase() === CONTROL_ROOM_ROLE;
 
 // Claims: sub (account id), iat, exp, iss, aud, jti (unique per token, so a
 // single session can be revoked at sign-out), and `mode: 'continuous'` for
@@ -78,18 +71,14 @@ export const isContinuousSessionRole = (role) => (
 export function createSessionToken(userId, role = 'viewer') {
   const continuous = isContinuousSessionRole(role);
   const sessionSeconds = continuous ? CONTROL_ROOM_SESSION_SECONDS : SESSION_SECONDS;
-  return jwt.sign(
-    continuous ? { mode: 'continuous' } : {},
-    jwtSecret(),
-    {
-      algorithm: JWT_ALGORITHM,
-      subject: String(userId),
-      issuer: JWT_ISSUER,
-      audience: JWT_AUDIENCE,
-      expiresIn: sessionSeconds,
-      jwtid: randomUUID(),
-    },
-  );
+  return jwt.sign(continuous ? { mode: 'continuous' } : {}, jwtSecret(), {
+    algorithm: JWT_ALGORITHM,
+    subject: String(userId),
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+    expiresIn: sessionSeconds,
+    jwtid: randomUUID(),
+  });
 }
 
 // The verified claims, or null for anything that is not a current token this
@@ -121,20 +110,27 @@ export function sessionTokenFromRequest(req) {
   return '';
 }
 
-const isSecureRequest = (req) => (
-  req.secure
-  || String(req.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https'
-);
+const isSecureRequest = (req) =>
+  req.secure ||
+  String(req.get('x-forwarded-proto') || '')
+    .split(',')[0]
+    .trim() === 'https';
 
 export function setSessionCookie(req, res, token, role = 'viewer') {
   const secure = isSecureRequest(req) ? '; Secure' : '';
   const sessionSeconds = isContinuousSessionRole(role)
     ? CONTROL_ROOM_SESSION_SECONDS
     : SESSION_SECONDS;
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(token)}; Max-Age=${sessionSeconds}; Path=/; HttpOnly; SameSite=Lax${secure}`);
+  res.setHeader(
+    'Set-Cookie',
+    `${COOKIE_NAME}=${encodeURIComponent(token)}; Max-Age=${sessionSeconds}; Path=/; HttpOnly; SameSite=Lax${secure}`,
+  );
 }
 
 export function clearSessionCookie(req, res) {
   const secure = isSecureRequest(req) ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
+  res.setHeader(
+    'Set-Cookie',
+    `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`,
+  );
 }

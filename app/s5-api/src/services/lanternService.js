@@ -4,30 +4,25 @@ import Device from '../models/Device.js';
 import OTBR from '../models/OTBR.js';
 
 const normHex = (s) =>
-  String(s || '').trim().replace(/^0x/i, '').toUpperCase();
+  String(s || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
-const normString = (s) =>
-  String(s || '').trim();
+const normString = (s) => String(s || '').trim();
 
-const normLanternId = (s) =>
-  normString(s).toUpperCase();
+const normLanternId = (s) => normString(s).toUpperCase();
 
 const normNodeClass = (s) => {
-  const v = String(s || '').trim().toUpperCase();
+  const v = String(s || '')
+    .trim()
+    .toUpperCase();
 
-  if (
-    v === 'NODE_OTBR' ||
-    v === 'NODE-OTBR' ||
-    v === 'NODE OTBR'
-  ) {
+  if (v === 'NODE_OTBR' || v === 'NODE-OTBR' || v === 'NODE OTBR') {
     return 'NODE_OTBR';
   }
 
-  if (
-    v === 'R5_OTBR' ||
-    v === 'R5-OTBR' ||
-    v === 'R5 OTBR'
-  ) {
+  if (v === 'R5_OTBR' || v === 'R5-OTBR' || v === 'R5 OTBR') {
     return 'R5_OTBR';
   }
 
@@ -69,9 +64,7 @@ async function findLanternClash({ lantern_id, excludeDeviceId = null, excludeOtb
   const normalizedLanternId = normLanternId(lantern_id);
   if (!normalizedLanternId) return null;
 
-  const deviceConditions = [
-    ciEquals('lantern_id', normalizedLanternId),
-  ];
+  const deviceConditions = [ciEquals('lantern_id', normalizedLanternId)];
 
   if (excludeDeviceId !== null) {
     deviceConditions.push({
@@ -92,9 +85,7 @@ async function findLanternClash({ lantern_id, excludeDeviceId = null, excludeOtb
     };
   }
 
-  const otbrConditions = [
-    ciEquals('lantern_id', normalizedLanternId),
-  ];
+  const otbrConditions = [ciEquals('lantern_id', normalizedLanternId)];
 
   if (excludeOtbrId !== null) {
     otbrConditions.push({
@@ -119,9 +110,7 @@ async function findLanternClash({ lantern_id, excludeDeviceId = null, excludeOtb
 }
 
 function toPlainWithMeta(record, source, nodeClass) {
-  const plain = typeof record?.toJSON === 'function'
-    ? record.toJSON()
-    : record;
+  const plain = typeof record?.toJSON === 'function' ? record.toJSON() : record;
 
   return {
     ...plain,
@@ -145,15 +134,9 @@ export async function bindLanternToFtd(payload = {}) {
 
   const otbr_id = normString(payload.otbr_id ?? payload.otbrId);
 
-  const lat =
-    payload.lat ??
-    payload.location_lat ??
-    null;
+  const lat = payload.lat ?? payload.location_lat ?? null;
 
-  const lon =
-    payload.lon ??
-    payload.location_lon ??
-    null;
+  const lon = payload.lon ?? payload.location_lon ?? null;
 
   if (!lantern_id || !eui64) {
     const err = new Error('lantern_id and eui64 are required');
@@ -208,7 +191,9 @@ export async function bindLanternToFtd(payload = {}) {
     }
 
     if (otbr.otbr_type !== 'NODE_OTBR') {
-      const err = new Error(`Only NODE_OTBR can be bound as lantern. Current otbr_type=${otbr.otbr_type}`);
+      const err = new Error(
+        `Only NODE_OTBR can be bound as lantern. Current otbr_type=${otbr.otbr_type}`,
+      );
       err.statusCode = 400;
       throw err;
     }
@@ -254,10 +239,7 @@ export async function getLanternBinding(lanternId) {
 
   const otbr = await OTBR.findOne({
     where: {
-      [Op.and]: [
-        ciEquals('lantern_id', lantern_id),
-        { otbr_type: 'NODE_OTBR' },
-      ],
+      [Op.and]: [ciEquals('lantern_id', lantern_id), { otbr_type: 'NODE_OTBR' }],
     },
   });
 
@@ -291,10 +273,7 @@ export async function listLanternBindings({ includeUnbound = false } = {}) {
   const boundWhere = includeUnbound
     ? {}
     : {
-        [Op.and]: [
-          { lantern_id: { [Op.ne]: null } },
-          { lantern_id: { [Op.ne]: '' } },
-        ],
+        [Op.and]: [{ lantern_id: { [Op.ne]: null } }, { lantern_id: { [Op.ne]: '' } }],
       };
 
   const devices = await Device.findAll({

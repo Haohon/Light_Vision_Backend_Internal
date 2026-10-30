@@ -23,8 +23,10 @@ function boolOrNull(value) {
 export function normalizeKwhSnapshotType(reportType, reportSlot) {
   const text = `${reportType || ''} ${reportSlot || ''}`.toLowerCase();
   if (text.includes('boot')) return 'boot';
-  if (text.includes('morning') || text.includes('sunrise') || text.includes('dawn')) return 'morning';
-  if (text.includes('evening') || text.includes('sunset') || text.includes('dusk')) return 'evening';
+  if (text.includes('morning') || text.includes('sunrise') || text.includes('dawn'))
+    return 'morning';
+  if (text.includes('evening') || text.includes('sunset') || text.includes('dusk'))
+    return 'evening';
   return 'adhoc';
 }
 
@@ -38,7 +40,11 @@ export async function saveKwhReport(data = {}) {
   const reportSlot = cleanString(data.report_slot);
   const totalKwh = numberOrNull(data.total_kwh ?? data.kwh_total);
   const totalWh = numberOrNull(data.total_wh);
-  const ts = data.ts ? new Date(data.ts) : data.gateway_received_at ? new Date(data.gateway_received_at) : new Date();
+  const ts = data.ts
+    ? new Date(data.ts)
+    : data.gateway_received_at
+      ? new Date(data.gateway_received_at)
+      : new Date();
 
   return KwhReport.create({
     node_id: cleanString(data.node_id),

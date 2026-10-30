@@ -10,7 +10,11 @@ import {
   updateProfile,
   updateUser,
 } from '../controllers/accountController.js';
-import { requireAccountPermission, resolveAccountSession, resolveAccountUser } from '../middleware/accountAccess.js';
+import {
+  requireAccountPermission,
+  resolveAccountSession,
+  resolveAccountUser,
+} from '../middleware/accountAccess.js';
 
 const router = Router();
 

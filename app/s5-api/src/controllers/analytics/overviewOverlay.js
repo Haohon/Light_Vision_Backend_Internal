@@ -9,7 +9,11 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { RULESET_VERSION } from '../../services/streetlightRuleEngine.js';
-import { applyFieldReportOverlay, fieldReportRevision, loadRecentReplacements } from '../../services/lanternFieldReportService.js';
+import {
+  applyFieldReportOverlay,
+  fieldReportRevision,
+  loadRecentReplacements,
+} from '../../services/lanternFieldReportService.js';
 import { applyLatePowerOnOverlay, latePowerOnRevision } from '../../services/latePowerOnService.js';
 import {
   applyLanternStateOverlay,
@@ -17,9 +21,20 @@ import {
   loadInstalledAssets,
   loadLanternStates,
 } from '../../services/lanternStateService.js';
-import { countControlTargets, loadControlProfiles, manualCommandOf } from '../../services/controlProfileService.js';
-import { currentNewlyInstalledDays, loadAssetLifecycleSettings } from '../../services/assetLifecycleSettingsService.js';
-import { applyBlackoutClusterOverlay, blackoutClusterRevision, loadBlackoutClusterOverlay } from '../../services/blackoutClusterService.js';
+import {
+  countControlTargets,
+  loadControlProfiles,
+  manualCommandOf,
+} from '../../services/controlProfileService.js';
+import {
+  currentNewlyInstalledDays,
+  loadAssetLifecycleSettings,
+} from '../../services/assetLifecycleSettingsService.js';
+import {
+  applyBlackoutClusterOverlay,
+  blackoutClusterRevision,
+  loadBlackoutClusterOverlay,
+} from '../../services/blackoutClusterService.js';
 import { isUsableObservationTime } from './shared.js';
 import { applyFreshRuleStateOverlay } from './ruleStateOverlay.js';
 import {
@@ -147,10 +162,8 @@ function refreshOverviewPointStatuses(points, nowMs = Date.now()) {
 // DeviceAlert further down, not a per-lantern classification.
 function overviewZoneKeyParts(parlimen, group, jalan) {
   const parlimenName = String(parlimen || 'Unknown').trim() || 'Unknown';
-  const zoneName = String(group || '').trim()
-    || String(jalan || '').trim()
-    || parlimenName
-    || 'Unknown';
+  const zoneName =
+    String(group || '').trim() || String(jalan || '').trim() || parlimenName || 'Unknown';
   return `${parlimenName.toUpperCase()}|${zoneName.toUpperCase()}`;
 }
 
@@ -162,7 +175,7 @@ function refreshOverviewZoneCounts(zones, points) {
     const key = overviewZoneKeyParts(
       point.parlimen,
       point.blackout_group_id || point.group_id,
-      point.jalan
+      point.jalan,
     );
     let counts = freshByZone.get(key);
     if (!counts) {
@@ -183,10 +196,16 @@ function refreshOverviewZoneCounts(zones, points) {
       };
       freshByZone.set(key, counts);
     }
-    const status = String(point.status || '').trim().toLowerCase();
-    if (status === 'on') { counts.on += 1; counts.active += 1; }
-    else if (status === 'dim') { counts.dim += 1; counts.active += 1; }
-    else if (status === 'off') counts.off += 1;
+    const status = String(point.status || '')
+      .trim()
+      .toLowerCase();
+    if (status === 'on') {
+      counts.on += 1;
+      counts.active += 1;
+    } else if (status === 'dim') {
+      counts.dim += 1;
+      counts.active += 1;
+    } else if (status === 'off') counts.off += 1;
     else if (status === 'offline' || status === 'unknown') counts.offline += 1;
     else if (status === 'power_loss' || status === 'blackout') counts.power_loss += 1;
     else if (status === 'supply_fault') counts.supply_fault += 1;
@@ -210,13 +229,16 @@ function refreshOverviewZoneCounts(zones, points) {
       ...zone,
       ...fresh,
       availability_percent: Number(availability.toFixed(1)),
-      severity: blackout > 0 ? 'critical' : overviewSeverity({
-        blackout,
-        powerLoss: fresh.power_loss,
-        supplyFault: fresh.supply_fault,
-        faulty: fresh.faulty,
-        total,
-      }),
+      severity:
+        blackout > 0
+          ? 'critical'
+          : overviewSeverity({
+              blackout,
+              powerLoss: fresh.power_loss,
+              supplyFault: fresh.supply_fault,
+              faulty: fresh.faulty,
+              total,
+            }),
     };
   });
 }
@@ -245,14 +267,19 @@ function computeFreshOverviewSummaryCounts(points, previousParliamentBreakdown =
 
   const blackoutGroupCountByKey = new Map(
     (previousParliamentBreakdown || []).map((bucket) => [
-      String(bucket.parlimen || '').trim().toUpperCase(),
+      String(bucket.parlimen || '')
+        .trim()
+        .toUpperCase(),
       bucket.blackout_group_count || 0,
-    ])
+    ]),
   );
   const parliamentMap = new Map();
   for (const point of points) {
     const parlimen = String(point.parlimen || 'Unknown').trim() || 'Unknown';
-    const key = parlimen.replace(/^PARLIMEN\s+/i, '').trim().toUpperCase();
+    const key = parlimen
+      .replace(/^PARLIMEN\s+/i, '')
+      .trim()
+      .toUpperCase();
     const bucket = parliamentMap.get(key) || {
       parlimen,
       total_lanterns: 0,
@@ -306,7 +333,15 @@ function computeFreshOverviewSummaryCounts(points, previousParliamentBreakdown =
 // resolved, so the points, every summary counter, the zone rollups and the
 // incident list all agree for that audience. The shared snapshot is never
 // touched.
-export const MAP_DIAGNOSTIC_RULE_IDS = Object.freeze(['R05', 'R06', 'R07', 'R16', 'R17', 'R19', 'R20']);
+export const MAP_DIAGNOSTIC_RULE_IDS = Object.freeze([
+  'R05',
+  'R06',
+  'R07',
+  'R16',
+  'R17',
+  'R19',
+  'R20',
+]);
 const MAP_DIAGNOSTIC_ISSUE_TYPES = new Set(['node_fault', 'sensor_fault']);
 
 export function hideDiagnosticsOnPoint(point) {
@@ -331,12 +366,14 @@ export function hideDiagnosticsOnPoint(point) {
       is_faulty: false,
     });
   }
-  if (MAP_DIAGNOSTIC_ISSUE_TYPES.has(String(point.issue_status || '').toLowerCase())) point.issue_status = null;
+  if (MAP_DIAGNOSTIC_ISSUE_TYPES.has(String(point.issue_status || '').toLowerCase()))
+    point.issue_status = null;
   if (Array.isArray(point.secondary_faults) && point.secondary_faults.length) {
-    point.secondary_faults = point.secondary_faults.filter((fault) => (
-      !MAP_DIAGNOSTIC_RULE_IDS.includes(String(fault?.rule_id || fault || '').toUpperCase())
-      && String(fault?.rule_id || fault || '').toUpperCase() !== 'R10'
-    ));
+    point.secondary_faults = point.secondary_faults.filter(
+      (fault) =>
+        !MAP_DIAGNOSTIC_RULE_IDS.includes(String(fault?.rule_id || fault || '').toUpperCase()) &&
+        String(fault?.rule_id || fault || '').toUpperCase() !== 'R10',
+    );
   }
   point.warning_rule_id = null;
   point.warning_label = null;
@@ -363,7 +400,8 @@ const spreadPointCopy = (point) => ({ ...point });
 const pointCopiersBySnapshotPoints = new WeakMap();
 
 function literalPointCopier(keys) {
-  if (!keys.every((key) => SAFE_POINT_FIELD_NAME.test(key) && key !== '__proto__')) return spreadPointCopy;
+  if (!keys.every((key) => SAFE_POINT_FIELD_NAME.test(key) && key !== '__proto__'))
+    return spreadPointCopy;
   return new Function('p', `return {${keys.map((key) => `${key}: p.${key}`).join(', ')}};`);
 }
 
@@ -385,7 +423,8 @@ function clonePointsForOverlay(points) {
     pointCopiersBySnapshotPoints.set(points, copiers);
   }
   const copies = new Array(points.length);
-  for (let index = 0; index < points.length; index += 1) copies[index] = copiers[index](points[index]);
+  for (let index = 0; index < points.length; index += 1)
+    copies[index] = copiers[index](points[index]);
   return copies;
 }
 
@@ -407,7 +446,7 @@ export function newestOverviewReadingIso(points = [], baseIso = null, nowMs = Da
     if (!isUsableObservationTime(readingMs, nowMs)) continue;
     if (newest === null || readingMs > newest) newest = readingMs;
   }
-  return newest === null ? (baseIso || null) : new Date(newest).toISOString();
+  return newest === null ? baseIso || null : new Date(newest).toISOString();
 }
 
 // The revisions an overlay was built against: anything they cover changing
@@ -425,16 +464,20 @@ function currentOverlayRevisions() {
     stateRevision: lanternStateRevision(),
   };
 }
-const sameOverlayRevisions = (a = {}, b = {}) => a.reportRevision === b.reportRevision
-  && a.clusterRevision === b.clusterRevision && a.lateRevision === b.lateRevision
-  && a.stateRevision === b.stateRevision;
-const overlayTtlFor = (snapshot) => (snapshot?.points?.length > OVERVIEW_FRESH_OVERLAY_LARGE_SNAPSHOT_THRESHOLD
-  ? OVERVIEW_FRESH_OVERLAY_LARGE_CACHE_TTL_MS
-  : OVERVIEW_FRESH_OVERLAY_CACHE_TTL_MS);
-const isOverlayCurrent = (entry, snapshot, revisions, nowMs) => Boolean(entry?.value)
-  && entry.base === snapshot
-  && sameOverlayRevisions(entry.revisions, revisions)
-  && nowMs - entry.at < overlayTtlFor(snapshot);
+const sameOverlayRevisions = (a = {}, b = {}) =>
+  a.reportRevision === b.reportRevision &&
+  a.clusterRevision === b.clusterRevision &&
+  a.lateRevision === b.lateRevision &&
+  a.stateRevision === b.stateRevision;
+const overlayTtlFor = (snapshot) =>
+  snapshot?.points?.length > OVERVIEW_FRESH_OVERLAY_LARGE_SNAPSHOT_THRESHOLD
+    ? OVERVIEW_FRESH_OVERLAY_LARGE_CACHE_TTL_MS
+    : OVERVIEW_FRESH_OVERLAY_CACHE_TTL_MS;
+const isOverlayCurrent = (entry, snapshot, revisions, nowMs) =>
+  Boolean(entry?.value) &&
+  entry.base === snapshot &&
+  sameOverlayRevisions(entry.revisions, revisions) &&
+  nowMs - entry.at < overlayTtlFor(snapshot);
 
 /*
  * The live overlay a response goes out with, never waited on once a view has
@@ -449,7 +492,11 @@ const isOverlayCurrent = (entry, snapshot, revisions, nowMs) => Boolean(entry?.v
  * had one, or whose overlay is older than OVERVIEW_FRESH_OVERLAY_SERVE_STALE_MS,
  * waits.
  */
-async function withFreshOverviewOverlay(snapshot, cacheKey = null, { hideDiagnostics = false } = {}) {
+async function withFreshOverviewOverlay(
+  snapshot,
+  cacheKey = null,
+  { hideDiagnostics = false } = {},
+) {
   if (!snapshot?.points?.length) return snapshot;
   // Each audience has its own overlay result; the base snapshot is shared.
   const overlayKey = cacheKey && hideDiagnostics ? `${cacheKey}|without-diagnostics` : cacheKey;
@@ -486,7 +533,9 @@ function refreshFreshOverlay(entry) {
       Object.assign(entry, { value, at: startedAt, base: snapshot, revisions });
       return value;
     })
-    .finally(() => { entry.refreshing = null; });
+    .finally(() => {
+      entry.refreshing = null;
+    });
   return entry.refreshing;
 }
 
@@ -500,7 +549,8 @@ async function keepOverlaysWarm() {
   try {
     for (const [overlayKey, entry] of [...freshOverlayCache]) {
       const nowMs = Date.now();
-      if (!entry.value || nowMs - (entry.usedAt || 0) > OVERVIEW_FRESH_OVERLAY_KEEP_WARM_MS) continue;
+      if (!entry.value || nowMs - (entry.usedAt || 0) > OVERVIEW_FRESH_OVERLAY_KEEP_WARM_MS)
+        continue;
       const baseKey = overlayKey.replace(/\|without-diagnostics$/, '');
       const newestBase = overviewSnapshotCache.get(baseKey)?.snapshot;
       if (newestBase?.points?.length) entry.snapshot = newestBase;
@@ -516,7 +566,9 @@ async function keepOverlaysWarm() {
     overlayWarmRunning = false;
   }
 }
-setInterval(() => { void keepOverlaysWarm(); }, OVERVIEW_FRESH_OVERLAY_WARM_EVERY_MS).unref();
+setInterval(() => {
+  void keepOverlaysWarm();
+}, OVERVIEW_FRESH_OVERLAY_WARM_EVERY_MS).unref();
 
 async function buildFreshOverviewOverlay(snapshot, { hideDiagnostics = false } = {}) {
   const points = clonePointsForOverlay(snapshot.points);
@@ -552,7 +604,12 @@ async function buildFreshOverviewOverlay(snapshot, { hideDiagnostics = false } =
     const assets = await loadInstalledAssets().catch(() => new Map());
     newlyInstalledDays = (await loadAssetLifecycleSettings()).newly_installed.days;
     const replacements = await loadRecentReplacements().catch(() => new Map());
-    operatingCounts = applyLanternStateOverlay(points, await loadLanternStates(), { hideDiagnostics, assets, newlyInstalledDays, replacements });
+    operatingCounts = applyLanternStateOverlay(points, await loadLanternStates(), {
+      hideDiagnostics,
+      assets,
+      newlyInstalledDays,
+      replacements,
+    });
   } catch (stateErr) {
     console.warn('[analytics] lantern state overlay failed:', stateErr.message);
   }
@@ -571,71 +628,81 @@ async function buildFreshOverviewOverlay(snapshot, { hideDiagnostics = false } =
   }
   const { statusCounts, offReasonCounts, parliamentBreakdown } = computeFreshOverviewSummaryCounts(
     points,
-    snapshot.response?.summary?.parliament_breakdown
+    snapshot.response?.summary?.parliament_breakdown,
   );
-  const response = snapshot.response ? {
-    ...snapshot.response,
-    zones: refreshOverviewZoneCounts(snapshot.response.zones, points),
-    summary: {
-      ...snapshot.response.summary,
-      ruleset: RULESET_VERSION,
-      status_counts: statusCounts,
-      off_reason_counts: offReasonCounts,
-      parliament_breakdown: parliamentBreakdown,
-      critical: statusCounts.critical,
-      power_loss: statusCounts.critical,
-      supply_fault: statusCounts.supply_fault,
-      day_burner: statusCounts.day_burner,
-      node_fault: statusCounts.node_fault,
-      sensor_fault: statusCounts.sensor_fault,
-      asset_fault: statusCounts.asset_fault,
-      lantern_faults: statusCounts.lantern_fault,
-      // Blackout groups from unexpected power cuts, city-wide; the browser
-      // narrows them to the area it shows.
-      blackout_groups: blackoutClusters?.active || [],
-      // Recounted here for the same reason status_counts is: the overlay
-      // is what puts warning_rule_id on a point, so a warning count taken
-      // before it ran would be zero.
-      warning_counts: countOverviewWarnings(points),
-      // { evening, ready, grace_minutes, lanterns, streets }: the Late power
-      // ON row. ready is false until the evening shown has been judged.
-      late_power_on: latePowerOn,
-      // { ON, OFF, UNKNOWN, LIFECYCLE, inferred, faulty_on }: the stored
-      // operating state of every lantern (lanternStateService).
-      operating_counts: operatingCounts,
-      // The Control Profile section: the timetables (P0 by default, with
-      // any lantern or group profile) and, for the city view, the counts
-      // { ON, DIM, OFF, TIMETABLE, MANUAL } as of this response.
-      control_profiles: controlProfiles,
-      control_counts: controlCounts,
-      // The Newly Installed highlight period in force (set from the app):
-      // the panel row and the lantern card name it.
-      newly_installed_days: newlyInstalledDays,
-      // The panel's "updated N ago": the newest reading after the overlay,
-      // not only the newest one when the base snapshot was built.
-      last_updated: newestOverviewReadingIso(points, snapshot.response.summary?.last_updated),
-      // Rebuilt from the same refreshed points as status_counts, so the
-      // two axes a cached snapshot reports always describe one instant.
-      ...(() => {
-        const fresh = parliamentBreakdown.reduce((sum, b) => sum + Number(b.fresh_count || 0), 0);
-        const stale = parliamentBreakdown.reduce((sum, b) => sum + Number(b.stale_count || 0), 0);
-        return {
-          recent_heartbeats: fresh,
-          no_recent_heartbeats: stale,
-          stale_lanterns: stale,
-          freshness_counts: { fresh, stale, missing: 0 },
-        };
-      })(),
-    },
-  } : snapshot.response;
-  const audienceResponse = hideDiagnostics && response && Array.isArray(response.incidents)
+  const response = snapshot.response
     ? {
-      ...response,
-      incidents: response.incidents.filter((incident) => (
-        !MAP_DIAGNOSTIC_ISSUE_TYPES.has(String(incident?.type || '').toLowerCase())
-      )),
-    }
-    : response;
+        ...snapshot.response,
+        zones: refreshOverviewZoneCounts(snapshot.response.zones, points),
+        summary: {
+          ...snapshot.response.summary,
+          ruleset: RULESET_VERSION,
+          status_counts: statusCounts,
+          off_reason_counts: offReasonCounts,
+          parliament_breakdown: parliamentBreakdown,
+          critical: statusCounts.critical,
+          power_loss: statusCounts.critical,
+          supply_fault: statusCounts.supply_fault,
+          day_burner: statusCounts.day_burner,
+          node_fault: statusCounts.node_fault,
+          sensor_fault: statusCounts.sensor_fault,
+          asset_fault: statusCounts.asset_fault,
+          lantern_faults: statusCounts.lantern_fault,
+          // Blackout groups from unexpected power cuts, city-wide; the browser
+          // narrows them to the area it shows.
+          blackout_groups: blackoutClusters?.active || [],
+          // Recounted here for the same reason status_counts is: the overlay
+          // is what puts warning_rule_id on a point, so a warning count taken
+          // before it ran would be zero.
+          warning_counts: countOverviewWarnings(points),
+          // { evening, ready, grace_minutes, lanterns, streets }: the Late power
+          // ON row. ready is false until the evening shown has been judged.
+          late_power_on: latePowerOn,
+          // { ON, OFF, UNKNOWN, LIFECYCLE, inferred, faulty_on }: the stored
+          // operating state of every lantern (lanternStateService).
+          operating_counts: operatingCounts,
+          // The Control Profile section: the timetables (P0 by default, with
+          // any lantern or group profile) and, for the city view, the counts
+          // { ON, DIM, OFF, TIMETABLE, MANUAL } as of this response.
+          control_profiles: controlProfiles,
+          control_counts: controlCounts,
+          // The Newly Installed highlight period in force (set from the app):
+          // the panel row and the lantern card name it.
+          newly_installed_days: newlyInstalledDays,
+          // The panel's "updated N ago": the newest reading after the overlay,
+          // not only the newest one when the base snapshot was built.
+          last_updated: newestOverviewReadingIso(points, snapshot.response.summary?.last_updated),
+          // Rebuilt from the same refreshed points as status_counts, so the
+          // two axes a cached snapshot reports always describe one instant.
+          ...(() => {
+            const fresh = parliamentBreakdown.reduce(
+              (sum, b) => sum + Number(b.fresh_count || 0),
+              0,
+            );
+            const stale = parliamentBreakdown.reduce(
+              (sum, b) => sum + Number(b.stale_count || 0),
+              0,
+            );
+            return {
+              recent_heartbeats: fresh,
+              no_recent_heartbeats: stale,
+              stale_lanterns: stale,
+              freshness_counts: { fresh, stale, missing: 0 },
+            };
+          })(),
+        },
+      }
+    : snapshot.response;
+  const audienceResponse =
+    hideDiagnostics && response && Array.isArray(response.incidents)
+      ? {
+          ...response,
+          incidents: response.incidents.filter(
+            (incident) =>
+              !MAP_DIAGNOSTIC_ISSUE_TYPES.has(String(incident?.type || '').toLowerCase()),
+          ),
+        }
+      : response;
   return { ...snapshot, points, response: audienceResponse };
 }
 
@@ -648,8 +715,17 @@ async function buildFreshOverviewOverlay(snapshot, { hideDiagnostics = false } =
  */
 const brotliCompressAsync = promisify(zlib.brotliCompress);
 const gzipAsync = promisify(zlib.gzip);
-const OVERVIEW_WIRE_QUERY_FIELDS = ['include_points', 'include_heatmap', 'compact_points', 'points_scope', 'point_profile', 'zone_profile', 'include_density'];
-const overviewWireKey = (query = {}) => JSON.stringify(OVERVIEW_WIRE_QUERY_FIELDS.map((field) => query[field] ?? null));
+const OVERVIEW_WIRE_QUERY_FIELDS = [
+  'include_points',
+  'include_heatmap',
+  'compact_points',
+  'points_scope',
+  'point_profile',
+  'zone_profile',
+  'include_density',
+];
+const overviewWireKey = (query = {}) =>
+  JSON.stringify(OVERVIEW_WIRE_QUERY_FIELDS.map((field) => query[field] ?? null));
 const overviewWireBodies = new WeakMap();
 
 function overviewWireBody(freshSnapshot, query) {
@@ -661,7 +737,9 @@ function overviewWireBody(freshSnapshot, query) {
   const key = overviewWireKey(query);
   let body = bodies.get(key);
   if (!body) {
-    const json = Buffer.from(JSON.stringify(buildLanternOverviewWireResponse(freshSnapshot, query)));
+    const json = Buffer.from(
+      JSON.stringify(buildLanternOverviewWireResponse(freshSnapshot, query)),
+    );
     const hash = crypto.createHash('sha1').update(json).digest('base64').slice(0, 27);
     body = { json, etag: `W/"${json.length.toString(16)}-${hash}"`, encoded: {} };
     bodies.set(key, body);
@@ -671,10 +749,13 @@ function overviewWireBody(freshSnapshot, query) {
 
 function encodedOverviewBody(body, encoding) {
   if (!body.encoded[encoding]) {
-    body.encoded[encoding] = encoding === 'br'
-      ? brotliCompressAsync(body.json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
-      : gzipAsync(body.json);
-    body.encoded[encoding].catch(() => { delete body.encoded[encoding]; });
+    body.encoded[encoding] =
+      encoding === 'br'
+        ? brotliCompressAsync(body.json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+        : gzipAsync(body.json);
+    body.encoded[encoding].catch(() => {
+      delete body.encoded[encoding];
+    });
   }
   return body.encoded[encoding];
 }
@@ -698,7 +779,9 @@ async function prepareOverviewWireBodies(freshSnapshot, entry) {
       continue;
     }
     const body = overviewWireBody(freshSnapshot, query);
-    await Promise.all([encodedOverviewBody(body, 'br'), encodedOverviewBody(body, 'gzip')]).catch(() => {});
+    await Promise.all([encodedOverviewBody(body, 'br'), encodedOverviewBody(body, 'gzip')]).catch(
+      () => {},
+    );
   }
 }
 
@@ -727,7 +810,4 @@ async function sendOverviewWire(req, res, freshSnapshot, query, cacheKey, overla
 }
 
 // Used by the other analytics modules.
-export {
-  sendOverviewWire,
-  withFreshOverviewOverlay,
-};
+export { sendOverviewWire, withFreshOverviewOverlay };

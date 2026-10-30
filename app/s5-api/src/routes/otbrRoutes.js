@@ -45,9 +45,13 @@ r.patch('/:id', updateOTBR);
 r.post('/:id/dataset', updateDataset);
 
 // Delete by otbr_id.
-r.delete('/:id', (req, res, next) => {
-  console.log('[OTBR ROUTE] DELETE route hit for:', req.params.id);
-  next();
-}, deleteOTBR);
+r.delete(
+  '/:id',
+  (req, res, next) => {
+    console.log('[OTBR ROUTE] DELETE route hit for:', req.params.id);
+    next();
+  },
+  deleteOTBR,
+);
 
 export default r;

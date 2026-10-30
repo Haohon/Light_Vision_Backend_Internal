@@ -32,34 +32,77 @@ const REAL_S3_EVENT = {
   device_timestamp: '30-23:05:01',
   observed_at: '2026-09-30T23:05:02.014Z',
   telemetry: {
-    voltage_v: 236.75, current_a: 0.783, power_w: 179.1,
-    power_factor: 0.981, dc_voltage_v: 4.919, brightness_pct: null,
+    voltage_v: 236.75,
+    current_a: 0.783,
+    power_w: 179.1,
+    power_factor: 0.981,
+    dc_voltage_v: 4.919,
+    brightness_pct: null,
   },
   status: {
-    siv: '10', hdop: '9', gps_timefix: 3, ac_status: 1, ac_present: 1,
-    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 1, dim_ctrl: 0,
-    auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 1, queue_msg: 0,
+    siv: '10',
+    hdop: '9',
+    gps_timefix: 3,
+    ac_status: 1,
+    ac_present: 1,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 1,
+    on_ctrl: 1,
+    dim_ctrl: 0,
+    auto_profile: 1,
+    ctrl_mode: 0,
+    lamp_ctrl: 1,
+    queue_msg: 0,
   },
   data_quality: {
-    timestamp_present: true, timestamp_format_valid: true,
-    voltage_present: true, voltage_valid: true, current_present: true, current_valid: true,
-    power_present: true, power_valid: true, power_factor_present: true, power_factor_valid: true,
-    dc_voltage_present: true, dc_voltage_valid: true, brightness_present: false, brightness_valid: null,
-    common_measurements_complete: true, common_measurements_valid: true,
+    timestamp_present: true,
+    timestamp_format_valid: true,
+    voltage_present: true,
+    voltage_valid: true,
+    current_present: true,
+    current_valid: true,
+    power_present: true,
+    power_valid: true,
+    power_factor_present: true,
+    power_factor_valid: true,
+    dc_voltage_present: true,
+    dc_voltage_valid: true,
+    brightness_present: false,
+    brightness_valid: null,
+    common_measurements_complete: true,
+    common_measurements_valid: true,
   },
   ingestion_state: { has_measurements: true, telemetry_ready: true, timestamp_ready: true },
   firmware: { version: null, slot: null, state: null, sha256: null },
   source: {
-    topic_family: 'node_zigbee_relayed_heartbeat', legacy_topic: false,
-    protocol_variant: 's3-zigbee-expanded', received_at: '2026-09-30T23:05:02.014Z',
+    topic_family: 'node_zigbee_relayed_heartbeat',
+    legacy_topic: false,
+    protocol_variant: 's3-zigbee-expanded',
+    received_at: '2026-09-30T23:05:02.014Z',
   },
 };
 
 const LIT_FIELDS = {
   ack_code: 'H1',
-  voltage_v: 236.75, current_a: 0.783, power_w: 179.1, power_factor: 0.981, dc_voltage_v: 4.919,
-  siv: '10', hdop: '9', gps_timefix: 3, ac_status: 1, zcd: 1, vsensor: 1,
-  off_ctrl: 1, on_ctrl: 1, dim_ctrl: 0, auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 1, queue_msg: 0,
+  voltage_v: 236.75,
+  current_a: 0.783,
+  power_w: 179.1,
+  power_factor: 0.981,
+  dc_voltage_v: 4.919,
+  siv: '10',
+  hdop: '9',
+  gps_timefix: 3,
+  ac_status: 1,
+  zcd: 1,
+  vsensor: 1,
+  off_ctrl: 1,
+  on_ctrl: 1,
+  dim_ctrl: 0,
+  auto_profile: 1,
+  ctrl_mode: 0,
+  lamp_ctrl: 1,
+  queue_msg: 0,
 };
 
 // 07:05 Malaysia time on 1 Oct -- a dark-hours reading, as in the sample.
@@ -67,7 +110,11 @@ const READING_MS = Date.parse('2026-09-30T23:05:01.000Z');
 
 test('a simulated heartbeat has the s3 gateway envelope, key for key', () => {
   const event = buildSimulatedCanonicalEvent({
-    nodeId: '8e81', fields: LIT_FIELDS, readingMs: READING_MS, gatewayId: 's3-gw-01', msgId: '10006',
+    nodeId: '8e81',
+    fields: LIT_FIELDS,
+    readingMs: READING_MS,
+    gatewayId: 's3-gw-01',
+    msgId: '10006',
   });
   assert.deepEqual(Object.keys(event), [...Object.keys(REAL_S3_EVENT)]);
   assert.deepEqual(Object.keys(event.telemetry), Object.keys(REAL_S3_EVENT.telemetry));
@@ -83,7 +130,11 @@ test('a simulated heartbeat has the s3 gateway envelope, key for key', () => {
 });
 
 test('the only difference from a real message is the simulated source', () => {
-  const event = buildSimulatedCanonicalEvent({ nodeId: '8E81', fields: LIT_FIELDS, readingMs: READING_MS });
+  const event = buildSimulatedCanonicalEvent({
+    nodeId: '8E81',
+    fields: LIT_FIELDS,
+    readingMs: READING_MS,
+  });
   assert.equal(event.source.topic_family, SIMULATION_TOPIC_FAMILY);
   assert.equal(event.source.simulated, true);
   assert.equal(isSimulatedEvent(event), true);
@@ -122,7 +173,9 @@ test('a lost clock ships 00-00:00:00 and falls back to transport time', () => {
 
 test('a blank required reading is refused by ingestion, as upstream would', () => {
   const event = buildSimulatedCanonicalEvent({
-    nodeId: '990E', fields: { ...LIT_FIELDS, power_w: '' }, readingMs: READING_MS,
+    nodeId: '990E',
+    fields: { ...LIT_FIELDS, power_w: '' },
+    readingMs: READING_MS,
   });
   assert.equal(event.telemetry.power_w, null);
   assert.equal(event.ingestion_state.telemetry_ready, false);
@@ -141,7 +194,10 @@ test('a pasted message is checked before anything runs', () => {
     validateSimulatedEvent({ ...REAL_S3_EVENT, node_class: 'node-otbr' }, '8E81').join(' '),
     /node_class/,
   );
-  assert.match(validateSimulatedEvent({ ...REAL_S3_EVENT, schema_version: 2 }, '8E81').join(' '), /schema_version/);
+  assert.match(
+    validateSimulatedEvent({ ...REAL_S3_EVENT, schema_version: 2 }, '8E81').join(' '),
+    /schema_version/,
+  );
   assert.deepEqual(validateSimulatedEvent([], '8E81'), ['The message must be a JSON object.']);
 });
 
@@ -155,25 +211,33 @@ test('marking a pasted real message keeps every reading in it', () => {
 
 // The engine's verdicts on simulated messages, judged exactly as the live
 // path would (command from the reported lamp_ctrl, canonical stale window).
-function judge(fields, { expectedOn, ageSeconds = 0, nowMs = Date.parse('2026-10-01T14:00:00.000Z') } = {}) {
+function judge(
+  fields,
+  { expectedOn, ageSeconds = 0, nowMs = Date.parse('2026-10-01T14:00:00.000Z') } = {},
+) {
   const readingMs = nowMs - ageSeconds * 1000;
   const event = buildSimulatedCanonicalEvent({ nodeId: '990E', fields, readingMs });
   // Published now, as the simulator does: the age is the reading's on arrival.
   const observation = normalizeCanonicalHeartbeatV1(event, {
-    kafkaTimestampMs: nowMs, receivedAt: new Date(nowMs),
+    kafkaTimestampMs: nowMs,
+    receivedAt: new Date(nowMs),
   });
   const lamp = observation.lamp_ctrl;
-  return classifyStreetlightV2(observation, {
-    identity_key: '990E',
-    expected_on: expectedOn,
-    command_result: {
-      effective_command: lamp === 0 ? 'OFF' : lamp === 1 ? 'ON' : 'DIM',
-      source: 'raw_lamp_ctrl',
-      deterministic: true,
+  return classifyStreetlightV2(
+    observation,
+    {
+      identity_key: '990E',
+      expected_on: expectedOn,
+      command_result: {
+        effective_command: lamp === 0 ? 'OFF' : lamp === 1 ? 'ON' : 'DIM',
+        source: 'raw_lamp_ctrl',
+        deterministic: true,
+      },
+      gps_time_valid: true,
+      now: new Date(nowMs),
     },
-    gps_time_valid: true,
-    now: new Date(nowMs),
-  }, streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'));
+    streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
+  );
 }
 
 test('a lit night reading is normal ON', () => {
@@ -183,9 +247,18 @@ test('a lit night reading is normal ON', () => {
 });
 
 test('a power cut during lit hours is No power', () => {
-  const decision = judge({
-    ...LIT_FIELDS, ack_code: 'E2', voltage_v: 0, current_a: 0.002, power_w: 0, ac_status: 0, zcd: 0,
-  }, { expectedOn: true });
+  const decision = judge(
+    {
+      ...LIT_FIELDS,
+      ack_code: 'E2',
+      voltage_v: 0,
+      current_a: 0.002,
+      power_w: 0,
+      ac_status: 0,
+      zcd: 0,
+    },
+    { expectedOn: true },
+  );
   assert.equal(decision.primary_rule_id, 'R12');
 });
 
@@ -197,7 +270,10 @@ test('commanded on, the driver powered but the lamp dark, is a lamp fault', () =
 test('commanded on but drawing nothing at all is the relay failing OFF (Node Fault Matrix 2)', () => {
   const decision = judge({ ...LIT_FIELDS, current_a: 0.002, power_w: 0.5 }, { expectedOn: true });
   assert.equal(decision.primary_rule_id, 'R18');
-  assert.equal(decision.candidates.find((c) => c.rule_id === 'R18').evidence.relay_failed_off, true);
+  assert.equal(
+    decision.candidates.find((c) => c.rule_id === 'R18').evidence.relay_failed_off,
+    true,
+  );
 });
 
 test('a reading older than five minutes is held as stale, as on Kafka', () => {
@@ -214,14 +290,19 @@ test('a hand-edited message is re-timed in its own clock zone, a lost clock stay
   assert.equal(zigbee.source.received_at, '2026-10-01T02:13:03.000Z');
   const ftd = restampSimulatedEvent({ ...REAL_S3_EVENT, node_class: 'node-ftd' }, readingMs);
   assert.equal(ftd.device_timestamp, '01-10:13:03');
-  const lost = restampSimulatedEvent({ ...REAL_S3_EVENT, device_timestamp: '00-00:00:00' }, readingMs);
+  const lost = restampSimulatedEvent(
+    { ...REAL_S3_EVENT, device_timestamp: '00-00:00:00' },
+    readingMs,
+  );
   assert.equal(lost.device_timestamp, '00-00:00:00');
   const observation = normalizeCanonicalHeartbeatV1(ftd, { kafkaTimestampMs: readingMs });
   assert.equal(observation.source_timestamp, '2026-10-01T02:13:03.000Z');
 });
 
 test('a SELMOS placeholder lantern_id is never used as an identity', async () => {
-  const { isPlaceholderLanternId, usableLanternId } = await import('../src/utils/selmosLanternIdentity.js');
+  const { isPlaceholderLanternId, usableLanternId } = await import(
+    '../src/utils/selmosLanternIdentity.js'
+  );
   for (const placeholder of ['DEFAULT', 'default', '1', '2', 'NULL', ' null ', '']) {
     assert.equal(isPlaceholderLanternId(placeholder), true, placeholder);
     assert.equal(usableLanternId(placeholder, '6391'), '6391');

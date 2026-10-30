@@ -7,7 +7,10 @@ import OTBR from '../models/OTBR.js';
 const actionStatuses = new Set(['in_progress', 'on_hold', 'resolved']);
 
 function norm(value) {
-  return String(value || '').trim().replace(/^0x/i, '').toUpperCase();
+  return String(value || '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 }
 
 function firstPresent(...values) {
@@ -39,10 +42,18 @@ async function buildInventoryLookups() {
   ]);
 
   const poleById = new Map(poles.map((pole) => [norm(pole.pole_id), pole]));
-  const deviceByNode = new Map(devices.filter((device) => device.node_id).map((device) => [norm(device.node_id), device]));
-  const deviceByEui = new Map(devices.filter((device) => device.eui64).map((device) => [norm(device.eui64), device]));
-  const otbrById = new Map(otbrs.filter((otbr) => otbr.otbr_id).map((otbr) => [norm(otbr.otbr_id), otbr]));
-  const otbrByEui = new Map(otbrs.filter((otbr) => otbr.eui64).map((otbr) => [norm(otbr.eui64), otbr]));
+  const deviceByNode = new Map(
+    devices.filter((device) => device.node_id).map((device) => [norm(device.node_id), device]),
+  );
+  const deviceByEui = new Map(
+    devices.filter((device) => device.eui64).map((device) => [norm(device.eui64), device]),
+  );
+  const otbrById = new Map(
+    otbrs.filter((otbr) => otbr.otbr_id).map((otbr) => [norm(otbr.otbr_id), otbr]),
+  );
+  const otbrByEui = new Map(
+    otbrs.filter((otbr) => otbr.eui64).map((otbr) => [norm(otbr.eui64), otbr]),
+  );
 
   const assetsByIdentity = new Map();
   assets.forEach((asset) => {
@@ -73,9 +84,11 @@ function resolveInventoryContext(ticket, lookups) {
     otbr ||= lookups.otbrById.get(identity) || lookups.otbrByEui.get(identity) || null;
   }
 
-  if (!asset && device?.lantern_id) asset = lookups.assetsByIdentity.get(norm(device.lantern_id)) || null;
+  if (!asset && device?.lantern_id)
+    asset = lookups.assetsByIdentity.get(norm(device.lantern_id)) || null;
   if (!asset && device?.eui64) asset = lookups.assetsByIdentity.get(norm(device.eui64)) || null;
-  if (!asset && otbr?.lantern_id) asset = lookups.assetsByIdentity.get(norm(otbr.lantern_id)) || null;
+  if (!asset && otbr?.lantern_id)
+    asset = lookups.assetsByIdentity.get(norm(otbr.lantern_id)) || null;
   if (!asset && otbr?.eui64) asset = lookups.assetsByIdentity.get(norm(otbr.eui64)) || null;
 
   if (!pole && asset?.pole_id) pole = lookups.poleById.get(norm(asset.pole_id)) || null;
@@ -87,7 +100,7 @@ function resolveInventoryContext(ticket, lookups) {
     pole?.pole_id,
     device?.lantern_id,
     otbr?.lantern_id,
-    row.device_id
+    row.device_id,
   );
 
   return { asset, pole, device, otbr, location, assetId };
@@ -107,7 +120,11 @@ function mapTicketToMaintenanceReport(ticket, lookups) {
     lon: location.lon,
     assetId: context?.assetId || row.device_id || '-',
     poleId: context?.pole?.pole_id || context?.asset?.pole_id || null,
-    lanternId: context?.asset?.lantern_id || context?.device?.lantern_id || context?.otbr?.lantern_id || null,
+    lanternId:
+      context?.asset?.lantern_id ||
+      context?.device?.lantern_id ||
+      context?.otbr?.lantern_id ||
+      null,
     actionNote: row.action_note || '',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -129,7 +146,9 @@ export async function listMaintenanceReports(req, res, next) {
 export async function updateMaintenanceActionNote(req, res, next) {
   try {
     const actionNote = String(req.body?.action_note || '').trim();
-    const status = String(req.body?.status || '').trim().toLowerCase();
+    const status = String(req.body?.status || '')
+      .trim()
+      .toLowerCase();
 
     if (!actionNote) {
       return res.status(400).json({ error: 'Action note is required' });

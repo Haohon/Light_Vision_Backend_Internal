@@ -9,7 +9,10 @@ import sequelize from '../../config/db.js';
 import { Op, QueryTypes } from 'sequelize';
 import StreetlightRuleState from '../../models/StreetlightRuleState.js';
 import { RULE_CATALOG } from '../../services/streetlightRuleEngine.js';
-import { applyPowerUpCarryOver, powerUpCarryCandidate } from '../../services/powerUpCarryOverService.js';
+import {
+  applyPowerUpCarryOver,
+  powerUpCarryCandidate,
+} from '../../services/powerUpCarryOverService.js';
 import { isLitByPower } from '../../services/engineLampBand.js';
 import { isPlaceholderLanternId } from '../../utils/selmosLanternIdentity.js';
 import { isFreshObservationTime, lastReadingMs, toNumber } from './shared.js';
@@ -59,9 +62,21 @@ const RULE_STATE_FULL_SCAN_CACHE_TTL_MS = Math.max(
 // overlay fell back to received_at, which on decisions made before 19 Oct was
 // our consumer's processing time -- A107's 06:55 reading read "Last seen 10:25".
 export const RULE_STATE_OVERLAY_DECISION_KEYS = [
-  'quality', 'status', 'primary_rule_id', 'rule_category', 'effective_command',
-  'evidence', 'secondary_faults', 'source_timestamp', 'received_at', 'as_of', 'data_source',
-  'command_evidence', 'ctrl_mode', 'pf', 'ack_code',
+  'quality',
+  'status',
+  'primary_rule_id',
+  'rule_category',
+  'effective_command',
+  'evidence',
+  'secondary_faults',
+  'source_timestamp',
+  'received_at',
+  'as_of',
+  'data_source',
+  'command_evidence',
+  'ctrl_mode',
+  'pf',
+  'ack_code',
 ];
 const RULE_STATE_OVERLAY_SELECT = `
   SELECT identity_key, node_id, group_id, expected_on, data_source, active_rule_id,
@@ -78,14 +93,19 @@ const RULE_STATE_OVERLAY_SELECT = `
 // read but committed after it.
 const RULE_STATE_FULL_REFRESH_MS = 10 * 60_000;
 const RULE_STATE_INCREMENTAL_OVERLAP_MS = 2 * 60_000;
-const normalizedStateKey = (value) => String(value || '').trim().toUpperCase();
+const normalizedStateKey = (value) =>
+  String(value || '')
+    .trim()
+    .toUpperCase();
 let ruleStateCache = null;
 let ruleStateCacheRefresh = null;
 
 async function refreshRuleStateCache() {
   const now = Date.now();
   const full = !ruleStateCache || now - ruleStateCache.fullAt >= RULE_STATE_FULL_REFRESH_MS;
-  const since = full ? null : new Date(ruleStateCache.maxUpdatedMs - RULE_STATE_INCREMENTAL_OVERLAP_MS);
+  const since = full
+    ? null
+    : new Date(ruleStateCache.maxUpdatedMs - RULE_STATE_INCREMENTAL_OVERLAP_MS);
   const rows = await sequelize.query(
     since ? `${RULE_STATE_OVERLAY_SELECT} WHERE updated_at >= :since` : RULE_STATE_OVERLAY_SELECT,
     { type: QueryTypes.SELECT, ...(since ? { replacements: { since } } : {}) },
@@ -96,7 +116,8 @@ async function refreshRuleStateCache() {
     const identity = normalizedStateKey(state.identity_key);
     if (!identity) continue;
     byIdentity.set(identity, state);
-    const updatedMs = state.updated_at instanceof Date ? state.updated_at.getTime() : Date.parse(state.updated_at);
+    const updatedMs =
+      state.updated_at instanceof Date ? state.updated_at.getTime() : Date.parse(state.updated_at);
     if (Number.isFinite(updatedMs) && updatedMs > maxUpdatedMs) maxUpdatedMs = updatedMs;
   }
   // node_id is a second way in. An identity_key match wins over a node_id one.
@@ -158,22 +179,31 @@ async function applyFreshRuleStateOverlay(rows) {
       const cache = await getRuleStateCacheShared();
       lookup = (key) => lookupCachedRuleState(cache, key);
     } else {
-      const identities = [...new Set(rows.flatMap((row) => [
-        overlayLanternKey(row), row.eui64, row.node_id, row.identity_key,
-      ]).filter(Boolean).map((value) => String(value).trim().toUpperCase()))];
-      const states = !identities.length ? [] : await StreetlightRuleState.findAll({
-        where: {
-          [Op.or]: [
-            { identity_key: { [Op.in]: identities } },
-            { node_id: { [Op.in]: identities } },
-          ],
-        },
-        raw: true,
-      });
+      const identities = [
+        ...new Set(
+          rows
+            .flatMap((row) => [overlayLanternKey(row), row.eui64, row.node_id, row.identity_key])
+            .filter(Boolean)
+            .map((value) => String(value).trim().toUpperCase()),
+        ),
+      ];
+      const states = !identities.length
+        ? []
+        : await StreetlightRuleState.findAll({
+            where: {
+              [Op.or]: [
+                { identity_key: { [Op.in]: identities } },
+                { node_id: { [Op.in]: identities } },
+              ],
+            },
+            raw: true,
+          });
       const stateByIdentity = new Map();
       for (const state of states) {
         for (const value of [state.identity_key, state.node_id]) {
-          const key = String(value || '').trim().toUpperCase();
+          const key = String(value || '')
+            .trim()
+            .toUpperCase();
           if (key) stateByIdentity.set(key, state);
         }
       }
@@ -207,14 +237,11 @@ async function applyFreshRuleStateOverlay(rows) {
       // disappear from the map while active_rule_id stayed behind on the
       // record, so a rule id was left pointing at a lifecycle of UNKNOWN.
       const qualityStatus = String(decision.quality?.status || '').toUpperCase();
-      const currentQuality = decision.quality?.classifiable === true
-        && qualityStatus === 'VALID';
+      const currentQuality = decision.quality?.classifiable === true && qualityStatus === 'VALID';
       const unverifiedEvidence = !currentQuality;
       const active = state.status === 'ACTIVE' && Boolean(rule);
-      const unclassified = !active
-        && !unverifiedEvidence
-        && decision.status === 'HELD'
-        && !decision.primary_rule_id;
+      const unclassified =
+        !active && !unverifiedEvidence && decision.status === 'HELD' && !decision.primary_rule_id;
       const lifecycleStatus = active
         ? 'ACTIVE'
         : state.status === 'CANDIDATE'
@@ -228,20 +255,18 @@ async function applyFreshRuleStateOverlay(rows) {
       // and GC; profiled 7 Oct). The fields and values are unchanged.
       const lanternFault = active && LANTERN_FAULT_RULE_IDS.has(ruleId);
       const powerLoss = active && ruleId === 'R12';
-      row.rule_id = ruleId || (lifecycleStatus === 'NORMAL' && NORMAL_STATE_RULE_IDS.has(decision.primary_rule_id)
-        ? decision.primary_rule_id
-        : null);
+      row.rule_id =
+        ruleId ||
+        (lifecycleStatus === 'NORMAL' && NORMAL_STATE_RULE_IDS.has(decision.primary_rule_id)
+          ? decision.primary_rule_id
+          : null);
       row.active_rule_id = ruleId;
       row.candidate_rule_id = null;
       row.lifecycle_status = lifecycleStatus;
       row.rule_version = state.rule_version;
       row.config_version = state.config_version;
       row.rule_category = rule?.category || decision.rule_category || null;
-      row.health_status = active
-        ? rule.health
-        : unclassified
-          ? 'UNKNOWN'
-          : 'NORMAL';
+      row.health_status = active ? rule.health : unclassified ? 'UNKNOWN' : 'NORMAL';
       row.classification_status = decision.status || null;
       // FRESH: this decision was made on a heartbeat the engine classified.
       // STALE: it is the last decision the engine could make, retained
@@ -324,23 +349,30 @@ export function applyNewerReadingTelemetry(row, state = {}, decision = {}, nowMs
   if (Number.isFinite(rowMs) && sourceMs <= rowMs) return;
   const evidence = decision.evidence || {};
   const power = Number(evidence.power_w);
-  if (evidence.power_w === null || evidence.power_w === undefined || !Number.isFinite(power)) return;
+  if (evidence.power_w === null || evidence.power_w === undefined || !Number.isFinite(power))
+    return;
 
-  const isCanonical = String(decision.data_source || state.data_source || '').startsWith('CANONICAL');
+  const isCanonical = String(decision.data_source || state.data_source || '').startsWith(
+    'CANONICAL',
+  );
   // as_of: when the reading reached Kafka. A decision's received_at was, until
   // 19 Oct, when our consumer got to the reading -- hours late behind a
   // backlog, which the map took for a lantern heard minutes ago.
   const receivedMs = Date.parse(decision.as_of || decision.received_at || '');
-  const readingMs = isCanonical && Number.isFinite(receivedMs) && receivedMs >= sourceMs ? receivedMs : sourceMs;
+  const readingMs =
+    isCanonical && Number.isFinite(receivedMs) && receivedMs >= sourceMs ? receivedMs : sourceMs;
   const readingIso = new Date(readingMs).toISOString();
   const fresh = isFreshObservationTime(readingMs, nowMs);
   const command = String(decision.effective_command || '').toUpperCase();
   const actual = !isLitByPower(power) ? 'OFF' : command === 'DIM' ? 'DIM' : 'ON';
   const has = (key) => Object.prototype.hasOwnProperty.call(row, key);
-  const setIfPresent = (key, value) => { if (has(key)) row[key] = value; };
-  const finiteOr = (value, fallback) => (
-    value === null || value === undefined || !Number.isFinite(Number(value)) ? fallback : Number(value)
-  );
+  const setIfPresent = (key, value) => {
+    if (has(key)) row[key] = value;
+  };
+  const finiteOr = (value, fallback) =>
+    value === null || value === undefined || !Number.isFinite(Number(value))
+      ? fallback
+      : Number(value);
 
   // A snapshot point carries last_seen; a visualization row latest_update_at.
   if (has('last_seen') || !has('latest_update_at')) row.last_seen = readingIso;
@@ -366,10 +398,18 @@ export function applyNewerReadingTelemetry(row, state = {}, decision = {}, nowMs
   const pf = reportedPf ?? derivedPf;
   row.pf = pf;
   setIfPresent('power_factor', pf);
-  setIfPresent('power_factor_source', reportedPf !== null
-    ? 'canonical_reported_pf'
-    : (derivedPf !== null ? 'derived_from_active_power_voltage_current' : null));
-  setIfPresent('power_factor_confidence', reportedPf !== null ? 'high' : (derivedPf !== null ? 'medium' : 'unknown'));
+  setIfPresent(
+    'power_factor_source',
+    reportedPf !== null
+      ? 'canonical_reported_pf'
+      : derivedPf !== null
+        ? 'derived_from_active_power_voltage_current'
+        : null,
+  );
+  setIfPresent(
+    'power_factor_confidence',
+    reportedPf !== null ? 'high' : derivedPf !== null ? 'medium' : 'unknown',
+  );
   if (has('zcd')) row.zcd = finiteOr(evidence.zcd, row.zcd);
   const lampCtrl = decision.command_evidence?.evidence?.lamp_ctrl;
   if (has('lamp_ctrl') && Number.isFinite(Number(lampCtrl))) row.lamp_ctrl = Number(lampCtrl);
@@ -391,16 +431,16 @@ export function applyNewerReadingTelemetry(row, state = {}, decision = {}, nowMs
   }
   setIfPresent('heartbeat_age_seconds', Math.max(0, Math.floor((nowMs - readingMs) / 1000)));
   setIfPresent('telemetry_time_status', fresh ? 'VALID' : 'STALE');
-  if (['online', 'stale'].includes(row.controller_status)) row.controller_status = fresh ? 'online' : 'stale';
+  if (['online', 'stale'].includes(row.controller_status))
+    row.controller_status = fresh ? 'online' : 'stale';
   if (has('glow_intensity')) {
     const brightness = Math.max(0, Math.min(100, toNumber(row.brightness)));
-    row.glow_intensity = actual === 'OFF'
-      ? 0
-      : Number(Math.max(0.45, Math.min(1, brightness > 0 ? brightness / 100 : 0.72)).toFixed(2));
+    row.glow_intensity =
+      actual === 'OFF'
+        ? 0
+        : Number(Math.max(0.45, Math.min(1, brightness > 0 ? brightness / 100 : 0.72)).toFixed(2));
   }
 }
 
 // Used by the other analytics modules.
-export {
-  applyFreshRuleStateOverlay,
-};
+export { applyFreshRuleStateOverlay };

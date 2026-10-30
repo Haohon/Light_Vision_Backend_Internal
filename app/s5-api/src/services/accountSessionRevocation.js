@@ -21,12 +21,14 @@ async function loadRevoked() {
       where: { expires_at: { [Op.gt]: new Date() } },
       attributes: ['jti', 'expires_at'],
       raw: true,
-    }).then((rows) => {
-      revoked = new Map(rows.map((row) => [row.jti, new Date(row.expires_at).getTime()]));
-      return revoked;
-    }).finally(() => {
-      loading = null;
-    });
+    })
+      .then((rows) => {
+        revoked = new Map(rows.map((row) => [row.jti, new Date(row.expires_at).getTime()]));
+        return revoked;
+      })
+      .finally(() => {
+        loading = null;
+      });
   }
   return loading;
 }

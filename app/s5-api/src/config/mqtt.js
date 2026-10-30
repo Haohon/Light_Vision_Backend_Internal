@@ -1,4 +1,3 @@
-
 // File: src/config/mqtt.js
 // Description: MQTT client configuration and connection
 

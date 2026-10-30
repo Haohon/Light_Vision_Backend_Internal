@@ -11,9 +11,18 @@ import { makeEmptyStatusSummary } from '../src/services/heartbeatStatusSummarySe
 | the 24-hour counts label.
 */
 
-const source = readFileSync(new URL('../src/controllers/deviceController.js', import.meta.url), 'utf8');
-const handler = source.slice(source.indexOf('export async function getLatestHeartbeats'), source.indexOf('// 3) Add NODE_OTBR'));
-const rowLoop = handler.slice(handler.indexOf('for (const j of rows)'), handler.indexOf('if (profileFallbacks.length)'));
+const source = readFileSync(
+  new URL('../src/controllers/deviceController.js', import.meta.url),
+  'utf8',
+);
+const handler = source.slice(
+  source.indexOf('export async function getLatestHeartbeats'),
+  source.indexOf('// 3) Add NODE_OTBR'),
+);
+const rowLoop = handler.slice(
+  handler.indexOf('for (const j of rows)'),
+  handler.indexOf('if (profileFallbacks.length)'),
+);
 
 test('the lantern row loop awaits nothing', () => {
   assert.ok(rowLoop.length > 0);
@@ -21,7 +30,7 @@ test('the lantern row loop awaits nothing', () => {
 });
 
 test('missing profiles are looked up once for all lanterns', () => {
-  assert.match(handler, /findLatestStoredHeartbeatProfiles\(profileFallbacks/);
+  assert.match(handler, /findLatestStoredHeartbeatProfiles\(\s*profileFallbacks/);
 });
 
 test('the counts label is the same string for every row of a window', () => {
@@ -40,5 +49,8 @@ test('the route shares one build between callers', () => {
 
 test('the v2 map can ask for the list without the 24-hour counts', () => {
   assert.match(handler, /req\.query\?\.status_counts/);
-  assert.match(handler, /if \(withStatusCounts\) \{\s+try \{\s+statusSummaryAggregate = await getAllNodeStatusSummaries\(\)/);
+  assert.match(
+    handler,
+    /if \(withStatusCounts\) \{\s+try \{\s+statusSummaryAggregate = await getAllNodeStatusSummaries\(\)/,
+  );
 });

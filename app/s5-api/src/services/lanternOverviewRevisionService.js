@@ -65,10 +65,13 @@ export function invalidateLanternOverviewSnapshots() {
     return bump();
   }
   if (!pendingTimer) {
-    pendingTimer = setTimeout(() => {
-      pendingTimer = null;
-      bump();
-    }, THROTTLE_MS - (now - lastBumpAt));
+    pendingTimer = setTimeout(
+      () => {
+        pendingTimer = null;
+        bump();
+      },
+      THROTTLE_MS - (now - lastBumpAt),
+    );
   }
   return revision;
 }

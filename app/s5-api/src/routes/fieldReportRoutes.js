@@ -25,7 +25,11 @@ r.get('/:id/photos/:photoId', requireAccountPermission('map.view'), getFieldRepo
 r.post('/', requireAccountPermission('incidents.manage'), createFieldReport);
 r.patch('/:id/close', requireAccountPermission('incidents.manage'), closeFieldReport);
 r.patch('/:id/lifecycle', requireAccountPermission('incidents.manage'), updateFieldReportLifecycle);
-r.patch('/:id/visibility', requireAccountPermission('incidents.manage'), setFieldReportMapVisibility);
+r.patch(
+  '/:id/visibility',
+  requireAccountPermission('incidents.manage'),
+  setFieldReportMapVisibility,
+);
 r.post('/:id/photos', requireAccountPermission('incidents.manage'), addFieldReportPhoto);
 
 export default r;

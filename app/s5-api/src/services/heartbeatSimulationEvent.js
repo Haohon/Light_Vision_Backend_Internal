@@ -33,18 +33,33 @@ export const SIMULATION_ACK_CODES = Object.freeze(['H1', 'H2', 'H3', 'H4', 'E1',
 export const SIMULATION_MAX_AGE_SECONDS = 6 * 60 * 60;
 
 const TELEMETRY_FIELDS = Object.freeze([
-  'voltage_v', 'current_a', 'power_w', 'power_factor', 'dc_voltage_v', 'brightness_pct',
+  'voltage_v',
+  'current_a',
+  'power_w',
+  'power_factor',
+  'dc_voltage_v',
+  'brightness_pct',
 ]);
 const STATUS_NUMBER_FIELDS = Object.freeze([
-  'gps_timefix', 'ac_status', 'ac_present', 'zcd', 'vsensor', 'off_ctrl', 'on_ctrl',
-  'dim_ctrl', 'auto_profile', 'ctrl_mode', 'lamp_ctrl', 'queue_msg',
+  'gps_timefix',
+  'ac_status',
+  'ac_present',
+  'zcd',
+  'vsensor',
+  'off_ctrl',
+  'on_ctrl',
+  'dim_ctrl',
+  'auto_profile',
+  'ctrl_mode',
+  'lamp_ctrl',
+  'queue_msg',
 ]);
 
-
-export const normalizeSimulationNodeId = (value) => String(value ?? '')
-  .trim()
-  .replace(/^0x/i, '')
-  .toUpperCase();
+export const normalizeSimulationNodeId = (value) =>
+  String(value ?? '')
+    .trim()
+    .replace(/^0x/i, '')
+    .toUpperCase();
 
 const numberOrNull = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -52,9 +67,8 @@ const numberOrNull = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-const textOrNull = (value) => (
-  value === null || value === undefined || value === '' ? null : String(value)
-);
+const textOrNull = (value) =>
+  value === null || value === undefined || value === '' ? null : String(value);
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -63,8 +77,10 @@ const pad2 = (value) => String(value).padStart(2, '0');
 // node-zigbee, so UTC.
 export function formatDeviceTimestamp(ms, offsetMinutes = 0) {
   const date = new Date(Number(ms) + offsetMinutes * 60_000);
-  return `${pad2(date.getUTCDate())}-${pad2(date.getUTCHours())}:`
-    + `${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`;
+  return (
+    `${pad2(date.getUTCDate())}-${pad2(date.getUTCHours())}:` +
+    `${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`
+  );
 }
 
 let messageCounter = 10_000 + (Date.now() % 80_000);
@@ -119,15 +135,17 @@ export function buildSimulatedCanonicalEvent({
 } = {}) {
   const node = normalizeSimulationNodeId(nodeId);
   const gateway = String(gatewayId || SIMULATION_GATEWAY_ID).trim() || SIMULATION_GATEWAY_ID;
-  const ackCode = String(fields.ack_code || 'H1').trim().toUpperCase();
+  const ackCode = String(fields.ack_code || 'H1')
+    .trim()
+    .toUpperCase();
   const observedAt = new Date(readingMs).toISOString();
   const deviceTimestamp = clockLost ? '00-00:00:00' : formatDeviceTimestamp(readingMs);
 
   const telemetry = Object.fromEntries(
-    TELEMETRY_FIELDS.map((key) => [key, numberOrNull(fields[key])])
+    TELEMETRY_FIELDS.map((key) => [key, numberOrNull(fields[key])]),
   );
   const numbers = Object.fromEntries(
-    STATUS_NUMBER_FIELDS.map((key) => [key, numberOrNull(fields[key])])
+    STATUS_NUMBER_FIELDS.map((key) => [key, numberOrNull(fields[key])]),
   );
   // The gateways send ac_present as a copy of ac_status.
   if (numbers.ac_present === null) numbers.ac_present = numbers.ac_status;
@@ -148,8 +166,9 @@ export function buildSimulatedCanonicalEvent({
     queue_msg: numbers.queue_msg,
   };
   const dataQuality = dataQualityFor(telemetry, deviceTimestamp);
-  const engineFieldsPresent = ['voltage_v', 'current_a', 'power_w']
-    .every((key) => telemetry[key] !== null);
+  const engineFieldsPresent = ['voltage_v', 'current_a', 'power_w'].every(
+    (key) => telemetry[key] !== null,
+  );
 
   return {
     schema_version: 1,
@@ -184,9 +203,8 @@ export function buildSimulatedCanonicalEvent({
   };
 }
 
-const eventIdentity = (event) => normalizeSimulationNodeId(
-  event?.node_id ?? event?.eui64 ?? event?.device_identity?.value
-);
+const eventIdentity = (event) =>
+  normalizeSimulationNodeId(event?.node_id ?? event?.eui64 ?? event?.device_identity?.value);
 
 /**
  * Checks a message typed or pasted into the simulator's JSON view. Returns a
@@ -211,7 +229,10 @@ export function validateSimulatedEvent(event, nodeId) {
   else if (actual !== expected) {
     problems.push(`The message is for node ${actual}, but lantern ${expected} is selected.`);
   }
-  if (event.telemetry != null && (typeof event.telemetry !== 'object' || Array.isArray(event.telemetry))) {
+  if (
+    event.telemetry != null &&
+    (typeof event.telemetry !== 'object' || Array.isArray(event.telemetry))
+  ) {
     problems.push('telemetry must be an object.');
   }
   if (event.status != null && (typeof event.status !== 'object' || Array.isArray(event.status))) {
@@ -223,9 +244,10 @@ export function validateSimulatedEvent(event, nodeId) {
 // Applied to every message the simulator sends, including a pasted real one,
 // so its stored copy is always recognisable as simulated.
 export function markSimulatedEvent(event) {
-  const source = event.source && typeof event.source === 'object' && !Array.isArray(event.source)
-    ? event.source
-    : {};
+  const source =
+    event.source && typeof event.source === 'object' && !Array.isArray(event.source)
+      ? event.source
+      : {};
   return {
     ...event,
     source: {
@@ -245,9 +267,10 @@ export function restampSimulatedEvent(event, readingMs) {
   const observedAt = new Date(readingMs).toISOString();
   const clockLost = String(event.device_timestamp || '').trim() === '00-00:00:00';
   const offset = event.node_class === 'node-zigbee' ? 0 : 480;
-  const source = event.source && typeof event.source === 'object' && !Array.isArray(event.source)
-    ? event.source
-    : {};
+  const source =
+    event.source && typeof event.source === 'object' && !Array.isArray(event.source)
+      ? event.source
+      : {};
   return {
     ...event,
     device_timestamp: clockLost ? event.device_timestamp : formatDeviceTimestamp(readingMs, offset),
@@ -257,6 +280,7 @@ export function restampSimulatedEvent(event, readingMs) {
 }
 
 export function isSimulatedEvent(event) {
-  return event?.source?.simulated === true
-    || event?.source?.topic_family === SIMULATION_TOPIC_FAMILY;
+  return (
+    event?.source?.simulated === true || event?.source?.topic_family === SIMULATION_TOPIC_FAMILY
+  );
 }

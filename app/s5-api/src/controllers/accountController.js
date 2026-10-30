@@ -25,7 +25,10 @@ const USER_STATUSES = new Set(['active', 'invited', 'suspended']);
 const PROFILE_FIELDS = ['display_name', 'title', 'department', 'phone'];
 const USER_EDIT_FIELDS = [...PROFILE_FIELDS, 'email', 'role', 'status', 'permissions'];
 
-const cleanText = (value, max = 254) => String(value ?? '').trim().slice(0, max);
+const cleanText = (value, max = 254) =>
+  String(value ?? '')
+    .trim()
+    .slice(0, max);
 
 function serializeUser(user) {
   const value = user?.toJSON ? user.toJSON() : user;
@@ -44,7 +47,8 @@ function serializeUser(user) {
     status: value.status,
     permissions: Array.isArray(value.permissions) ? value.permissions : [],
     effective_permissions: permissionsForRole(value.role, value.permissions),
-    preferences: value.preferences && typeof value.preferences === 'object' ? value.preferences : {},
+    preferences:
+      value.preferences && typeof value.preferences === 'object' ? value.preferences : {},
     last_active_at: value.last_active_at,
     created_at: value.created_at,
     updated_at: value.updated_at,
@@ -72,9 +76,10 @@ function userPayload(body = {}, fields = USER_EDIT_FIELDS) {
 }
 
 async function ensureAdminContinuity(target, changes) {
-  const removingActiveAdmin = target.role === 'admin'
-    && target.status === 'active'
-    && (changes.role && changes.role !== 'admin' || changes.status && changes.status !== 'active');
+  const removingActiveAdmin =
+    target.role === 'admin' &&
+    target.status === 'active' &&
+    ((changes.role && changes.role !== 'admin') || (changes.status && changes.status !== 'active'));
   if (!removingActiveAdmin) return;
   const activeAdmins = await AccountUser.count({ where: { role: 'admin', status: 'active' } });
   if (activeAdmins <= 1) {
@@ -94,7 +99,10 @@ export async function register(req, res, next) {
     const username = normalizeUsername(req.body?.username);
     const password = req.body?.password;
     if (!validateUsername(username)) {
-      return res.status(400).json({ error: 'Username must be 3–32 characters and use only letters, numbers, dots, dashes, or underscores' });
+      return res.status(400).json({
+        error:
+          'Username must be 3–32 characters and use only letters, numbers, dots, dashes, or underscores',
+      });
     }
     if (!validatePassword(password)) {
       return res.status(400).json({ error: 'Password must be between 8 and 128 characters' });
@@ -176,7 +184,7 @@ export async function getSession(req, res) {
       req,
       res,
       createSessionToken(req.accountUser.id, req.accountUser.role),
-      req.accountUser.role
+      req.accountUser.role,
     );
   }
   return res.json(sessionPayload(req.accountUser));
@@ -192,9 +200,10 @@ export async function getRoles(req, res) {
 export async function updateProfile(req, res, next) {
   try {
     const changes = userPayload(req.body, PROFILE_FIELDS);
-    const preferences = req.body?.preferences && typeof req.body.preferences === 'object'
-      ? { ...(req.accountUser.preferences || {}), ...req.body.preferences }
-      : req.accountUser.preferences;
+    const preferences =
+      req.body?.preferences && typeof req.body.preferences === 'object'
+        ? { ...(req.accountUser.preferences || {}), ...req.body.preferences }
+        : req.accountUser.preferences;
     await req.accountUser.update({ ...changes, preferences });
     return res.json({ user: serializeUser(req.accountUser) });
   } catch (error) {
@@ -207,14 +216,20 @@ export async function listUsers(req, res, next) {
     const search = cleanText(req.query?.search || '', 100);
     const where = search
       ? {
-        [Op.or]: [
-          { display_name: { [Op.iLike]: `%${search}%` } },
-          { email: { [Op.iLike]: `%${search}%` } },
-          { department: { [Op.iLike]: `%${search}%` } },
-        ],
-      }
+          [Op.or]: [
+            { display_name: { [Op.iLike]: `%${search}%` } },
+            { email: { [Op.iLike]: `%${search}%` } },
+            { department: { [Op.iLike]: `%${search}%` } },
+          ],
+        }
       : {};
-    const users = await AccountUser.findAll({ where, order: [['display_name', 'ASC'], ['email', 'ASC']] });
+    const users = await AccountUser.findAll({
+      where,
+      order: [
+        ['display_name', 'ASC'],
+        ['email', 'ASC'],
+      ],
+    });
     return res.json({ users: users.map(serializeUser), total: users.length });
   } catch (error) {
     return next(error);
@@ -230,7 +245,8 @@ export async function createUser(req, res, next) {
     payload.role = payload.role || 'viewer';
     payload.status = payload.status || 'invited';
     if (!validateRole(payload.role)) return res.status(400).json({ error: 'Invalid role' });
-    if (!USER_STATUSES.has(payload.status)) return res.status(400).json({ error: 'Invalid status' });
+    if (!USER_STATUSES.has(payload.status))
+      return res.status(400).json({ error: 'Invalid status' });
     payload.created_by = req.accountUser.id;
     const user = await AccountUser.create(payload);
     return res.status(201).json({ user: serializeUser(user) });
@@ -247,8 +263,10 @@ export async function updateUser(req, res, next) {
     const user = await AccountUser.findByPk(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
     const changes = userPayload(req.body);
-    if (changes.role && !validateRole(changes.role)) return res.status(400).json({ error: 'Invalid role' });
-    if (changes.status && !USER_STATUSES.has(changes.status)) return res.status(400).json({ error: 'Invalid status' });
+    if (changes.role && !validateRole(changes.role))
+      return res.status(400).json({ error: 'Invalid role' });
+    if (changes.status && !USER_STATUSES.has(changes.status))
+      return res.status(400).json({ error: 'Invalid status' });
     await ensureAdminContinuity(user, changes);
     await user.update(changes);
     return res.json({ user: serializeUser(user) });

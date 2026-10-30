@@ -18,7 +18,13 @@ test('the lantern rows are left out only when asked', () => {
 
 test('a night without rows still carries its counts and says the rows were left out', () => {
   const source = analyticsSource();
-  assert.match(source, /\{ \.\.\.stored\.turn_on_analysis, lanterns: undefined, lanterns_omitted: true \}/);
+  assert.match(
+    source,
+    /\{ \.\.\.stored\.turn_on_analysis, lanterns: undefined, lanterns_omitted: true \}/,
+  );
   // Nor does it pay for classifying rows it will not send.
-  assert.match(source, /for \(const detail of withLanterns \? stored\.turn_on_analysis\?\.lanterns \|\| \[\] : \[\]\)/);
+  assert.match(
+    source,
+    /for \(const detail of withLanterns \? stored\.turn_on_analysis\?\.lanterns \|\| \[\] : \[\]\)/,
+  );
 });

@@ -89,8 +89,13 @@ test('SELMOS dim_ctrl is a 0/100 level, and only 0 counts as not dimming', () =>
   const row = {
     node_id: 'S1',
     time_stamp: '2026-09-28 22:00:00',
-    vrms: 231, irms: 0.06, pwr: 6.1, zcd: 1,
-    lamp_ctrl: 1, on_ctrl: 0, off_ctrl: 1,
+    vrms: 231,
+    irms: 0.06,
+    pwr: 6.1,
+    zcd: 1,
+    lamp_ctrl: 1,
+    on_ctrl: 0,
+    off_ctrl: 1,
   };
   const options = { sourceTimezoneOffset: '+08:00' };
   const at = { ...commandedOn, now: '2026-09-28T14:00:30.000Z' };
@@ -113,14 +118,27 @@ test('a latched R08 becomes R18 on the next heartbeat', () => {
 
 // SELMOS sends a bulk status row between its full ones, with the electrical
 // readings but no output bits. Node 735D, night of 28 Sept (UTC times).
-const bulk = (timestamp, power_w) => node984B({
-  node_id: '735D', source_timestamp: timestamp, received_at: timestamp,
-  power_w, irms: 0.08, vrms: 250, on_ctrl: null, dim_ctrl: null, off_ctrl: null,
-});
-const full = (timestamp, power_w) => node984B({
-  node_id: '735D', source_timestamp: timestamp, received_at: timestamp,
-  power_w, irms: 0.08, vrms: 250,
-});
+const bulk = (timestamp, power_w) =>
+  node984B({
+    node_id: '735D',
+    source_timestamp: timestamp,
+    received_at: timestamp,
+    power_w,
+    irms: 0.08,
+    vrms: 250,
+    on_ctrl: null,
+    dim_ctrl: null,
+    off_ctrl: null,
+  });
+const full = (timestamp, power_w) =>
+  node984B({
+    node_id: '735D',
+    source_timestamp: timestamp,
+    received_at: timestamp,
+    power_w,
+    irms: 0.08,
+    vrms: 250,
+  });
 const night735D = [
   bulk('2026-09-28T11:46:01.000Z', 8.4),
   bulk('2026-09-28T12:18:51.000Z', 8.9),
@@ -130,8 +148,15 @@ const night735D = [
 ];
 
 test('a reading without the output bits does not displace an active R18', () => {
-  const at = (observation) => ({ ...commandedOn, now: new Date(Date.parse(observation.source_timestamp) + 1000) });
-  const r18 = { active_rule_id: 'R18', status: 'ACTIVE', last_source_timestamp: '2026-09-28T13:05:11.000Z' };
+  const at = (observation) => ({
+    ...commandedOn,
+    now: new Date(Date.parse(observation.source_timestamp) + 1000),
+  });
+  const r18 = {
+    active_rule_id: 'R18',
+    status: 'ACTIVE',
+    last_source_timestamp: '2026-09-28T13:05:11.000Z',
+  };
   const bulkReading = bulk('2026-09-28T13:30:00.000Z', 8.7);
   const decision = classifyStreetlightV2(bulkReading, at(bulkReading));
   assert.equal(decision.primary_rule_id, 'R08');
@@ -142,7 +167,11 @@ test('a reading without the output bits does not displace an active R18', () => 
 });
 
 test('an R08 that saw the node switch on does replace R18', () => {
-  const r18 = { active_rule_id: 'R18', status: 'ACTIVE', last_source_timestamp: '2026-09-28T22:26:10.000Z' };
+  const r18 = {
+    active_rule_id: 'R18',
+    status: 'ACTIVE',
+    last_source_timestamp: '2026-09-28T22:26:10.000Z',
+  };
   const switchedOn = classify(node984B({ on_ctrl: 1 }));
   assert.equal(switchedOn.evidence.node_outputs_reported, true);
   assert.equal(reduceRuleLifecycle(r18, switchedOn).active_rule_id, 'R08');
@@ -152,7 +181,8 @@ test('an R08 that saw the node switch on does replace R18', () => {
 // count as one symptom (commanded ON, dark).
 const THREE = { confirmCount: 3 };
 test('with a count of 3, R08 and R18 readings count towards the same three-in-a-row', () => {
-  const at = (minute, extra = {}) => node984B({ source_timestamp: `2026-09-28T22:${minute}:00.000Z`, ...extra });
+  const at = (minute, extra = {}) =>
+    node984B({ source_timestamp: `2026-09-28T22:${minute}:00.000Z`, ...extra });
   let state = reduceRuleLifecycle({}, classify(at('45', { on_ctrl: 1 })), THREE);
   assert.equal(state.candidate_rule_id, 'R08');
   state = reduceRuleLifecycle(state, classify(at('47')), THREE);
@@ -165,9 +195,13 @@ test('with a count of 3, R08 and R18 readings count towards the same three-in-a-
 
 test('with a count of 3, an uninformed R08 continues an R18 run without relabelling it', () => {
   const at = (minute) => node984B({ source_timestamp: `2026-09-28T22:${minute}:00.000Z` });
-  const uninformed = (minute) => node984B({
-    source_timestamp: `2026-09-28T22:${minute}:00.000Z`, on_ctrl: null, dim_ctrl: null, off_ctrl: null,
-  });
+  const uninformed = (minute) =>
+    node984B({
+      source_timestamp: `2026-09-28T22:${minute}:00.000Z`,
+      on_ctrl: null,
+      dim_ctrl: null,
+      off_ctrl: null,
+    });
   let state = reduceRuleLifecycle({}, classify(at('45')), THREE);
   state = reduceRuleLifecycle(state, classify(uninformed('47')), THREE);
   assert.equal(state.candidate_rule_id, 'R18');
@@ -184,8 +218,10 @@ test('a night of 8-9 W at 0.08 A falls between the device fault layers', () => {
   const result = replayNightlyV2Node(node, night735D);
   assert.equal(result.nightOutcomeRuleId, null);
   // The same night at 4 W is the lamp failing to turn on (layer 2).
-  const low = replayNightlyV2Node(node, night735D.map((reading) => ({ ...reading, power_w: 4 })));
+  const low = replayNightlyV2Node(
+    node,
+    night735D.map((reading) => ({ ...reading, power_w: 4 })),
+  );
   assert.equal(low.nightOutcomeRuleId, 'R17');
   assert.equal(nightlyReplayRecord(low).worst_state, 'node_fault');
 });
-

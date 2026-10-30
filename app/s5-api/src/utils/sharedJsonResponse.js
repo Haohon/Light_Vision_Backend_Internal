@@ -22,7 +22,10 @@
  * Only for handlers whose answer depends on the URL alone -- not on who asks
  * -- and that answer with res.json or next(error).
  */
-export function sharedJsonResponse(handler, { ttlMs = 30_000, staleMs = 0, maxEntries = 200, now = Date.now } = {}) {
+export function sharedJsonResponse(
+  handler,
+  { ttlMs = 30_000, staleMs = 0, maxEntries = 200, now = Date.now } = {},
+) {
   // url -> { result, at, keepMs, pending }: the last good answer (if any) and
   // the computation running for it (if any).
   const entries = new Map();
@@ -31,7 +34,8 @@ export function sharedJsonResponse(handler, { ttlMs = 30_000, staleMs = 0, maxEn
   const prune = () => {
     const at = now();
     for (const [key, entry] of entries) {
-      if (!entry.pending && entry.result && at - entry.at >= ttlMs + entry.keepMs) entries.delete(key);
+      if (!entry.pending && entry.result && at - entry.at >= ttlMs + entry.keepMs)
+        entries.delete(key);
     }
     while (entries.size > maxEntries) entries.delete(entries.keys().next().value);
   };
@@ -41,22 +45,25 @@ export function sharedJsonResponse(handler, { ttlMs = 30_000, staleMs = 0, maxEn
   const compute = (key, req, entry) => {
     const pending = runCaptured(handler, req);
     entry.pending = pending;
-    pending.then((result) => {
-      if (entries.get(key) !== entry || entry.pending !== pending) return;
-      entry.pending = null;
-      if (result.statusCode >= 200 && result.statusCode < 300) {
-        entry.result = result;
-        entry.at = now();
-        entry.keepMs = Math.max(0, Number(staleFor(req)) || 0);
-        prune();
-      } else if (!entry.result) {
-        entries.delete(key);
-      }
-    }, () => {
-      if (entries.get(key) !== entry || entry.pending !== pending) return;
-      entry.pending = null;
-      if (!entry.result) entries.delete(key);
-    });
+    pending.then(
+      (result) => {
+        if (entries.get(key) !== entry || entry.pending !== pending) return;
+        entry.pending = null;
+        if (result.statusCode >= 200 && result.statusCode < 300) {
+          entry.result = result;
+          entry.at = now();
+          entry.keepMs = Math.max(0, Number(staleFor(req)) || 0);
+          prune();
+        } else if (!entry.result) {
+          entries.delete(key);
+        }
+      },
+      () => {
+        if (entries.get(key) !== entry || entry.pending !== pending) return;
+        entry.pending = null;
+        if (!entry.result) entries.delete(key);
+      },
+    );
     return pending;
   };
 
@@ -103,7 +110,8 @@ function runCaptured(handler, req) {
         return captured;
       },
     };
-    const fail = (error) => reject(error || new Error('Handler passed the request on without answering'));
+    const fail = (error) =>
+      reject(error || new Error('Handler passed the request on without answering'));
     Promise.resolve()
       .then(() => handler(req, captured, fail))
       .catch(fail);

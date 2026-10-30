@@ -86,11 +86,15 @@ test('with three readings to raise, one valid fault heartbeat is only pending co
 });
 
 test('with three readings to raise, fault heartbeats that never reach three in a row are pending, not unclassified', () => {
-  const replay = replayNightlyV2Node(node('ON'), [
-    observation('2026-08-13T11:00:00.000Z', { power_w: 10, irms: 0.14 }),
-    observation('2026-08-13T11:01:00.000Z', { power_w: 10, irms: 0.14 }),
-    observation('2026-08-13T11:02:00.000Z'),
-  ], THREE_READINGS);
+  const replay = replayNightlyV2Node(
+    node('ON'),
+    [
+      observation('2026-08-13T11:00:00.000Z', { power_w: 10, irms: 0.14 }),
+      observation('2026-08-13T11:01:00.000Z', { power_w: 10, irms: 0.14 }),
+      observation('2026-08-13T11:02:00.000Z'),
+    ],
+    THREE_READINGS,
+  );
   const record = nightlyReplayRecord(replay);
   assert.equal(record.worst_state, 'pending_confirmation');
   assert.equal(record.candidate_rule_id, null, 'the normal reading ended the run');
@@ -107,7 +111,11 @@ test('a reading no rule matched does not make the night unclassified', () => {
     observation('2026-08-13T11:30:00.000Z', { vrms: 240, irms: 0.8, power_w: 180 }),
   ]);
   const record = nightlyReplayRecord(replay);
-  assert.equal(record.classification_evidence.unclassified_count, 1, 'the DIM reading matched no rule');
+  assert.equal(
+    record.classification_evidence.unclassified_count,
+    1,
+    'the DIM reading matched no rule',
+  );
   assert.equal(record.worst_state, 'normal');
 });
 
@@ -124,15 +132,20 @@ test('heartbeat-present invalid telemetry is not reported as no data', () => {
 
 // An E2 that the quality gate cannot classify. Since 2026-10-02 a power-cut
 // night takes three of them in a row, like every other fault.
-const incompleteE2 = (minute) => observation(`2026-08-13T11:0${minute}:00.000Z`, {
-  ack_code_label: 'E2',
-  zcd: null,
-  parse_ok: false,
-  parse_errors: ['missing_verified_telemetry_22'],
-});
+const incompleteE2 = (minute) =>
+  observation(`2026-08-13T11:0${minute}:00.000Z`, {
+    ack_code_label: 'E2',
+    zcd: null,
+    parse_ok: false,
+    parse_errors: ['missing_verified_telemetry_22'],
+  });
 
 test('three explicit E2s in a row are stored as the critical nightly outcome despite incomplete telemetry', () => {
-  const replay = replayNightlyV2Node(node('ON'), [incompleteE2(0), incompleteE2(1), incompleteE2(2)]);
+  const replay = replayNightlyV2Node(node('ON'), [
+    incompleteE2(0),
+    incompleteE2(1),
+    incompleteE2(2),
+  ]);
   const record = nightlyReplayRecord(replay);
   assert.equal(record.classification_evidence.classifiable_count, 0);
   assert.equal(record.classification_evidence.explicit_e2_count, 3);
@@ -146,7 +159,9 @@ test('three explicit E2s in a row are stored as the critical nightly outcome des
 test('a confirmed E2 run overrides an otherwise normal nightly outcome', () => {
   const replay = replayNightlyV2Node(node('ON'), [
     observation('2026-08-13T11:00:00.000Z'),
-    incompleteE2(1), incompleteE2(2), incompleteE2(3),
+    incompleteE2(1),
+    incompleteE2(2),
+    incompleteE2(3),
     observation('2026-08-13T11:04:00.000Z'),
   ]);
   const record = nightlyReplayRecord(replay);
@@ -156,49 +171,62 @@ test('a confirmed E2 run overrides an otherwise normal nightly outcome', () => {
 });
 
 test('one explicit E2 is a power-cut night with the default count of 1', () => {
-  const record = nightlyReplayRecord(replayNightlyV2Node(node('ON'), [
-    observation('2026-08-13T11:00:00.000Z'),
-    incompleteE2(1),
-    observation('2026-08-13T11:02:00.000Z'),
-  ]));
+  const record = nightlyReplayRecord(
+    replayNightlyV2Node(node('ON'), [
+      observation('2026-08-13T11:00:00.000Z'),
+      incompleteE2(1),
+      observation('2026-08-13T11:02:00.000Z'),
+    ]),
+  );
   assert.equal(record.night_outcome_rule_id, 'R12');
   assert.equal(record.worst_state, 'critical');
   assert.equal(record.classification_evidence.explicit_e2_confirmed, true);
 });
 
 test('with a count of 3, one or two E2s, or a broken run, are not a power-cut night', () => {
-  const lone = nightlyReplayRecord(replayNightlyV2Node(node('ON'), [
-    observation('2026-08-13T11:00:00.000Z'),
-    incompleteE2(1),
-    observation('2026-08-13T11:02:00.000Z'),
-  ], THREE));
+  const lone = nightlyReplayRecord(
+    replayNightlyV2Node(
+      node('ON'),
+      [
+        observation('2026-08-13T11:00:00.000Z'),
+        incompleteE2(1),
+        observation('2026-08-13T11:02:00.000Z'),
+      ],
+      THREE,
+    ),
+  );
   assert.notEqual(lone.night_outcome_rule_id, 'R12');
   assert.notEqual(lone.worst_state, 'critical');
   assert.equal(lone.classification_evidence.explicit_e2_confirmed, false);
-  const broken = nightlyReplayRecord(replayNightlyV2Node(node('ON'), [
-    incompleteE2(0), incompleteE2(1),
-    observation('2026-08-13T11:02:00.000Z'),
-    incompleteE2(3),
-  ], THREE));
+  const broken = nightlyReplayRecord(
+    replayNightlyV2Node(
+      node('ON'),
+      [incompleteE2(0), incompleteE2(1), observation('2026-08-13T11:02:00.000Z'), incompleteE2(3)],
+      THREE,
+    ),
+  );
   assert.notEqual(broken.night_outcome_rule_id, 'R12');
   assert.equal(broken.classification_evidence.explicit_e2_count, 3);
 });
 
 test('core SELMOS normalization remains usable before historical Telemetry 22 provenance enforcement', () => {
-  const normalized = normalizeSelmosObservation({
-    node_id: 'NODE-1',
-    time_stamp: '2026-08-13 19:59:59',
-    vrms: 230,
-    irms: 0.2,
-    pwr: 50,
-    zcd: null,
-    dc_status: null,
-    ac_status: null,
-    lamp_ctrl: 1,
-  }, {
-    sourceTimezoneOffset: '+08:00',
-    receivedAt: '2026-08-13T12:00:00.000Z',
-  });
+  const normalized = normalizeSelmosObservation(
+    {
+      node_id: 'NODE-1',
+      time_stamp: '2026-08-13 19:59:59',
+      vrms: 230,
+      irms: 0.2,
+      pwr: 50,
+      zcd: null,
+      dc_status: null,
+      ac_status: null,
+      lamp_ctrl: 1,
+    },
+    {
+      sourceTimezoneOffset: '+08:00',
+      receivedAt: '2026-08-13T12:00:00.000Z',
+    },
+  );
   const replay = replayNightlyV2Node(node('ON'), [normalized]);
   const record = nightlyReplayRecord(replay);
   assert.equal(normalized.parse_ok, true);
@@ -208,9 +236,18 @@ test('core SELMOS normalization remains usable before historical Telemetry 22 pr
   assert.notEqual(record.worst_state, 'incomplete_telemetry');
   assert.equal(record.night_outcome_rule_id, null);
   // With its zero-cross it is a normal ON night.
-  const withZcd = normalizeSelmosObservation({
-    node_id: 'NODE-1', time_stamp: '2026-08-13 19:59:59', vrms: 230, irms: 0.2, pwr: 50, zcd: 1, lamp_ctrl: 1,
-  }, { sourceTimezoneOffset: '+08:00', receivedAt: '2026-08-13T12:00:00.000Z' });
+  const withZcd = normalizeSelmosObservation(
+    {
+      node_id: 'NODE-1',
+      time_stamp: '2026-08-13 19:59:59',
+      vrms: 230,
+      irms: 0.2,
+      pwr: 50,
+      zcd: 1,
+      lamp_ctrl: 1,
+    },
+    { sourceTimezoneOffset: '+08:00', receivedAt: '2026-08-13T12:00:00.000Z' },
+  );
   const normal = nightlyReplayRecord(replayNightlyV2Node(node('ON'), [withZcd]));
   assert.equal(normal.worst_state, 'normal');
   assert.equal(normal.night_outcome_rule_id, 'R02');
@@ -218,14 +255,33 @@ test('core SELMOS normalization remains usable before historical Telemetry 22 pr
 
 test('historical replay classifies on the electrical fields it actually has, not on which SELMOS channel delivered them', () => {
   const rawPayload = {
-    time_stamp: '2026-08-13 19:59:59', dc_status: 4.9, vrms: 230, irms: 0.2,
-    pwr: 50, pf: 0.9, node_id: 'NODE-1', ack_code: 'H1', msg_id: '1', siv: '8',
-    hdop: '1', gps_timefix: 1, ac_status: 1, zcd: 1, vsensor: 1, off_ctrl: 0,
-    on_ctrl: 1, dim_ctrl: 100, auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 1,
+    time_stamp: '2026-08-13 19:59:59',
+    dc_status: 4.9,
+    vrms: 230,
+    irms: 0.2,
+    pwr: 50,
+    pf: 0.9,
+    node_id: 'NODE-1',
+    ack_code: 'H1',
+    msg_id: '1',
+    siv: '8',
+    hdop: '1',
+    gps_timefix: 1,
+    ac_status: 1,
+    zcd: 1,
+    vsensor: 1,
+    off_ctrl: 0,
+    on_ctrl: 1,
+    dim_ctrl: 100,
+    auto_profile: 1,
+    ctrl_mode: 0,
+    lamp_ctrl: 1,
     queue_msg: 0,
   };
   const complete = normalizeHistoricalSelmosHeartbeat({
-    node_id: 'NODE-1', raw_source: 'raw_status_history', raw_payload: rawPayload,
+    node_id: 'NODE-1',
+    raw_source: 'raw_status_history',
+    raw_payload: rawPayload,
     refresh_time: '2026-08-13T11:59:59.000Z',
   });
   assert.equal(complete.telemetry_22_verified, true);
@@ -241,8 +297,13 @@ test('historical replay classifies on the electrical fields it actually has, not
   // must no longer force parse_ok=false when the columns the rule engine
   // actually needs (vrms/irms/power_w) are present and valid.
   const reduced = normalizeHistoricalSelmosHeartbeat({
-    node_id: 'NODE-1', raw_source: null, raw_payload: null,
-    refresh_time: '2026-08-13T11:59:59.000Z', vrms: 230, irms: 0.2, pwr: 50,
+    node_id: 'NODE-1',
+    raw_source: null,
+    raw_payload: null,
+    refresh_time: '2026-08-13T11:59:59.000Z',
+    vrms: 230,
+    irms: 0.2,
+    pwr: 50,
   });
   assert.equal(reduced.telemetry_22_verified, false);
   assert.equal(reduced.parse_ok, true);
@@ -254,21 +315,30 @@ test('historical replay classifies on the electrical fields it actually has, not
   assert.equal(reducedRecord.classification_evidence.classifiable_count, 1);
   assert.equal(reducedRecord.night_outcome_rule_id, null);
   assert.equal(reducedRecord.classification_evidence.outcome_decision.telemetry_22_verified, false);
-  assert.ok(reducedRecord.classification_evidence.outcome_decision.source_context.telemetry_22_missing_fields.includes('zcd'));
+  assert.ok(
+    reducedRecord.classification_evidence.outcome_decision.source_context.telemetry_22_missing_fields.includes(
+      'zcd',
+    ),
+  );
 
   // A genuinely incomplete reading (no usable vrms/irms/power anywhere on
   // the row) must still fail to classify -- this fix only stops discarding
   // data that IS there, it doesn't relax the rule engine's own requirements.
   const genuinelyIncomplete = normalizeHistoricalSelmosHeartbeat({
-    node_id: 'NODE-1', raw_source: null, raw_payload: null,
+    node_id: 'NODE-1',
+    raw_source: null,
+    raw_payload: null,
     refresh_time: '2026-08-13T11:59:59.000Z',
   });
   assert.equal(genuinelyIncomplete.parse_ok, false);
-  const incompleteRecord = nightlyReplayRecord(replayNightlyV2Node(node('ON'), [genuinelyIncomplete]));
+  const incompleteRecord = nightlyReplayRecord(
+    replayNightlyV2Node(node('ON'), [genuinelyIncomplete]),
+  );
   assert.equal(incompleteRecord.worst_state, 'incomplete_telemetry');
 
   const placeholder = normalizeHistoricalSelmosHeartbeat({
-    node_id: 'NODE-1', raw_source: 'raw_status_history',
+    node_id: 'NODE-1',
+    raw_source: 'raw_status_history',
     raw_payload: { ...rawPayload, zcd: null },
     refresh_time: '2026-08-13T11:59:59.000Z',
   });
@@ -279,7 +349,9 @@ test('historical replay classifies on the electrical fields it actually has, not
 
 test('a fault confirmed by three heartbeats clears on one normal heartbeat while retaining the worst night outcome', () => {
   const replay = replayNightlyV2Node(node('ON'), [
-    lowVoltage(0), lowVoltage(1), lowVoltage(2),
+    lowVoltage(0),
+    lowVoltage(1),
+    lowVoltage(2),
     observation('2026-08-13T11:03:00.000Z'),
   ]);
   const record = nightlyReplayRecord(replay);
@@ -291,7 +363,9 @@ test('a fault confirmed by three heartbeats clears on one normal heartbeat while
 
 test('low voltage stays active until the supply recovers past 211 V (V_LOW_CLEAR)', () => {
   const replay = replayNightlyV2Node(node('ON'), [
-    lowVoltage(0), lowVoltage(1), lowVoltage(2),
+    lowVoltage(0),
+    lowVoltage(1),
+    lowVoltage(2),
     observation('2026-08-13T11:03:00.000Z', { vrms: 209 }),
   ]);
   const record = nightlyReplayRecord(replay);
@@ -301,9 +375,7 @@ test('low voltage stays active until the supply recovers past 211 V (V_LOW_CLEAR
 });
 
 test('healthy ZCD=1 evidence is normal, never a node fault', () => {
-  const replay = replayNightlyV2Node(node('ON'), [
-    observation('2026-08-13T11:00:00.000Z'),
-  ]);
+  const replay = replayNightlyV2Node(node('ON'), [observation('2026-08-13T11:00:00.000Z')]);
   const record = nightlyReplayRecord(replay);
   assert.equal(record.night_outcome_rule_id, 'R02');
   assert.equal(record.worst_state, 'normal');

@@ -35,12 +35,14 @@ const KUALA_LUMPUR_PARLIAMENTS = [
 
 const OVERVIEW_WARM_REQUEST_DELAY_MS = Math.max(
   0,
-  Math.min(5_000, Number(process.env.ANALYTICS_OVERVIEW_WARM_DELAY_MS || 250) || 250)
+  Math.min(5_000, Number(process.env.ANALYTICS_OVERVIEW_WARM_DELAY_MS || 250) || 250),
 );
 
 function isOverviewWarmEnabled() {
   return !['0', 'false', 'no', 'off'].includes(
-    String(process.env.ANALYTICS_OVERVIEW_WARM_ENABLED || 'true').trim().toLowerCase()
+    String(process.env.ANALYTICS_OVERVIEW_WARM_ENABLED || 'true')
+      .trim()
+      .toLowerCase(),
   );
 }
 
@@ -51,8 +53,8 @@ function wait(ms) {
 async function warmOverviewSnapshot(query) {
   const req = { query };
   const res = {
-    json: () => {},           // discard the response body; the side effect we want is the cache write
-    status: () => res,        // in case an error path calls res.status(...).json(...)
+    json: () => {}, // discard the response body; the side effect we want is the cache write
+    status: () => res, // in case an error path calls res.status(...).json(...)
   };
   await lanternOverview(req, res, (err) => {
     if (err) console.error('[overview-warm] error', err);
@@ -114,14 +116,16 @@ async function runOverviewWarmCycle(source) {
       failed += 1;
       console.error(
         `[overview-warm] ${source} failed for query=${JSON.stringify(query)}:`,
-        error.message
+        error.message,
       );
     }
     if (OVERVIEW_WARM_REQUEST_DELAY_MS > 0) {
       await wait(OVERVIEW_WARM_REQUEST_DELAY_MS);
     }
   }
-  console.log(`[overview-warm] ${source} complete: warmed=${warmed} skipped=${skipped} failed=${failed}`);
+  console.log(
+    `[overview-warm] ${source} complete: warmed=${warmed} skipped=${skipped} failed=${failed}`,
+  );
 }
 
 export function startOverviewWarmCron() {
@@ -139,11 +143,15 @@ export function startOverviewWarmCron() {
     return;
   }
 
-  cron.schedule(expression, () => {
-    void runOverviewWarm('scheduled');
-  }, {
-    timezone: 'Asia/Kuala_Lumpur',
-  });
+  cron.schedule(
+    expression,
+    () => {
+      void runOverviewWarm('scheduled');
+    },
+    {
+      timezone: 'Asia/Kuala_Lumpur',
+    },
+  );
 
   // Re-warm as soon as the snapshot cache actually goes cold, instead of
   // waiting for this cron's own next tick (up to another full interval away,

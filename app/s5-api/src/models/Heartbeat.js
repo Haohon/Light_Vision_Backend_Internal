@@ -2,35 +2,39 @@
 import { DataTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
-const Heartbeat = sequelize.define('Heartbeat', {
-  ack_code: { type: DataTypes.STRING, allowNull: true },
-  node_id: { type: DataTypes.STRING, allowNull: true },
-  time_stamp: { type: DataTypes.STRING, allowNull: true },
-  vrms: { type: DataTypes.FLOAT, allowNull: true },
-  irms: { type: DataTypes.FLOAT, allowNull: true },
-  pwr: { type: DataTypes.FLOAT, allowNull: true },
-  on_ctrl: { type: DataTypes.INTEGER, allowNull: true },
-  off_ctrl: { type: DataTypes.INTEGER, allowNull: true },
-  dim_ctrl: { type: DataTypes.INTEGER, allowNull: true },
-  ctrl_mode: { type: DataTypes.INTEGER, allowNull: true },
-  lamp_ctrl: { type: DataTypes.INTEGER, allowNull: true },
-  ac_status: { type: DataTypes.INTEGER, allowNull: true },
-  dc_status: {  type: DataTypes.FLOAT, allowNull: true  },
-  msg_id: { type: DataTypes.STRING, allowNull: true },
-  siv: { type: DataTypes.STRING, allowNull: true },
-  hdop: { type: DataTypes.STRING, allowNull: true },
-  gps_timefix: { type: DataTypes.INTEGER, allowNull: true },
-  zcd: { type: DataTypes.INTEGER, allowNull: true },
-  vsensor: { type: DataTypes.FLOAT, allowNull: true },
-  auto_profile: { type: DataTypes.INTEGER, allowNull: true },
-  queue_msg: { type: DataTypes.INTEGER, allowNull: true },
-  pf: { type: DataTypes.FLOAT, allowNull: true },
-  otbr_id: { type: DataTypes.STRING, allowNull: true },
-  created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }
-}, {
-  tableName: 'heartbeats',
-  timestamps: false,
-});
+const Heartbeat = sequelize.define(
+  'Heartbeat',
+  {
+    ack_code: { type: DataTypes.STRING, allowNull: true },
+    node_id: { type: DataTypes.STRING, allowNull: true },
+    time_stamp: { type: DataTypes.STRING, allowNull: true },
+    vrms: { type: DataTypes.FLOAT, allowNull: true },
+    irms: { type: DataTypes.FLOAT, allowNull: true },
+    pwr: { type: DataTypes.FLOAT, allowNull: true },
+    on_ctrl: { type: DataTypes.INTEGER, allowNull: true },
+    off_ctrl: { type: DataTypes.INTEGER, allowNull: true },
+    dim_ctrl: { type: DataTypes.INTEGER, allowNull: true },
+    ctrl_mode: { type: DataTypes.INTEGER, allowNull: true },
+    lamp_ctrl: { type: DataTypes.INTEGER, allowNull: true },
+    ac_status: { type: DataTypes.INTEGER, allowNull: true },
+    dc_status: { type: DataTypes.FLOAT, allowNull: true },
+    msg_id: { type: DataTypes.STRING, allowNull: true },
+    siv: { type: DataTypes.STRING, allowNull: true },
+    hdop: { type: DataTypes.STRING, allowNull: true },
+    gps_timefix: { type: DataTypes.INTEGER, allowNull: true },
+    zcd: { type: DataTypes.INTEGER, allowNull: true },
+    vsensor: { type: DataTypes.FLOAT, allowNull: true },
+    auto_profile: { type: DataTypes.INTEGER, allowNull: true },
+    queue_msg: { type: DataTypes.INTEGER, allowNull: true },
+    pf: { type: DataTypes.FLOAT, allowNull: true },
+    otbr_id: { type: DataTypes.STRING, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  {
+    tableName: 'heartbeats',
+    timestamps: false,
+  },
+);
 
 // ✅ Add helper function for saving heartbeat
 export async function saveHeartbeatToDB(data) {
@@ -58,7 +62,7 @@ export async function saveHeartbeatToDB(data) {
     queue_msg: data.queue_msg,
     pf: data.pf,
     otbr_id: data.otbr_id,
-    created_at: data.created_at || new Date()
+    created_at: data.created_at || new Date(),
   });
 }
 

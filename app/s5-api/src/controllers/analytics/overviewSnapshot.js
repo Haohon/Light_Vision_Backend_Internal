@@ -5,7 +5,10 @@
  * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
  * still exports every name it did, so its importers are unchanged.
  */
-import { loadOverviewSnapshots, saveOverviewSnapshot } from '../../services/overviewSnapshotStore.js';
+import {
+  loadOverviewSnapshots,
+  saveOverviewSnapshot,
+} from '../../services/overviewSnapshotStore.js';
 import { getLanternOverviewRevision } from '../../services/lanternOverviewRevisionService.js';
 import { normalizeParlimenFilter } from './shared.js';
 import { OVERVIEW_ISSUE_STATUS_BUCKET_SET, overviewStatusCountBucket } from './overviewStatus.js';
@@ -256,12 +259,12 @@ const MAP_OVERVIEW_ZONE_FIELDS = [
   'latest_update',
 ];
 const MAP_DENSITY_RADIUS_METERS = 45;
-const MAP_DENSITY_ORIGIN_LNG = 101.40;
-const MAP_DENSITY_ORIGIN_LAT = 2.90;
+const MAP_DENSITY_ORIGIN_LNG = 101.4;
+const MAP_DENSITY_ORIGIN_LAT = 2.9;
 const MAP_DENSITY_MID_LAT = 3.14;
 const MAP_DENSITY_METERS_PER_DEGREE_LAT = 111320;
-const MAP_DENSITY_METERS_PER_DEGREE_LNG = MAP_DENSITY_METERS_PER_DEGREE_LAT
-  * Math.cos((MAP_DENSITY_MID_LAT * Math.PI) / 180);
+const MAP_DENSITY_METERS_PER_DEGREE_LNG =
+  MAP_DENSITY_METERS_PER_DEGREE_LAT * Math.cos((MAP_DENSITY_MID_LAT * Math.PI) / 180);
 
 function isUnscopedOverviewQuery(query = {}) {
   return OVERVIEW_DATA_QUERY_FIELDS.every((field) => {
@@ -292,9 +295,8 @@ export function overviewSnapshotCacheKey(query = {}) {
     const value = query[field];
     return value === undefined || value === null || String(value).trim() === '';
   });
-  const values = unscoped || scopedToParliamentOnly
-    ? {}
-    : { revision: getLanternOverviewRevision() };
+  const values =
+    unscoped || scopedToParliamentOnly ? {} : { revision: getLanternOverviewRevision() };
   for (const field of OVERVIEW_DATA_QUERY_FIELDS) {
     const value = query[field];
     if (value === undefined || value === null || String(value).trim() === '') continue;
@@ -322,9 +324,12 @@ export function overviewSnapshotCacheKey(query = {}) {
 
 function getCachedOverviewSnapshot(query = {}, { allowStale = true } = {}) {
   const key = overviewSnapshotCacheKey(query);
-  const ttl = overviewSnapshotTtlFor(key, isUnscopedOverviewQuery(query)
-    ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
-    : OVERVIEW_SNAPSHOT_CACHE_TTL_MS);
+  const ttl = overviewSnapshotTtlFor(
+    key,
+    isUnscopedOverviewQuery(query)
+      ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
+      : OVERVIEW_SNAPSHOT_CACHE_TTL_MS,
+  );
   const cached = overviewSnapshotCache.get(key);
   if (!cached) return { key, inFlight: null, snapshot: null };
   const ageMs = Date.now() - cached.createdAt;
@@ -400,11 +405,21 @@ export function expireOverviewSnapshotsForFleetChange() {
   for (const [key, cached] of overviewSnapshotCache) {
     if (!cached?.snapshot) continue;
     let query = {};
-    try { query = JSON.parse(key) || {}; } catch { query = {}; }
-    const ttl = overviewSnapshotTtlFor(key, isUnscopedOverviewQuery(query)
-      ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
-      : OVERVIEW_SNAPSHOT_CACHE_TTL_MS);
-    overviewSnapshotCache.set(key, { ...cached, createdAt: Math.min(cached.createdAt, now - ttl - 1) });
+    try {
+      query = JSON.parse(key) || {};
+    } catch {
+      query = {};
+    }
+    const ttl = overviewSnapshotTtlFor(
+      key,
+      isUnscopedOverviewQuery(query)
+        ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
+        : OVERVIEW_SNAPSHOT_CACHE_TTL_MS,
+    );
+    overviewSnapshotCache.set(key, {
+      ...cached,
+      createdAt: Math.min(cached.createdAt, now - ttl - 1),
+    });
     expired += 1;
   }
   return expired;
@@ -417,7 +432,8 @@ export const __overviewCacheTestHooks = {
   primeOverviewSnapshotForTest: (key, snapshot) => cacheOverviewSnapshot(key, snapshot),
   beginOverviewSnapshotBuildForTest: (key) => beginOverviewSnapshotBuild(key),
   getCachedOverviewSnapshotForTest: (query, options) => getCachedOverviewSnapshot(query, options),
-  failOverviewSnapshotBuildForTest: (key, build, error) => failOverviewSnapshotBuild(key, build, error),
+  failOverviewSnapshotBuildForTest: (key, build, error) =>
+    failOverviewSnapshotBuild(key, build, error),
   clearOverviewSnapshotForTest: (key) => overviewSnapshotCache.delete(key),
 };
 
@@ -499,26 +515,47 @@ export function restoreOverviewSnapshotsAtStartup() {
     let restored = 0;
     for (const { cacheKey, snapshot } of saved) {
       const current = overviewSnapshotCache.get(cacheKey);
-      if (!snapshot?.points?.length || current?.snapshot || !isStorableOverviewKey(cacheKey)) continue;
+      if (!snapshot?.points?.length || current?.snapshot || !isStorableOverviewKey(cacheKey))
+        continue;
       let query = {};
-      try { query = JSON.parse(cacheKey) || {}; } catch { query = {}; }
-      const ttl = overviewSnapshotTtlFor(cacheKey, isUnscopedOverviewQuery(query)
-        ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
-        : OVERVIEW_SNAPSHOT_CACHE_TTL_MS);
-      overviewSnapshotCache.set(cacheKey, { ...(current || {}), createdAt: Date.now() - ttl - 1, snapshot });
+      try {
+        query = JSON.parse(cacheKey) || {};
+      } catch {
+        query = {};
+      }
+      const ttl = overviewSnapshotTtlFor(
+        cacheKey,
+        isUnscopedOverviewQuery(query)
+          ? OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS
+          : OVERVIEW_SNAPSHOT_CACHE_TTL_MS,
+      );
+      overviewSnapshotCache.set(cacheKey, {
+        ...(current || {}),
+        createdAt: Date.now() - ttl - 1,
+        snapshot,
+      });
       savedOverviewSnapshots.add(snapshot);
       restored += 1;
     }
-    console.log(`[overview-store] restored ${restored} snapshot(s) in ${Date.now() - startedAt} ms`);
+    console.log(
+      `[overview-store] restored ${restored} snapshot(s) in ${Date.now() - startedAt} ms`,
+    );
   })()
     .catch((error) => console.warn('[overview-store] restore failed:', error.message))
-    .finally(() => { overviewRestoreDone = true; });
+    .finally(() => {
+      overviewRestoreDone = true;
+    });
   return overviewRestore;
 }
 
 function waitForOverviewRestore() {
   if (overviewRestoreDone || !overviewRestore) return null;
-  return Promise.race([overviewRestore, new Promise((resolve) => { setTimeout(resolve, OVERVIEW_RESTORE_WAIT_MS).unref?.(); })]);
+  return Promise.race([
+    overviewRestore,
+    new Promise((resolve) => {
+      setTimeout(resolve, OVERVIEW_RESTORE_WAIT_MS).unref?.();
+    }),
+  ]);
 }
 
 let overviewStoreSaving = false;
@@ -528,7 +565,12 @@ async function saveChangedOverviewSnapshots() {
   try {
     for (const [key, cached] of [...overviewSnapshotCache]) {
       const snapshot = cached?.snapshot;
-      if (!snapshot?.points?.length || !isStorableOverviewKey(key) || savedOverviewSnapshots.has(snapshot)) continue;
+      if (
+        !snapshot?.points?.length ||
+        !isStorableOverviewKey(key) ||
+        savedOverviewSnapshots.has(snapshot)
+      )
+        continue;
       try {
         await saveOverviewSnapshot(key, cached.createdAt, snapshot);
         savedOverviewSnapshots.add(snapshot);
@@ -542,7 +584,9 @@ async function saveChangedOverviewSnapshots() {
 }
 
 export function startOverviewSnapshotStore({ everyMs = OVERVIEW_STORE_SAVE_EVERY_MS } = {}) {
-  const timer = setInterval(() => { void saveChangedOverviewSnapshots(); }, everyMs);
+  const timer = setInterval(() => {
+    void saveChangedOverviewSnapshots();
+  }, everyMs);
   timer.unref?.();
 }
 
@@ -604,18 +648,26 @@ export function isOverviewIssuePoint(point = {}) {
 function buildLanternOverviewWireResponse(snapshot, query = {}) {
   const includePoints = query.include_points !== 'false';
   const includeHeatmap = includePoints && query.include_heatmap !== 'false';
-  const compactPointMode = String(query.compact_points || '').trim().toLowerCase();
+  const compactPointMode = String(query.compact_points || '')
+    .trim()
+    .toLowerCase();
   const compactPoints = includePoints && ['true', 'packed'].includes(compactPointMode);
   const packedPoints = includePoints && compactPointMode === 'packed';
-  const pointScope = String(query.points_scope || 'all').trim().toLowerCase();
-  const pointProfile = String(query.point_profile || '').trim().toLowerCase();
-  const zoneProfile = String(query.zone_profile || '').trim().toLowerCase();
+  const pointScope = String(query.points_scope || 'all')
+    .trim()
+    .toLowerCase();
+  const pointProfile = String(query.point_profile || '')
+    .trim()
+    .toLowerCase();
+  const zoneProfile = String(query.zone_profile || '')
+    .trim()
+    .toLowerCase();
   const payload = { ...snapshot.response };
 
   if (zoneProfile === 'map') {
     payload.zone_fields = MAP_OVERVIEW_ZONE_FIELDS;
     payload.zones = (snapshot.response.zones || []).map((zone) =>
-      MAP_OVERVIEW_ZONE_FIELDS.map((field) => zone[field] ?? null)
+      MAP_OVERVIEW_ZONE_FIELDS.map((field) => zone[field] ?? null),
     );
   }
 
@@ -624,41 +676,50 @@ function buildLanternOverviewWireResponse(snapshot, query = {}) {
   }
   if (!includePoints) return payload;
 
-  const responsePoints = pointScope === 'issues'
-    ? snapshot.points.filter(isOverviewIssuePoint)
-    : snapshot.points;
+  const responsePoints =
+    pointScope === 'issues' ? snapshot.points.filter(isOverviewIssuePoint) : snapshot.points;
 
   if (packedPoints) {
-    const pointFields = pointProfile === 'map'
-      ? MAP_LANTERN_POINT_FIELDS
-      : Object.keys(responsePoints[0] || snapshot.points[0] || {});
+    const pointFields =
+      pointProfile === 'map'
+        ? MAP_LANTERN_POINT_FIELDS
+        : Object.keys(responsePoints[0] || snapshot.points[0] || {});
     payload.lantern_point_fields = pointFields;
     payload.lantern_light_points = responsePoints.map((point) =>
-      pointFields.map((field) => point[field] ?? null)
+      pointFields.map((field) => point[field] ?? null),
     );
   } else {
     payload.lantern_light_points = compactPoints
-      ? responsePoints.map((point) => Object.fromEntries(
-        Object.entries(point).filter(([, value]) => value !== null && value !== undefined && value !== '')
-      ))
+      ? responsePoints.map((point) =>
+          Object.fromEntries(
+            Object.entries(point).filter(
+              ([, value]) => value !== null && value !== undefined && value !== '',
+            ),
+          ),
+        )
       : responsePoints;
   }
 
-  if (includeHeatmap) payload.heatmap_points = responsePoints.map((point) => ({
-    lantern_id: point.lantern_id,
-    lat: point.lat,
-    lng: point.lng,
-    intensity: point.status === 'blackout' ? 1
-      : point.status === 'dim' ? 0.64
-        : point.status === 'offline' ? 0
-          : 0.72,
-    status: point.status,
-    current_state: point.current_state,
-    parlimen: point.parlimen || 'Unknown',
-    jalan: point.jalan || null,
-    last_seen: point.last_seen || null,
-    heartbeat_age_seconds: point.heartbeat_age_seconds ?? null,
-  }));
+  if (includeHeatmap)
+    payload.heatmap_points = responsePoints.map((point) => ({
+      lantern_id: point.lantern_id,
+      lat: point.lat,
+      lng: point.lng,
+      intensity:
+        point.status === 'blackout'
+          ? 1
+          : point.status === 'dim'
+            ? 0.64
+            : point.status === 'offline'
+              ? 0
+              : 0.72,
+      status: point.status,
+      current_state: point.current_state,
+      parlimen: point.parlimen || 'Unknown',
+      jalan: point.jalan || null,
+      last_seen: point.last_seen || null,
+      heartbeat_age_seconds: point.heartbeat_age_seconds ?? null,
+    }));
 
   return payload;
 }

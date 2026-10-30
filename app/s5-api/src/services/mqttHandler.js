@@ -10,7 +10,11 @@ import { queryStatusSummaryForAliases } from './heartbeatStatusSummaryService.js
 import { handleOtaStatusMessage } from './otaRolloutService.js';
 import { saveKwhReport } from './kwhReportService.js';
 import { saveDeviceEventFromTilt } from './deviceEventService.js';
-import { buildTiltAlertKey, evaluateTiltAlertPolicy, upsertOrResolveTiltAlert } from './deviceAlertService.js';
+import {
+  buildTiltAlertKey,
+  evaluateTiltAlertPolicy,
+  upsertOrResolveTiltAlert,
+} from './deviceAlertService.js';
 import {
   buildCleanTimeProfilePayload,
   normalizeTimeProfileForFirmware,
@@ -27,9 +31,10 @@ const DEFAULT_GENERATED_PSKD_LENGTH = 12;
 const DEFAULT_COMMISSION_TIMEOUT_S = 180;
 const FTD_JOIN_RESPONSE_CACHE_MS = 5 * 60 * 1000;
 const ftdJoinResponseCache = new Map();
-const FTD_TIME_PROFILE_PUSH_ENABLED = String(
-  process.env.FTD_TIME_PROFILE_PUSH_ENABLED || 'false'
-).trim().toLowerCase() === 'true';
+const FTD_TIME_PROFILE_PUSH_ENABLED =
+  String(process.env.FTD_TIME_PROFILE_PUSH_ENABLED || 'false')
+    .trim()
+    .toLowerCase() === 'true';
 const FTD_TIME_PROFILE_BLOCK_REASON =
   'Node-FTD firmware 1.0.1 crashes on /snode/time_profile. Profile saved in server DB only. Use set_active_profile for existing device profiles.';
 const isMqttPublishDisabled = () => process.env.DEV_DISABLE_MQTT_PUBLISH === 'true';
@@ -72,19 +77,35 @@ function normalizeHeartbeatAckStatus(raw, fallback = 'H1') {
   if (text === 'OFFLINE') return fallback;
 
   const map = {
-    '0X20': 'H1', '20': 'H1',
-    '0X21': 'H2', '21': 'H2',
-    '0X40': 'H3', '40': 'H3',
-    '0X41': 'H4', '41': 'H4',
+    '0X20': 'H1',
+    20: 'H1',
+    '0X21': 'H2',
+    21: 'H2',
+    '0X40': 'H3',
+    40: 'H3',
+    '0X41': 'H4',
+    41: 'H4',
 
-    '0X30': 'E1', '30': 'E1', '48': 'E1',
-    '0X31': 'E2', '31': 'E2', '49': 'E2',
-    '0X32': 'E3', '32': 'E3',
-    '0X33': 'E4', '33': 'E4',
+    '0X30': 'E1',
+    30: 'E1',
+    48: 'E1',
+    '0X31': 'E2',
+    31: 'E2',
+    49: 'E2',
+    '0X32': 'E3',
+    32: 'E3',
+    '0X33': 'E4',
+    33: 'E4',
 
-    '0X50': 'NO1', '50': 'NO1', '80': 'NO1',
-    '0X51': 'NO2', '51': 'NO2', '81': 'NO2',
-    '0X52': 'NO3', '52': 'NO3', '82': 'NO3',
+    '0X50': 'NO1',
+    50: 'NO1',
+    80: 'NO1',
+    '0X51': 'NO2',
+    51: 'NO2',
+    81: 'NO2',
+    '0X52': 'NO3',
+    52: 'NO3',
+    82: 'NO3',
   };
 
   return map[text] || fallback;
@@ -105,41 +126,39 @@ function normalizeNodeClassName(value) {
 
   const cleaned = raw.replace(/_/g, '-');
 
-  if ([
-    'node-otbr',
-    'nodeotbr',
-    'otbr',
-    'gateway',
-    'otbr-gateway',
-    'hybrid-node',
-    'hybrid-node-mqtt',
-    'node-otbr-mqtt',
-    'node-otbr-gateway',
-  ].includes(cleaned)) {
+  if (
+    [
+      'node-otbr',
+      'nodeotbr',
+      'otbr',
+      'gateway',
+      'otbr-gateway',
+      'hybrid-node',
+      'hybrid-node-mqtt',
+      'node-otbr-mqtt',
+      'node-otbr-gateway',
+    ].includes(cleaned)
+  ) {
     return NODE_CLASSES.NODE_OTBR;
   }
 
-  if ([
-    'node-ftd',
-    'nodeftd',
-    'ftd',
-    'snode',
-    'thread-ftd',
-    'openthread-ftd',
-    'node-ftd-thread',
-  ].includes(cleaned)) {
+  if (
+    [
+      'node-ftd',
+      'nodeftd',
+      'ftd',
+      'snode',
+      'thread-ftd',
+      'openthread-ftd',
+      'node-ftd-thread',
+    ].includes(cleaned)
+  ) {
     return NODE_CLASSES.NODE_FTD;
   }
 
-  if ([
-    'node-lte',
-    'nodelte',
-    'lte',
-    'cat1',
-    'cat-1',
-    'direct-lte',
-    'node-lte-mqtt',
-  ].includes(cleaned)) {
+  if (
+    ['node-lte', 'nodelte', 'lte', 'cat1', 'cat-1', 'direct-lte', 'node-lte-mqtt'].includes(cleaned)
+  ) {
     return NODE_CLASSES.NODE_LTE;
   }
 
@@ -238,13 +257,7 @@ function resolveOnlineFromPayload(payload = {}) {
 
   if (!status) return true;
 
-  return [
-    'online',
-    'running',
-    'ready',
-    'up',
-    'connected',
-  ].includes(status);
+  return ['online', 'running', 'ready', 'up', 'connected'].includes(status);
 }
 
 function safeJsonParse(msgStr) {
@@ -266,11 +279,7 @@ function extractOtbrIdFromStatusTopic(topic) {
   // mainserver/otbr_status/{otbr_id}
   const parts = topic.split('/');
 
-  if (
-    parts.length >= 3 &&
-    parts[0] === 'mainserver' &&
-    parts[1] === 'otbr_status'
-  ) {
+  if (parts.length >= 3 && parts[0] === 'mainserver' && parts[1] === 'otbr_status') {
     return parts[2];
   }
 
@@ -281,11 +290,7 @@ function extractOtbrIdFromOtbrHeartbeatTopic(topic) {
   // mainserver/otbr_heartbeat/{otbr_id}
   const parts = topic.split('/');
 
-  if (
-    parts.length >= 3 &&
-    parts[0] === 'mainserver' &&
-    parts[1] === 'otbr_heartbeat'
-  ) {
+  if (parts.length >= 3 && parts[0] === 'mainserver' && parts[1] === 'otbr_heartbeat') {
     return parts[2];
   }
 
@@ -408,8 +413,6 @@ function extractSnodeLocationRegisterTopicParts(topic) {
   };
 }
 
-
-
 function extractSnodeTiltAlarmTopicParts(topic) {
   // Node-OTBR relayed Node-FTD tilt alarm:
   // mainserver/otbr/{otbr_id}/snode/tilt_alarm/{ftd_eui64}
@@ -419,11 +422,7 @@ function extractSnodeTiltAlarmTopicParts(topic) {
   // mainserver/node_ftd/{parent_otbr_id}/snode/tilt_alarm/{ftd_eui64}
   const parts = topic.split('/');
 
-  if (
-    parts.length >= 4 &&
-    parts[0] === 'mainserver' &&
-    parts[1] === 'tilt_alarm'
-  ) {
+  if (parts.length >= 4 && parts[0] === 'mainserver' && parts[1] === 'tilt_alarm') {
     return {
       otbr_id: normalizeString(parts[2]),
       parent_otbr_id: normalizeString(parts[2]),
@@ -470,7 +469,6 @@ function extractSnodeTiltAlarmTopicParts(topic) {
   };
 }
 
-
 function extractSnodeKwhReportTopicParts(topic) {
   // Node-OTBR relayed Node-FTD cumulative kWh report:
   // mainserver/otbr/{otbr_id}/snode/kwh_report/{eui64}
@@ -515,7 +513,6 @@ function extractSnodeKwhReportTopicParts(topic) {
     topic_family: null,
   };
 }
-
 
 function extractNodeOtbrKwhReportTopicParts(topic) {
   // Node-OTBR own cumulative kWh report:
@@ -614,10 +611,10 @@ function formatFtdTimestampForMqtt(value) {
   return raw;
 }
 
-
-
 function heartbeatTranslationLogMode() {
-  const mode = String(process.env.HEARTBEAT_TRANSLATION_LOG || 'compact').trim().toLowerCase();
+  const mode = String(process.env.HEARTBEAT_TRANSLATION_LOG || 'compact')
+    .trim()
+    .toLowerCase();
 
   if (['false', '0', 'off', 'none', 'disabled', 'disable'].includes(mode)) {
     return 'off';
@@ -638,8 +635,9 @@ function shortenHeartbeatText(value, maxLength = 24) {
 }
 
 function formatHeartbeatMetadata(metadata = {}) {
-  const entries = Object.entries(metadata || {})
-    .filter(([, value]) => value !== null && value !== undefined && value !== '');
+  const entries = Object.entries(metadata || {}).filter(
+    ([, value]) => value !== null && value !== undefined && value !== '',
+  );
 
   if (entries.length === 0) return null;
 
@@ -651,7 +649,10 @@ function formatHeartbeatMetadata(metadata = {}) {
   };
 
   return entries
-    .map(([key, value]) => `${aliases[key] || key}=${shortenHeartbeatText(value, key === 'fw_sha256' ? 12 : 28)}`)
+    .map(
+      ([key, value]) =>
+        `${aliases[key] || key}=${shortenHeartbeatText(value, key === 'fw_sha256' ? 12 : 28)}`,
+    )
     .join(' ');
 }
 
@@ -728,11 +729,15 @@ function logHeartbeatTranslation(context, topic, rawPayload, heartbeat = {}) {
     return;
   }
 
-  const rawFields = String(rawPayload || '').trim().split('|').map((part) => part.trim());
+  const rawFields = String(rawPayload || '')
+    .trim()
+    .split('|')
+    .map((part) => part.trim());
   const nodeId = heartbeat.node_id || heartbeat.eui64 || rawFields[1] || '-';
-  const parseStatus = heartbeat.parse_ok === true
-    ? 'OK'
-    : `ERROR${heartbeat.parse_error ? `:${heartbeat.parse_error}` : ''}`;
+  const parseStatus =
+    heartbeat.parse_ok === true
+      ? 'OK'
+      : `ERROR${heartbeat.parse_error ? `:${heartbeat.parse_error}` : ''}`;
 
   const prefix = `[HB_TRANSLATED][${context}]`;
 
@@ -759,7 +764,9 @@ function logHeartbeatTranslation(context, topic, rawPayload, heartbeat = {}) {
     console.log(`${prefix}[RAW] ${nodeId} ${rawPayload || '-'}`);
     console.log(
       `${prefix}[FIELDS] ${nodeId} ` +
-      rawFields.map((field, index) => `${String(index).padStart(2, '0')}=${field || '-'}`).join(' ')
+        rawFields
+          .map((field, index) => `${String(index).padStart(2, '0')}=${field || '-'}`)
+          .join(' '),
     );
   }
 }
@@ -913,10 +920,7 @@ function parsePipeHeartbeat(payloadText) {
     firmware_state: tailFields.metadata.fw_state || null,
     firmware_sha256: tailFields.metadata.fw_sha256 || null,
 
-    lantern:
-      lampCtrl === 1 ? 'On' :
-      lampCtrl === 2 ? 'Dim' :
-      'Off',
+    lantern: lampCtrl === 1 ? 'On' : lampCtrl === 2 ? 'Dim' : 'Off',
   };
 }
 
@@ -951,10 +955,10 @@ function normalizeHeartbeatMeasurements(heartbeat = {}) {
   const brightness = toFiniteNumber(heartbeat.brightness);
 
   return {
-    vrms: vrmsCanonical !== null ? vrmsCanonical : (vrmsRaw !== null ? vrmsRaw / 100 : null),
-    irms: irmsCanonical !== null ? irmsCanonical : (irmsRaw !== null ? irmsRaw / 1000 : null),
-    pwr: pwrCanonical !== null ? pwrCanonical : (pwrRaw !== null ? pwrRaw / 100 : null),
-    pf: pfCanonical !== null ? pfCanonical : (pfRaw !== null ? pfRaw / 1000 : null),
+    vrms: vrmsCanonical !== null ? vrmsCanonical : vrmsRaw !== null ? vrmsRaw / 100 : null,
+    irms: irmsCanonical !== null ? irmsCanonical : irmsRaw !== null ? irmsRaw / 1000 : null,
+    pwr: pwrCanonical !== null ? pwrCanonical : pwrRaw !== null ? pwrRaw / 100 : null,
+    pf: pfCanonical !== null ? pfCanonical : pfRaw !== null ? pfRaw / 1000 : null,
     brightness,
   };
 }
@@ -963,17 +967,13 @@ function parseBooleanLike(value) {
   if (value === true || value === false) return value;
   if (value === 1 || value === '1') return true;
   if (value === 0 || value === '0') return false;
-  const text = String(value ?? '').trim().toLowerCase();
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
   if (['true', 'yes', 'on', 'present', 'ok'].includes(text)) return true;
   if (['false', 'no', 'off', 'absent', 'none'].includes(text)) return false;
   return null;
 }
-
-
-
-
-
-
 
 function resolvePendingDeleteAckFromPayload(data = {}, sourceTopic = null, io = null) {
   const otbrId = normalizeString(data.otbr_id);
@@ -982,12 +982,7 @@ function resolvePendingDeleteAckFromPayload(data = {}, sourceTopic = null, io = 
   // For Node-OTBR result:
   //   eui64     = OTBR EUI64
   //   ftd_eui64 = target FTD EUI64
-  const ftdEui = normalizeEui64(
-    data.ftd_eui64 ||
-    data.target_eui64 ||
-    data.node_id ||
-    data.eui64
-  );
+  const ftdEui = normalizeEui64(data.ftd_eui64 || data.target_eui64 || data.node_id || data.eui64);
 
   if (!otbrId || !ftdEui) {
     console.warn('[MQTT][DELETE_ACK] Missing otbr_id or target FTD EUI64', {
@@ -1009,12 +1004,7 @@ function resolvePendingDeleteAckFromPayload(data = {}, sourceTopic = null, io = 
     String(data.result || '').toLowerCase() === 'ok' ||
     String(data.result || '').toLowerCase() === 'success';
 
-  const reason =
-    data.reason ||
-    data.detail ||
-    data.leave_status ||
-    data.registry_status ||
-    null;
+  const reason = data.reason || data.detail || data.leave_status || data.registry_status || null;
 
   if (pending) {
     clearTimeout(pending.timer);
@@ -1075,7 +1065,7 @@ async function upsertLatestHeartbeatFromMqtt({ device, eui64, heartbeat, ackCode
       } catch (err) {
         console.warn(
           `[MQTT][S-NODE] skipped latest heartbeat upsert: failed to set Device.node_id ` +
-          `eui64=${fallbackNodeId} error=${err.message}`
+            `eui64=${fallbackNodeId} error=${err.message}`,
         );
         return;
       }
@@ -1083,35 +1073,43 @@ async function upsertLatestHeartbeatFromMqtt({ device, eui64, heartbeat, ackCode
   }
 
   if (!fkNodeId) {
-    console.warn(`[MQTT][S-NODE] skipped latest heartbeat upsert: missing node_id/eui64 eui64=${eui64 || '-'}`);
+    console.warn(
+      `[MQTT][S-NODE] skipped latest heartbeat upsert: missing node_id/eui64 eui64=${eui64 || '-'}`,
+    );
     return;
   }
 
   const measurements = normalizeHeartbeatMeasurements(heartbeat);
   const gpsTimefix = toFiniteNumber(heartbeat.gps_timefix);
-  const operationalState = await evaluateAndPersistStreetlightHeartbeat({
-    ...heartbeat,
-    ...measurements,
-    ack_code: ackCode,
-    isOnline: true,
-    ts_ms: tsMs,
-    lantern_id: device.lantern_id || null,
-    eui64,
-    node_id: fkNodeId,
-    group_id: device.group_id || null,
-  }, { io, now: new Date(tsMs) });
-  const powerState = await evaluateAndPersistPowerLoss({
-    ...heartbeat,
-    ...measurements,
-    raw_status: heartbeat.ack_code ?? heartbeat.status,
-    ack_code: ackCode,
-    availability_status: operationalState.availability_status,
-    ts_ms: tsMs,
-    lantern_id: device.lantern_id || null,
-    eui64,
-    node_id: fkNodeId,
-    group_id: device.group_id || null,
-  }, { io, now: new Date(tsMs) });
+  const operationalState = await evaluateAndPersistStreetlightHeartbeat(
+    {
+      ...heartbeat,
+      ...measurements,
+      ack_code: ackCode,
+      isOnline: true,
+      ts_ms: tsMs,
+      lantern_id: device.lantern_id || null,
+      eui64,
+      node_id: fkNodeId,
+      group_id: device.group_id || null,
+    },
+    { io, now: new Date(tsMs) },
+  );
+  const powerState = await evaluateAndPersistPowerLoss(
+    {
+      ...heartbeat,
+      ...measurements,
+      raw_status: heartbeat.ack_code ?? heartbeat.status,
+      ack_code: ackCode,
+      availability_status: operationalState.availability_status,
+      ts_ms: tsMs,
+      lantern_id: device.lantern_id || null,
+      eui64,
+      node_id: fkNodeId,
+      group_id: device.group_id || null,
+    },
+    { io, now: new Date(tsMs) },
+  );
 
   await LatestHeartbeat.upsert({
     node_id: fkNodeId,
@@ -1144,7 +1142,7 @@ async function upsertLatestHeartbeatFromMqtt({ device, eui64, heartbeat, ackCode
   });
 
   console.log(
-    `[MQTT][LATEST_HEARTBEAT] upserted node_id=${fkNodeId} eui64=${eui64 || '-'} ack=${ackCode}`
+    `[MQTT][LATEST_HEARTBEAT] upserted node_id=${fkNodeId} eui64=${eui64 || '-'} ack=${ackCode}`,
   );
 
   try {
@@ -1165,15 +1163,11 @@ async function upsertLatestHeartbeatFromMqtt({ device, eui64, heartbeat, ackCode
       created_at: new Date(tsMs),
     });
   } catch (err) {
-    console.error(
-      '[MQTT][HEARTBEAT_HISTORY] failed to save FTD heartbeat history:',
-      err.message
-    );
+    console.error('[MQTT][HEARTBEAT_HISTORY] failed to save FTD heartbeat history:', err.message);
   }
 
   return { ...operationalState, ...powerState };
 }
-
 
 function generateRandomPskd(length = DEFAULT_GENERATED_PSKD_LENGTH) {
   let pskd = '';
@@ -1272,7 +1266,9 @@ async function publishFtdJoinResponse(otbrId, responsePayload) {
         return;
       }
 
-      console.log(`[MQTT][FTD_JOIN] Published response topic=${topic}: ${JSON.stringify(safeLogPayload)}`);
+      console.log(
+        `[MQTT][FTD_JOIN] Published response topic=${topic}: ${JSON.stringify(safeLogPayload)}`,
+      );
       resolve();
     });
   });
@@ -1411,7 +1407,11 @@ async function handleNodeOtbrFtdJoinRequest(topic, msgStr, io) {
   }
 
   if (registeredOtbrId !== otbrId) {
-    await reject('ftd_registered_to_different_otbr', `registered=${registeredOtbrId} incoming=${otbrId}`, device);
+    await reject(
+      'ftd_registered_to_different_otbr',
+      `registered=${registeredOtbrId} incoming=${otbrId}`,
+      device,
+    );
     return;
   }
 
@@ -1437,7 +1437,9 @@ async function handleNodeOtbrFtdJoinRequest(topic, msgStr, io) {
       source_payload: payload,
     });
 
-    console.log(`[MQTT][FTD_JOIN] No PSKd generated eui64=${ftdEui64} otbr_id=${otbrId} flag=${flag}`);
+    console.log(
+      `[MQTT][FTD_JOIN] No PSKd generated eui64=${ftdEui64} otbr_id=${otbrId} flag=${flag}`,
+    );
     return;
   }
 
@@ -1475,7 +1477,13 @@ async function handleNodeOtbrFtdJoinRequest(topic, msgStr, io) {
   }
 
   await publishFtdJoinResponse(otbrId, responsePayload);
-  await updateDeviceFtdJoinDataset(device, topic, payload, responsePayload, responsePayload.reused ? 'reused_cached_pskd' : 'generated_pskd');
+  await updateDeviceFtdJoinDataset(
+    device,
+    topic,
+    payload,
+    responsePayload,
+    responsePayload.reused ? 'reused_cached_pskd' : 'generated_pskd',
+  );
 
   await saveCommissionLog({
     otbr_id: otbrId,
@@ -1503,7 +1511,7 @@ async function handleNodeOtbrFtdJoinRequest(topic, msgStr, io) {
 
   console.log(
     `[MQTT][FTD_JOIN] authorized otbr_id=${otbrId} eui64=${ftdEui64} ` +
-    `pskd=${responsePayload.pskd_hint} reused=${responsePayload.reused ? 1 : 0}`
+      `pskd=${responsePayload.pskd_hint} reused=${responsePayload.reused ? 1 : 0}`,
   );
 }
 
@@ -1553,12 +1561,17 @@ async function handleOtbrGatewayStatus(topic, msgStr, io) {
         uptime_s: Number.isFinite(Number(payload.uptime_s)) ? Number(payload.uptime_s) : null,
         nat64_prefix: normalizeString(payload.nat64_prefix),
         ...buildNodeClassCreateFields(Otbr, nodeClass),
-        dataset: buildDataset({}, 'last_gateway_status', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-        }, topic),
+        dataset: buildDataset(
+          {},
+          'last_gateway_status',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+          },
+          topic,
+        ),
       },
     });
 
@@ -1570,14 +1583,21 @@ async function handleOtbrGatewayStatus(topic, msgStr, io) {
         eui64: eui64 || otbr.eui64,
         online: isOnline,
         last_seen_at: seenAt,
-        uptime_s: Number.isFinite(Number(payload.uptime_s)) ? Number(payload.uptime_s) : otbr.uptime_s,
+        uptime_s: Number.isFinite(Number(payload.uptime_s))
+          ? Number(payload.uptime_s)
+          : otbr.uptime_s,
         nat64_prefix: normalizeString(payload.nat64_prefix) || otbr.nat64_prefix,
-        dataset: buildDataset(otbr.dataset, 'last_gateway_status', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-        }, topic),
+        dataset: buildDataset(
+          otbr.dataset,
+          'last_gateway_status',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+          },
+          topic,
+        ),
       };
 
       applyNodeClassUpdateFields(otbr, updatePayload, nodeClass);
@@ -1598,7 +1618,7 @@ async function handleOtbrGatewayStatus(topic, msgStr, io) {
     });
 
     console.log(
-      `[MQTT][OTBR] gateway_status updated otbr_id=${otbrId} eui64=${eui64 || '-'} type=${otbrType} online=${isOnline}`
+      `[MQTT][OTBR] gateway_status updated otbr_id=${otbrId} eui64=${eui64 || '-'} type=${otbrType} online=${isOnline}`,
     );
   } catch (err) {
     console.error('[MQTT][OTBR] Failed to update gateway_status:', err.message);
@@ -1645,12 +1665,17 @@ async function handleOtbrHeartbeat(topic, msgStr, io) {
         uptime_s: Number.isFinite(Number(payload.uptime_s)) ? Number(payload.uptime_s) : null,
         nat64_prefix: normalizeString(payload.nat64_prefix),
         ...buildNodeClassCreateFields(Otbr, nodeClass),
-        dataset: buildDataset({}, 'last_otbr_heartbeat', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-        }, topic),
+        dataset: buildDataset(
+          {},
+          'last_otbr_heartbeat',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+          },
+          topic,
+        ),
       },
     });
 
@@ -1662,14 +1687,21 @@ async function handleOtbrHeartbeat(topic, msgStr, io) {
         eui64: eui64 && isValidEui64(eui64) ? eui64 : otbr.eui64,
         online: true,
         last_seen_at: seenAt,
-        uptime_s: Number.isFinite(Number(payload.uptime_s)) ? Number(payload.uptime_s) : otbr.uptime_s,
+        uptime_s: Number.isFinite(Number(payload.uptime_s))
+          ? Number(payload.uptime_s)
+          : otbr.uptime_s,
         nat64_prefix: normalizeString(payload.nat64_prefix) || otbr.nat64_prefix,
-        dataset: buildDataset(otbr.dataset, 'last_otbr_heartbeat', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-        }, topic),
+        dataset: buildDataset(
+          otbr.dataset,
+          'last_otbr_heartbeat',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+          },
+          topic,
+        ),
       };
 
       applyNodeClassUpdateFields(otbr, updatePayload, nodeClass);
@@ -1688,7 +1720,9 @@ async function handleOtbrHeartbeat(topic, msgStr, io) {
       payload,
     });
 
-    console.log(`[MQTT][OTBR] heartbeat updated otbr_id=${otbrId} eui64=${eui64 || '-'} online=true`);
+    console.log(
+      `[MQTT][OTBR] heartbeat updated otbr_id=${otbrId} eui64=${eui64 || '-'} online=true`,
+    );
   } catch (err) {
     console.error('[MQTT][OTBR] Failed to update otbr heartbeat:', err.message);
   }
@@ -1717,9 +1751,10 @@ async function resolveHeartbeatIdentity({ topicOtbrId, eui64 }) {
     return {
       type: 'otbr',
       otbr,
-      reason: otbr.otbr_id === topicOtbrId
-        ? 'matched_otbr_eui64_and_topic_otbr_id'
-        : 'matched_otbr_eui64_only',
+      reason:
+        otbr.otbr_id === topicOtbrId
+          ? 'matched_otbr_eui64_and_topic_otbr_id'
+          : 'matched_otbr_eui64_only',
     };
   }
 
@@ -1753,7 +1788,7 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
   if (topicEui64 && payloadEui64 && topicEui64 !== payloadEui64) {
     console.warn(
       `[MQTT][OTBR][SECURITY] rejected self heartbeat: topic/payload eui64 mismatch ` +
-      `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${topicOtbrId}`
+        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${topicOtbrId}`,
     );
     return true;
   }
@@ -1784,13 +1819,18 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
           online: true,
           last_seen_at: createdAt,
           ...buildNodeClassCreateFields(Otbr, NODE_CLASSES.NODE_OTBR),
-          dataset: buildDataset({}, 'first_node_otbr_self_heartbeat', {
-            eui64,
-            topic_family: topicParts.topic_family,
-            node_class: NODE_CLASSES.NODE_OTBR.name,
-            node_class_code: NODE_CLASSES.NODE_OTBR.code,
-            node_class_id: NODE_CLASSES.NODE_OTBR.id,
-          }, topic),
+          dataset: buildDataset(
+            {},
+            'first_node_otbr_self_heartbeat',
+            {
+              eui64,
+              topic_family: topicParts.topic_family,
+              node_class: NODE_CLASSES.NODE_OTBR.name,
+              node_class_code: NODE_CLASSES.NODE_OTBR.code,
+              node_class_id: NODE_CLASSES.NODE_OTBR.id,
+            },
+            topic,
+          ),
         },
       });
     }
@@ -1814,36 +1854,42 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
 
     const { vrms, irms, pwr, pf, brightness } = normalizeHeartbeatMeasurements(heartbeat);
 
-    const operationalState = await evaluateAndPersistStreetlightHeartbeat({
-      ...heartbeat,
-      ack_code: ackCode,
-      isOnline: true,
-      vrms,
-      irms,
-      pwr,
-      powerW: pwr,
-      brightness,
-      ts_ms: tsMs,
-      lantern_id: identity.otbr.lantern_id || null,
-      eui64,
-      node_id: identity.otbr.eui64 || null,
-      otbr_id: otbrId,
-      group_id: identity.otbr.group_id || null,
-    }, { io, now: seenAt });
-    const powerState = await evaluateAndPersistPowerLoss({
-      ...heartbeat,
-      vrms,
-      irms,
-      pwr,
-      raw_status: heartbeat.ack_code ?? heartbeat.status,
-      ack_code: ackCode,
-      availability_status: operationalState.availability_status,
-      ts_ms: tsMs,
-      lantern_id: identity.otbr.lantern_id || null,
-      eui64,
-      node_id: identity.otbr.eui64 || null,
-      group_id: identity.otbr.group_id || null,
-    }, { io, now: seenAt });
+    const operationalState = await evaluateAndPersistStreetlightHeartbeat(
+      {
+        ...heartbeat,
+        ack_code: ackCode,
+        isOnline: true,
+        vrms,
+        irms,
+        pwr,
+        powerW: pwr,
+        brightness,
+        ts_ms: tsMs,
+        lantern_id: identity.otbr.lantern_id || null,
+        eui64,
+        node_id: identity.otbr.eui64 || null,
+        otbr_id: otbrId,
+        group_id: identity.otbr.group_id || null,
+      },
+      { io, now: seenAt },
+    );
+    const powerState = await evaluateAndPersistPowerLoss(
+      {
+        ...heartbeat,
+        vrms,
+        irms,
+        pwr,
+        raw_status: heartbeat.ack_code ?? heartbeat.status,
+        ack_code: ackCode,
+        availability_status: operationalState.availability_status,
+        ts_ms: tsMs,
+        lantern_id: identity.otbr.lantern_id || null,
+        eui64,
+        node_id: identity.otbr.eui64 || null,
+        group_id: identity.otbr.group_id || null,
+      },
+      { io, now: seenAt },
+    );
     Object.assign(operationalState, powerState);
 
     const normalizedHeartbeat = {
@@ -1907,20 +1953,16 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
     } catch (err) {
       console.error(
         '[MQTT][HEARTBEAT_HISTORY] failed to save OTBR heartbeat history:',
-        err.message
+        err.message,
       );
     }
 
     try {
-      statusCounts24h = await queryStatusSummaryForAliases([
-        eui64,
-        otbrId,
-        topicOtbrId,
-      ]);
+      statusCounts24h = await queryStatusSummaryForAliases([eui64, otbrId, topicOtbrId]);
     } catch (summaryError) {
       console.error(
         `[MQTT][OTBR] status summary query failed for ${eui64 || otbrId}:`,
-        summaryError.message
+        summaryError.message,
       );
     }
 
@@ -1961,7 +2003,7 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
     });
 
     console.log(
-      `[MQTT][OTBR] self heartbeat updated otbr_id=${otbrId} eui64=${eui64} ack=${ackCode} counts=${JSON.stringify(statusCounts24h)} reason=${identity.reason}`
+      `[MQTT][OTBR] self heartbeat updated otbr_id=${otbrId} eui64=${eui64} ack=${ackCode} counts=${JSON.stringify(statusCounts24h)} reason=${identity.reason}`,
     );
 
     return true;
@@ -1972,7 +2014,7 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
   }
 
   console.warn(
-    `[MQTT][HEARTBEAT] Unknown heartbeat source otbr_id=${topicOtbrId} eui64=${eui64} reason=${identity.reason}`
+    `[MQTT][HEARTBEAT] Unknown heartbeat source otbr_id=${topicOtbrId} eui64=${eui64} reason=${identity.reason}`,
   );
 
   return true;
@@ -2011,9 +2053,10 @@ async function resolveNodeClassification({ payload = {}, topicOtbrId, eui64 }) {
   if (otbr) {
     return {
       node_class: NODE_CLASSES.NODE_OTBR,
-      reason: otbr.otbr_id === topicOtbrId
-        ? 'fallback_matched_otbr_eui64_and_topic_otbr_id'
-        : 'fallback_matched_otbr_eui64',
+      reason:
+        otbr.otbr_id === topicOtbrId
+          ? 'fallback_matched_otbr_eui64_and_topic_otbr_id'
+          : 'fallback_matched_otbr_eui64',
       otbr,
       device,
     };
@@ -2086,7 +2129,7 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
         node_class_code: nodeClass.code,
         node_class_id: nodeClass.id,
       }),
-      { qos: 1 }
+      { qos: 1 },
     );
 
     return;
@@ -2103,13 +2146,18 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
           online: true,
           last_seen_at: new Date(),
           ...buildNodeClassCreateFields(Otbr, nodeClass),
-          dataset: buildDataset({}, 'last_location_register', {
-            ...payload,
-            node_class: nodeClass.name,
-            node_class_code: nodeClass.code,
-            node_class_id: nodeClass.id,
-            classification_reason: classification.reason,
-          }, topic),
+          dataset: buildDataset(
+            {},
+            'last_location_register',
+            {
+              ...payload,
+              node_class: nodeClass.name,
+              node_class_code: nodeClass.code,
+              node_class_id: nodeClass.id,
+              classification_reason: classification.reason,
+            },
+            topic,
+          ),
         },
       });
 
@@ -2117,15 +2165,20 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
         eui64: eui64 || otbr.eui64,
         online: true,
         last_seen_at: new Date(),
-        dataset: buildDataset(otbr.dataset, 'last_location_register', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-          classification_reason: classification.reason,
-          lat,
-          lon,
-        }, topic),
+        dataset: buildDataset(
+          otbr.dataset,
+          'last_location_register',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+            classification_reason: classification.reason,
+            lat,
+            lon,
+          },
+          topic,
+        ),
       };
 
       applyNodeClassUpdateFields(otbr, updatePayload, nodeClass);
@@ -2166,10 +2219,12 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
             node_class_code: nodeClass.code,
             node_class_id: nodeClass.id,
           }),
-          { qos: 1 }
+          { qos: 1 },
         );
 
-        console.warn(`[MQTT][LOCATION] Device not found eui64=${eui64} node_class=${nodeClass.name}`);
+        console.warn(
+          `[MQTT][LOCATION] Device not found eui64=${eui64} node_class=${nodeClass.name}`,
+        );
         return;
       }
 
@@ -2198,19 +2253,25 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
       }
 
       if (modelHasAttribute(device, 'transport')) {
-        updatePayload.transport = nodeClass.name === NODE_CLASSES.NODE_LTE.name ? 'lte' : 'openthread';
+        updatePayload.transport =
+          nodeClass.name === NODE_CLASSES.NODE_LTE.name ? 'lte' : 'openthread';
       }
 
       if (modelHasAttribute(device, 'dataset')) {
-        updatePayload.dataset = buildDataset(device.dataset, 'last_location_register', {
-          ...payload,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
-          classification_reason: classification.reason,
-          lat,
-          lon,
-        }, topic);
+        updatePayload.dataset = buildDataset(
+          device.dataset,
+          'last_location_register',
+          {
+            ...payload,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+            classification_reason: classification.reason,
+            lat,
+            lon,
+          },
+          topic,
+        );
       }
 
       await device.update(updatePayload);
@@ -2240,10 +2301,12 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
           node_class_code: nodeClass.code,
           node_class_id: nodeClass.id,
         }),
-        { qos: 1 }
+        { qos: 1 },
       );
 
-      console.warn(`[MQTT][LOCATION] Unknown node_class for eui64=${eui64} reason=${classification.reason}`);
+      console.warn(
+        `[MQTT][LOCATION] Unknown node_class for eui64=${eui64} reason=${classification.reason}`,
+      );
       return;
     }
 
@@ -2263,11 +2326,11 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
         lon,
         timestamp: new Date().toISOString(),
       }),
-      { qos: 1 }
+      { qos: 1 },
     );
 
     console.log(
-      `[MQTT][LOCATION] Registered node_class=${nodeClass.name} code=${nodeClass.code} reason=${classification.reason} otbr_id=${otbrId} eui64=${eui64} lat=${lat} lon=${lon}`
+      `[MQTT][LOCATION] Registered node_class=${nodeClass.name} code=${nodeClass.code} reason=${classification.reason} otbr_id=${otbrId} eui64=${eui64} lat=${lat} lon=${lon}`,
     );
   } catch (err) {
     console.error('[MQTT][LOCATION] Failed:', err.message);
@@ -2284,12 +2347,10 @@ async function handleSnodeLocationRegister(topic, msgStr, io) {
         node_class_code: nodeClass.code,
         node_class_id: nodeClass.id,
       }),
-      { qos: 1 }
+      { qos: 1 },
     );
   }
 }
-
-
 
 function resolveTiltAlarmActive(payload = {}) {
   for (const value of [
@@ -2303,11 +2364,14 @@ function resolveTiltAlarmActive(payload = {}) {
     if (parsed !== null) return parsed;
   }
 
-  const state = normalizeString(payload.state || payload.status || payload.alarm_state)?.toLowerCase();
+  const state = normalizeString(
+    payload.state || payload.status || payload.alarm_state,
+  )?.toLowerCase();
 
   if (state) {
     if (['active', 'alarm', 'tilted', 'triggered', 'warning', 'fault'].includes(state)) return true;
-    if (['clear', 'cleared', 'normal', 'ok', 'idle', 'inactive', 'false'].includes(state)) return false;
+    if (['clear', 'cleared', 'normal', 'ok', 'idle', 'inactive', 'false'].includes(state))
+      return false;
   }
 
   return false;
@@ -2326,10 +2390,8 @@ function normalizeTiltSeverity(payload = {}, alarmActive = false) {
 function isSnodeTiltAlarmTopic(topic = '') {
   return (
     topic.startsWith('mainserver/tilt_alarm/') ||
-    (
-      (topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
-      topic.includes('/snode/tilt_alarm/')
-    )
+    ((topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
+      topic.includes('/snode/tilt_alarm/'))
   );
 }
 
@@ -2375,7 +2437,9 @@ function logIncomingMqttMessage(topic, msgStr) {
     const parsed = safeJsonParse(msgStr);
 
     if (!parsed.ok) {
-      console.warn(`[MQTT][RX][TILT] status=json_invalid topic=${topic} error=${parsed.error.message}`);
+      console.warn(
+        `[MQTT][RX][TILT] status=json_invalid topic=${topic} error=${parsed.error.message}`,
+      );
       return;
     }
 
@@ -2384,7 +2448,10 @@ function logIncomingMqttMessage(topic, msgStr) {
     const alarmActive = resolveTiltAlarmActive(payload);
     const severity = normalizeTiltSeverity(payload, alarmActive).toUpperCase();
     const state = alarmActive ? 'ACTIVE' : 'CLEARED';
-    const eui64 = normalizeEui64(payload.ftd_eui64 || payload.eui64 || payload.node_id) || topicParts.eui64 || '-';
+    const eui64 =
+      normalizeEui64(payload.ftd_eui64 || payload.eui64 || payload.node_id) ||
+      topicParts.eui64 ||
+      '-';
     const otbrId = normalizeString(payload.otbr_id) || topicParts.otbr_id || '-';
     const eventCode = normalizeString(payload.event_code) || '-';
     const eventName = normalizeString(payload.event_name) || normalizeString(payload.event) || '-';
@@ -2392,21 +2459,21 @@ function logIncomingMqttMessage(topic, msgStr) {
 
     console.log(
       `[MQTT][RX][TILT] otbr=${otbrId} eui64=${eui64} msg=${payload.msg_id ?? '-'} seq=${payload.seq ?? '-'} ` +
-      `event=${eventCode}/${eventName} state=${state} alarm=${alarmActive ? 1 : 0} severity=${severity}`
+        `event=${eventCode}/${eventName} state=${state} alarm=${alarmActive ? 1 : 0} severity=${severity}`,
     );
 
     console.log(
       `[MQTT][RX][TILT][SENSOR] angle=${formatNumberUnit(resolveTiltAngleDeg(payload), 'deg', 2)} ` +
-      `roll=${formatNumberUnit(resolveRollDeg(payload), 'deg', 2)} pitch=${formatNumberUnit(resolvePitchDeg(payload), 'deg', 2)} ` +
-      `mag=${formatNumberUnit(payload.mag_mg, 'mg')} shock=${formatNumberUnit(payload.impact_shock_mg, 'mg')} ` +
-      `delta=${formatNumberUnit(payload.impact_delta_mg, 'mg')} vib_rms=${formatNumberUnit(payload.vibration_rms_mg, 'mg')}`
+        `roll=${formatNumberUnit(resolveRollDeg(payload), 'deg', 2)} pitch=${formatNumberUnit(resolvePitchDeg(payload), 'deg', 2)} ` +
+        `mag=${formatNumberUnit(payload.mag_mg, 'mg')} shock=${formatNumberUnit(payload.impact_shock_mg, 'mg')} ` +
+        `delta=${formatNumberUnit(payload.impact_delta_mg, 'mg')} vib_rms=${formatNumberUnit(payload.vibration_rms_mg, 'mg')}`,
     );
 
     console.log(
       `[MQTT][RX][TILT][STATE] active_events=${payload.active_events ?? '-'} latched_events=${payload.latched_events ?? '-'} ` +
-      `impact_count=${payload.impact_count ?? '-'} freefall_count=${payload.freefall_count ?? '-'} ` +
-      `vibration_count=${payload.vibration_count ?? '-'} reject_count=${payload.reject_count ?? '-'} ` +
-      `sensor_ok=${formatBool01(payload.sensor_ok)} calibrated=${formatBool01(payload.calibrated)} fault=${payload.fault ?? '-'}:${faultName}`
+        `impact_count=${payload.impact_count ?? '-'} freefall_count=${payload.freefall_count ?? '-'} ` +
+        `vibration_count=${payload.vibration_count ?? '-'} reject_count=${payload.reject_count ?? '-'} ` +
+        `sensor_ok=${formatBool01(payload.sensor_ok)} calibrated=${formatBool01(payload.calibrated)} fault=${payload.fault ?? '-'}:${faultName}`,
     );
 
     return;
@@ -2414,7 +2481,9 @@ function logIncomingMqttMessage(topic, msgStr) {
 
   const maxPayloadLogLen = Number(process.env.MQTT_LOG_PAYLOAD_MAX_LEN || 500);
   const shouldLogRawPayload = !['false', '0', 'off', 'none'].includes(
-    String(process.env.MQTT_LOG_RAW_PAYLOAD || 'compact').trim().toLowerCase()
+    String(process.env.MQTT_LOG_RAW_PAYLOAD || 'compact')
+      .trim()
+      .toLowerCase(),
   );
 
   if (!shouldLogRawPayload) {
@@ -2423,7 +2492,9 @@ function logIncomingMqttMessage(topic, msgStr) {
   }
 
   if (msgStr.length > maxPayloadLogLen) {
-    console.log(`[MQTT] Message on ${topic}: ${msgStr.slice(0, maxPayloadLogLen)}... <truncated len=${msgStr.length}>`);
+    console.log(
+      `[MQTT] Message on ${topic}: ${msgStr.slice(0, maxPayloadLogLen)}... <truncated len=${msgStr.length}>`,
+    );
     return;
   }
 
@@ -2431,24 +2502,25 @@ function logIncomingMqttMessage(topic, msgStr) {
 }
 
 function logTiltAccepted(eventForUi = {}, topicFamily = null) {
-  const state = normalizeString(eventForUi.state)?.toUpperCase() || (eventForUi.alarm ? 'ACTIVE' : 'CLEARED');
+  const state =
+    normalizeString(eventForUi.state)?.toUpperCase() || (eventForUi.alarm ? 'ACTIVE' : 'CLEARED');
   const severity = normalizeString(eventForUi.severity)?.toUpperCase() || '-';
   const eventCode = normalizeString(eventForUi.event_code) || '-';
   const eventName = normalizeString(eventForUi.event_name) || '-';
 
   console.log(
     `[MQTT][TILT][ACCEPTED] otbr=${eventForUi.otbr_id || '-'} eui64=${eventForUi.eui64 || '-'} ` +
-    `node_id=${eventForUi.node_id || '-'} group=${eventForUi.group_id || '-'} state=${state} ` +
-    `severity=${severity} event=${eventCode}/${eventName} msg=${eventForUi.msg_id ?? '-'} seq=${eventForUi.seq ?? '-'} ` +
-    `topic_family=${topicFamily || '-'}`
+      `node_id=${eventForUi.node_id || '-'} group=${eventForUi.group_id || '-'} state=${state} ` +
+      `severity=${severity} event=${eventCode}/${eventName} msg=${eventForUi.msg_id ?? '-'} seq=${eventForUi.seq ?? '-'} ` +
+      `topic_family=${topicFamily || '-'}`,
   );
 
   console.log(
     `[MQTT][TILT][ACCEPTED][SENSOR] angle=${formatNumberUnit(eventForUi.tilt_angle_deg, 'deg', 2)} ` +
-    `roll=${formatNumberUnit(eventForUi.roll_deg, 'deg', 2)} pitch=${formatNumberUnit(eventForUi.pitch_deg, 'deg', 2)} ` +
-    `mag=${formatNumberUnit(eventForUi.mag_mg, 'mg')} active_events=${eventForUi.active_events ?? '-'} ` +
-    `latched_events=${eventForUi.latched_events ?? '-'} alert=${eventForUi.alert_required ? 1 : 0} ` +
-    `notification=${eventForUi.notification_required ? 1 : 0}`
+      `roll=${formatNumberUnit(eventForUi.roll_deg, 'deg', 2)} pitch=${formatNumberUnit(eventForUi.pitch_deg, 'deg', 2)} ` +
+      `mag=${formatNumberUnit(eventForUi.mag_mg, 'mg')} active_events=${eventForUi.active_events ?? '-'} ` +
+      `latched_events=${eventForUi.latched_events ?? '-'} alert=${eventForUi.alert_required ? 1 : 0} ` +
+      `notification=${eventForUi.notification_required ? 1 : 0}`,
   );
 }
 
@@ -2496,7 +2568,7 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
   if (payloadOtbrId && topicOtbrId && payloadOtbrId !== topicOtbrId) {
     console.warn(
       `[MQTT][TILT][SECURITY] rejected tilt_alarm: topic/payload otbr_id mismatch ` +
-      `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`
+        `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`,
     );
     return;
   }
@@ -2509,7 +2581,7 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
   if (topicEui64 && payloadEui64 && topicEui64 !== payloadEui64) {
     console.warn(
       `[MQTT][TILT][SECURITY] rejected tilt_alarm: topic/payload eui64 mismatch ` +
-      `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`
+        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`,
     );
     return;
   }
@@ -2591,7 +2663,9 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
     const device = await findDeviceByEui64(eui64);
 
     if (!device) {
-      console.warn(`[MQTT][TILT][UNKNOWN] tilt_alarm received but device not registered eui64=${eui64} otbr_id=${otbrId}`);
+      console.warn(
+        `[MQTT][TILT][UNKNOWN] tilt_alarm received but device not registered eui64=${eui64} otbr_id=${otbrId}`,
+      );
 
       io.emit('unknown_snode_tilt_alarm', {
         ...normalizedEvent,
@@ -2615,7 +2689,7 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
     if (deviceNodeClass.name !== NODE_CLASSES.NODE_FTD.name) {
       console.warn(
         `[MQTT][TILT] rejected tilt_alarm: device is not node-ftd ` +
-        `eui64=${eui64} node_class=${deviceNodeClass.name} incoming_otbr_id=${otbrId}`
+          `eui64=${eui64} node_class=${deviceNodeClass.name} incoming_otbr_id=${otbrId}`,
       );
       return;
     }
@@ -2625,7 +2699,7 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
     if (registeredOtbrId && registeredOtbrId !== otbrId) {
       console.warn(
         `[MQTT][TILT][SECURITY] rejected tilt_alarm: FTD registered to different OTBR ` +
-        `eui64=${eui64} registered=${registeredOtbrId} incoming=${otbrId}`
+          `eui64=${eui64} registered=${registeredOtbrId} incoming=${otbrId}`,
       );
 
       io.emit('unknown_snode_tilt_alarm', {
@@ -2687,11 +2761,14 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
 
     const persistedEvent = await saveDeviceEventFromTilt(eventForUi, topic, topicParts);
     const alertPolicy = evaluateTiltAlertPolicy(persistedEvent);
-    const lifecycleKey = buildTiltAlertKey(persistedEvent.eui64 || persistedEvent.ftd_eui64, persistedEvent.event_code);
+    const lifecycleKey = buildTiltAlertKey(
+      persistedEvent.eui64 || persistedEvent.ftd_eui64,
+      persistedEvent.event_code,
+    );
     console.log(
       `DEVICE_EVENT|action=create|id=${persistedEvent.id || '-'}|key=${lifecycleKey || '-'}|` +
-      `eui64=${persistedEvent.eui64 || '-'}|event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|` +
-      `state=${alertPolicy.normalizedState || persistedEvent.state || '-'}`
+        `eui64=${persistedEvent.eui64 || '-'}|event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|` +
+        `state=${alertPolicy.normalizedState || persistedEvent.state || '-'}`,
     );
 
     io.emit('device_event_update', persistedEvent);
@@ -2706,13 +2783,13 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
       if (alertResult?.alert && alertResult.resolved) {
         console.log(
           `DEVICE_ALERT|action=resolve|id=${alertResult.alert.id || '-'}|key=${alertResult.alert.alert_key || '-'}|` +
-          `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}`
+            `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}`,
         );
         io.emit('device_alert_resolved', alertResult.alert);
       } else {
         console.log(
           `DEVICE_ALERT|action=clear_noop|key=${lifecycleKey || '-'}|eui64=${persistedEvent.eui64 || '-'}|` +
-          `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=no_active_alert`
+            `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=no_active_alert`,
         );
       }
     } else if (alertPolicy.alertEligible) {
@@ -2722,24 +2799,27 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
       });
 
       if (alertResult?.alert && ['active', 'acknowledged'].includes(alertResult.alert.status)) {
-        const alertAction = {
-          created: 'create',
-          updated: 'update',
-          reopened: 'reopen',
-        }[alertResult.action] || alertResult.action || 'update';
+        const alertAction =
+          {
+            created: 'create',
+            updated: 'update',
+            reopened: 'reopen',
+          }[alertResult.action] ||
+          alertResult.action ||
+          'update';
         const ackReset = alertAction === 'reopen' ? '|ack_reset=1' : '';
         console.log(
           `DEVICE_ALERT|action=${alertAction}|id=${alertResult.alert.id || '-'}|key=${alertResult.alert.alert_key || '-'}|` +
-          `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}` +
-          ackReset
+            `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}` +
+            ackReset,
         );
         io.emit('device_alert_update', alertResult.alert);
       }
     } else {
       console.log(
         `DEVICE_ALERT|action=suppress|key=${lifecycleKey || '-'}|eui64=${persistedEvent.eui64 || '-'}|` +
-        `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=${alertPolicy.reason || 'not_actionable'}` +
-        tiltPolicyLogMetrics(persistedEvent, alertPolicy)
+          `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=${alertPolicy.reason || 'not_actionable'}` +
+          tiltPolicyLogMetrics(persistedEvent, alertPolicy),
       );
     }
 
@@ -2748,7 +2828,6 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
     console.error('[MQTT][TILT] Failed to handle tilt_alarm:', err.message);
   }
 }
-
 
 /* =========================================================
    Device / S-NODE kWh Report Handler
@@ -2781,7 +2860,7 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
   if (payloadOtbrId && topicOtbrId && payloadOtbrId !== topicOtbrId) {
     console.warn(
       `[MQTT][KWH][SECURITY] rejected kwh_report: topic/payload otbr_id mismatch ` +
-      `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`
+        `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`,
     );
     return;
   }
@@ -2794,7 +2873,7 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
   if (topicEui64 && payloadEui64 && topicEui64 !== payloadEui64) {
     console.warn(
       `[MQTT][KWH][SECURITY] rejected kwh_report: topic/payload eui64 mismatch ` +
-      `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`
+        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`,
     );
     return;
   }
@@ -2803,7 +2882,9 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
   const totalWh = Number(payload.total_wh);
 
   if (!Number.isFinite(totalKwh) && !Number.isFinite(totalWh)) {
-    console.warn(`[MQTT][KWH] rejected kwh_report: missing total_kwh/total_wh eui64=${eui64} otbr_id=${otbrId}`);
+    console.warn(
+      `[MQTT][KWH] rejected kwh_report: missing total_kwh/total_wh eui64=${eui64} otbr_id=${otbrId}`,
+    );
     return;
   }
 
@@ -2818,7 +2899,9 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
     let deviceMeta = {};
 
     if (!device) {
-      console.warn(`[MQTT][KWH] kwh_report received but device not found eui64=${eui64} otbr_id=${otbrId}`);
+      console.warn(
+        `[MQTT][KWH] kwh_report received but device not found eui64=${eui64} otbr_id=${otbrId}`,
+      );
     } else {
       deviceMeta = {
         node_id: device.node_id || null,
@@ -2830,7 +2913,7 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
       if (registeredOtbrId && registeredOtbrId !== otbrId) {
         console.warn(
           `[MQTT][KWH][SECURITY] rejected kwh_report: FTD bound to different OTBR ` +
-          `eui64=${eui64} registered=${registeredOtbrId} incoming=${otbrId}`
+            `eui64=${eui64} registered=${registeredOtbrId} incoming=${otbrId}`,
         );
         return;
       }
@@ -2850,21 +2933,26 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
       }
 
       if (modelHasAttribute(device, 'dataset')) {
-        updatePayload.dataset = buildDataset(device.dataset, 'last_kwh_report', {
-          ...payload,
-          otbr_id: otbrId,
-          eui64,
-          total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
-          total_wh: Number.isFinite(totalWh) ? totalWh : null,
-          report_type: reportType,
-          report_slot: reportSlot,
-          msg_id: msgId,
-          node_class: NODE_CLASSES.NODE_FTD.name,
-          node_class_code: NODE_CLASSES.NODE_FTD.code,
-          node_class_id: NODE_CLASSES.NODE_FTD.id,
-          topic_family: topicParts.topic_family,
-          received_at: seenAtIso,
-        }, topic);
+        updatePayload.dataset = buildDataset(
+          device.dataset,
+          'last_kwh_report',
+          {
+            ...payload,
+            otbr_id: otbrId,
+            eui64,
+            total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
+            total_wh: Number.isFinite(totalWh) ? totalWh : null,
+            report_type: reportType,
+            report_slot: reportSlot,
+            msg_id: msgId,
+            node_class: NODE_CLASSES.NODE_FTD.name,
+            node_class_code: NODE_CLASSES.NODE_FTD.code,
+            node_class_id: NODE_CLASSES.NODE_FTD.id,
+            topic_family: topicParts.topic_family,
+            received_at: seenAtIso,
+          },
+          topic,
+        );
       }
 
       if (Object.keys(updatePayload).length > 0) {
@@ -2894,8 +2982,12 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
       msg_id: msgId,
       total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
       total_wh: Number.isFinite(totalWh) ? totalWh : null,
-      node_running_hours: Number.isFinite(Number(payload.node_running_hours)) ? Number(payload.node_running_hours) : null,
-      lantern_running_hours: Number.isFinite(Number(payload.lantern_running_hours)) ? Number(payload.lantern_running_hours) : null,
+      node_running_hours: Number.isFinite(Number(payload.node_running_hours))
+        ? Number(payload.node_running_hours)
+        : null,
+      lantern_running_hours: Number.isFinite(Number(payload.lantern_running_hours))
+        ? Number(payload.lantern_running_hours)
+        : null,
       measurement_valid: Boolean(payload.measurement_valid),
       measurement_fresh: Boolean(payload.measurement_fresh),
       received_at: seenAtIso,
@@ -2904,14 +2996,13 @@ async function handleSnodeKwhReport(topic, msgStr, io) {
 
     console.log(
       `[MQTT][KWH] accepted otbr_id=${otbrId} eui64=${eui64} ` +
-      `msg_id=${msgId ?? '-'} report_type=${reportType} total_kwh=${Number.isFinite(totalKwh) ? totalKwh : '-'} ` +
-      `total_wh=${Number.isFinite(totalWh) ? totalWh : '-'}`
+        `msg_id=${msgId ?? '-'} report_type=${reportType} total_kwh=${Number.isFinite(totalKwh) ? totalKwh : '-'} ` +
+        `total_wh=${Number.isFinite(totalWh) ? totalWh : '-'}`,
     );
   } catch (err) {
     console.error('[MQTT][KWH] Failed to handle kwh_report:', err.message);
   }
 }
-
 
 /* =========================================================
    Node-OTBR Own kWh Report Handler
@@ -2944,7 +3035,7 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
   if (payloadOtbrId && topicOtbrId && payloadOtbrId !== topicOtbrId) {
     console.warn(
       `[MQTT][OTBR_KWH][SECURITY] rejected kwh_report: topic/payload otbr_id mismatch ` +
-      `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`
+        `topic_otbr_id=${topicOtbrId} payload_otbr_id=${payloadOtbrId} topic=${topic}`,
     );
     return;
   }
@@ -2957,7 +3048,7 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
   if (topicEui64 && payloadEui64 && topicEui64 !== payloadEui64) {
     console.warn(
       `[MQTT][OTBR_KWH][SECURITY] rejected kwh_report: topic/payload eui64 mismatch ` +
-      `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`
+        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${otbrId}`,
     );
     return;
   }
@@ -2966,7 +3057,9 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
   const totalWh = Number(payload.total_wh);
 
   if (!Number.isFinite(totalKwh) && !Number.isFinite(totalWh)) {
-    console.warn(`[MQTT][OTBR_KWH] rejected kwh_report: missing total_kwh/total_wh eui64=${eui64} otbr_id=${otbrId}`);
+    console.warn(
+      `[MQTT][OTBR_KWH] rejected kwh_report: missing total_kwh/total_wh eui64=${eui64} otbr_id=${otbrId}`,
+    );
     return;
   }
 
@@ -2987,7 +3080,38 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
         online: true,
         last_seen_at: seenAt,
         ...buildNodeClassCreateFields(Otbr, nodeClass),
-        dataset: buildDataset({}, 'last_kwh_report', {
+        dataset: buildDataset(
+          {},
+          'last_kwh_report',
+          {
+            ...payload,
+            otbr_id: otbrId,
+            eui64,
+            otbr_eui64: eui64,
+            total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
+            total_wh: Number.isFinite(totalWh) ? totalWh : null,
+            report_type: reportType,
+            report_slot: reportSlot,
+            msg_id: msgId,
+            node_class: nodeClass.name,
+            node_class_code: nodeClass.code,
+            node_class_id: nodeClass.id,
+            topic_family: topicParts.topic_family,
+            received_at: seenAtIso,
+          },
+          topic,
+        ),
+      },
+    });
+
+    const updatePayload = {
+      eui64: eui64 || otbr.eui64,
+      online: true,
+      last_seen_at: seenAt,
+      dataset: buildDataset(
+        otbr.dataset,
+        'last_kwh_report',
+        {
           ...payload,
           otbr_id: otbrId,
           eui64,
@@ -3002,30 +3126,9 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
           node_class_id: nodeClass.id,
           topic_family: topicParts.topic_family,
           received_at: seenAtIso,
-        }, topic),
-      },
-    });
-
-    const updatePayload = {
-      eui64: eui64 || otbr.eui64,
-      online: true,
-      last_seen_at: seenAt,
-      dataset: buildDataset(otbr.dataset, 'last_kwh_report', {
-        ...payload,
-        otbr_id: otbrId,
-        eui64,
-        otbr_eui64: eui64,
-        total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
-        total_wh: Number.isFinite(totalWh) ? totalWh : null,
-        report_type: reportType,
-        report_slot: reportSlot,
-        msg_id: msgId,
-        node_class: nodeClass.name,
-        node_class_code: nodeClass.code,
-        node_class_id: nodeClass.id,
-        topic_family: topicParts.topic_family,
-        received_at: seenAtIso,
-      }, topic),
+        },
+        topic,
+      ),
     };
 
     applyNodeClassUpdateFields(otbr, updatePayload, nodeClass);
@@ -3059,8 +3162,12 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
       msg_id: msgId,
       total_kwh: Number.isFinite(totalKwh) ? totalKwh : null,
       total_wh: Number.isFinite(totalWh) ? totalWh : null,
-      node_running_hours: Number.isFinite(Number(payload.node_running_hours)) ? Number(payload.node_running_hours) : null,
-      lantern_running_hours: Number.isFinite(Number(payload.lantern_running_hours)) ? Number(payload.lantern_running_hours) : null,
+      node_running_hours: Number.isFinite(Number(payload.node_running_hours))
+        ? Number(payload.node_running_hours)
+        : null,
+      lantern_running_hours: Number.isFinite(Number(payload.lantern_running_hours))
+        ? Number(payload.lantern_running_hours)
+        : null,
       measurement_valid: Boolean(payload.measurement_valid),
       measurement_fresh: Boolean(payload.measurement_fresh),
       received_at: seenAtIso,
@@ -3069,8 +3176,8 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
 
     console.log(
       `[MQTT][OTBR_KWH] accepted otbr_id=${otbrId} eui64=${eui64} ` +
-      `msg_id=${msgId ?? '-'} report_type=${reportType} total_kwh=${Number.isFinite(totalKwh) ? totalKwh : '-'} ` +
-      `total_wh=${Number.isFinite(totalWh) ? totalWh : '-'}`
+        `msg_id=${msgId ?? '-'} report_type=${reportType} total_kwh=${Number.isFinite(totalKwh) ? totalKwh : '-'} ` +
+        `total_wh=${Number.isFinite(totalWh) ? totalWh : '-'}`,
     );
   } catch (err) {
     console.error('[MQTT][OTBR_KWH] Failed to handle kwh_report:', err.message);
@@ -3081,324 +3188,327 @@ async function handleNodeOtbrKwhReport(topic, msgStr, io) {
    Device / S-NODE Heartbeat Handler
    ========================================================= */
 
-  async function handleDeviceHeartbeat(topic, msgStr, io) {
-    const topicParts = extractDeviceHeartbeatTopicParts(topic);
-    const heartbeat = parsePipeHeartbeat(msgStr);
-    logHeartbeatTranslation('NODE_FTD_RELAYED', topic, msgStr, heartbeat);
+async function handleDeviceHeartbeat(topic, msgStr, io) {
+  const topicParts = extractDeviceHeartbeatTopicParts(topic);
+  const heartbeat = parsePipeHeartbeat(msgStr);
+  logHeartbeatTranslation('NODE_FTD_RELAYED', topic, msgStr, heartbeat);
 
-    const topicOtbrId = normalizeString(topicParts.otbr_id);
-    const topicEui64 = normalizeEui64(topicParts.eui64);
-    const payloadEui64 = normalizeEui64(heartbeat.eui64);
-    const eui64 = topicEui64 || payloadEui64;
+  const topicOtbrId = normalizeString(topicParts.otbr_id);
+  const topicEui64 = normalizeEui64(topicParts.eui64);
+  const payloadEui64 = normalizeEui64(heartbeat.eui64);
+  const eui64 = topicEui64 || payloadEui64;
 
-    if (!topicOtbrId) {
-      console.warn(`[MQTT][S-NODE] rejected heartbeat: missing topic otbr_id topic=${topic}`);
-      return;
-    }
+  if (!topicOtbrId) {
+    console.warn(`[MQTT][S-NODE] rejected heartbeat: missing topic otbr_id topic=${topic}`);
+    return;
+  }
 
-    if (!eui64 || !isValidEui64(eui64)) {
-      console.warn(`[MQTT][S-NODE] rejected heartbeat: invalid eui64 topic=${topic} payload=${msgStr}`);
-      return;
-    }
+  if (!eui64 || !isValidEui64(eui64)) {
+    console.warn(
+      `[MQTT][S-NODE] rejected heartbeat: invalid eui64 topic=${topic} payload=${msgStr}`,
+    );
+    return;
+  }
 
-    if (!payloadEui64 || !isValidEui64(payloadEui64)) {
-      console.warn(`[MQTT][S-NODE] rejected heartbeat: invalid payload eui64 topic=${topic} payload=${msgStr}`);
-      return;
-    }
+  if (!payloadEui64 || !isValidEui64(payloadEui64)) {
+    console.warn(
+      `[MQTT][S-NODE] rejected heartbeat: invalid payload eui64 topic=${topic} payload=${msgStr}`,
+    );
+    return;
+  }
 
-    if (topicEui64 && topicEui64 !== payloadEui64) {
-      console.warn(
-        `[MQTT][S-NODE][SECURITY] rejected heartbeat: topic/payload eui64 mismatch ` +
-        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${topicOtbrId}`
-      );
+  if (topicEui64 && topicEui64 !== payloadEui64) {
+    console.warn(
+      `[MQTT][S-NODE][SECURITY] rejected heartbeat: topic/payload eui64 mismatch ` +
+        `topic_eui64=${topicEui64} payload_eui64=${payloadEui64} otbr_id=${topicOtbrId}`,
+    );
 
-      io.emit('unknown_snode_heartbeat', {
-        reason: 'topic_payload_eui64_mismatch',
-        otbr_id: topicOtbrId,
-        topic_eui64: topicEui64,
-        payload_eui64: payloadEui64,
-        topic,
-        payload: msgStr,
-        received_at: new Date().toISOString(),
-      });
-
-      return;
-    }
-
-    const device = await findDeviceByEui64(eui64);
-
-    if (!device) {
-      console.warn(
-        `[MQTT][S-NODE][UNKNOWN] rejected heartbeat: device not registered ` +
-        `eui64=${eui64} incoming_otbr_id=${topicOtbrId}`
-      );
-
-      io.emit('unknown_snode_heartbeat', {
-        reason: 'device_not_registered',
-        otbr_id: topicOtbrId,
-        eui64,
-        topic,
-        payload: msgStr,
-        heartbeat,
-        received_at: new Date().toISOString(),
-      });
-
-      return;
-    }
-
-    const deviceNodeClass =
-      normalizeNodeClassName(device.node_class) ||
-      normalizeNodeClassCode(device.node_class_code) ||
-      normalizeNodeClassCode(device.node_class_id);
-
-    if (deviceNodeClass && deviceNodeClass.name !== NODE_CLASSES.NODE_FTD.name) {
-      console.warn(
-        `[MQTT][S-NODE] rejected heartbeat: device is not node-ftd ` +
-        `eui64=${eui64} node_class=${deviceNodeClass.name} incoming_otbr_id=${topicOtbrId}`
-      );
-
-      return;
-    }
-
-    const registeredOtbrId = normalizeString(device.otbr_id);
-
-    if (!registeredOtbrId) {
-      console.warn(
-        `[MQTT][S-NODE][UNBOUND] rejected heartbeat: FTD has no registered OTBR ` +
-        `eui64=${eui64} incoming_otbr_id=${topicOtbrId}`
-      );
-
-      io.emit('unknown_snode_heartbeat', {
-        reason: 'ftd_not_bound_to_otbr',
-        incoming_otbr_id: topicOtbrId,
-        eui64,
-        topic,
-        payload: msgStr,
-        heartbeat,
-        received_at: new Date().toISOString(),
-      });
-
-      return;
-    }
-
-    if (registeredOtbrId !== topicOtbrId) {
-      console.warn(
-        `[MQTT][S-NODE][SECURITY] rejected heartbeat: FTD registered to different OTBR ` +
-        `eui64=${eui64} registered_otbr_id=${registeredOtbrId} incoming_otbr_id=${topicOtbrId}`
-      );
-
-      io.emit('unknown_snode_heartbeat', {
-        reason: 'ftd_registered_to_different_otbr',
-        registered_otbr_id: registeredOtbrId,
-        incoming_otbr_id: topicOtbrId,
-        eui64,
-        topic,
-        payload: msgStr,
-        heartbeat,
-        received_at: new Date().toISOString(),
-      });
-
-      return;
-    }
-
-    const nodeClass = NODE_CLASSES.NODE_FTD;
-    const seenAt = new Date();
-    const ackCode = normalizeHeartbeatAckStatus(heartbeat.ack_code || heartbeat.status, 'H1');
-    const tsMs = seenAt.getTime();
-
-    let statusCounts24h = null;
-
-    const updatePayload = {};
-
-    /*
-    * Do NOT overwrite otbr_id here.
-    * Binding was already validated above.
-    */
-
-    if (modelHasAttribute(device, 'online')) {
-      updatePayload.online = true;
-    }
-
-    if (modelHasAttribute(device, 'last_seen_at')) {
-      updatePayload.last_seen_at = seenAt;
-    }
-
-    if (modelHasAttribute(device, 'last_heartbeat_at')) {
-      updatePayload.last_heartbeat_at = seenAt;
-    }
-
-    /*
-    * Do NOT set:
-    *   updatePayload.status = 'online'
-    *
-    * Your DB crashed because devices.status enum does not accept "online".
-    * Keep "status" for lifecycle state such as commissioned/registered/etc.
-    * Use "online" boolean for runtime availability.
-    */
-
-    applyNodeClassUpdateFields(device, updatePayload, nodeClass);
-
-    if (Object.keys(updatePayload).length > 0) {
-      await device.update(updatePayload);
-    }
-
-    const persistedOperationalState = await upsertLatestHeartbeatFromMqtt({
-      device,
-      eui64,
-      heartbeat,
-      ackCode,
-      tsMs,
-      io,
+    io.emit('unknown_snode_heartbeat', {
+      reason: 'topic_payload_eui64_mismatch',
+      otbr_id: topicOtbrId,
+      topic_eui64: topicEui64,
+      payload_eui64: payloadEui64,
+      topic,
+      payload: msgStr,
+      received_at: new Date().toISOString(),
     });
 
-    try {
-      statusCounts24h = await queryStatusSummaryForAliases([
-        eui64,
-        device.node_id,
-      ]);
-    } catch (summaryError) {
-      console.error(
-        `[MQTT][S-NODE] status summary query failed for ${eui64}:`,
-        summaryError.message
-      );
-    }
+    return;
+  }
 
-    if (modelHasAttribute(device, 'dataset')) {
-      await device.update({
-        dataset: {
-          ...(device.dataset || {}),
-          last_snode_heartbeat: {
-            ...heartbeat,
-            ack_code: ackCode,
-            status: ackCode,
-            ts_ms: tsMs,
-            status_counts_24h: statusCounts24h,
-          },
-          last_snode_heartbeat_raw: msgStr,
-          last_snode_heartbeat_topic: topic,
-          last_snode_heartbeat_at: seenAt.toISOString(),
-          registered_otbr_id: registeredOtbrId,
-          incoming_otbr_id: topicOtbrId,
-          parent_otbr_id: topicOtbrId,
-          topic_family: topicParts.topic_family,
-          node_class: nodeClass.name,
-          node_class_code: nodeClass.code,
-          node_class_id: nodeClass.id,
+  const device = await findDeviceByEui64(eui64);
+
+  if (!device) {
+    console.warn(
+      `[MQTT][S-NODE][UNKNOWN] rejected heartbeat: device not registered ` +
+        `eui64=${eui64} incoming_otbr_id=${topicOtbrId}`,
+    );
+
+    io.emit('unknown_snode_heartbeat', {
+      reason: 'device_not_registered',
+      otbr_id: topicOtbrId,
+      eui64,
+      topic,
+      payload: msgStr,
+      heartbeat,
+      received_at: new Date().toISOString(),
+    });
+
+    return;
+  }
+
+  const deviceNodeClass =
+    normalizeNodeClassName(device.node_class) ||
+    normalizeNodeClassCode(device.node_class_code) ||
+    normalizeNodeClassCode(device.node_class_id);
+
+  if (deviceNodeClass && deviceNodeClass.name !== NODE_CLASSES.NODE_FTD.name) {
+    console.warn(
+      `[MQTT][S-NODE] rejected heartbeat: device is not node-ftd ` +
+        `eui64=${eui64} node_class=${deviceNodeClass.name} incoming_otbr_id=${topicOtbrId}`,
+    );
+
+    return;
+  }
+
+  const registeredOtbrId = normalizeString(device.otbr_id);
+
+  if (!registeredOtbrId) {
+    console.warn(
+      `[MQTT][S-NODE][UNBOUND] rejected heartbeat: FTD has no registered OTBR ` +
+        `eui64=${eui64} incoming_otbr_id=${topicOtbrId}`,
+    );
+
+    io.emit('unknown_snode_heartbeat', {
+      reason: 'ftd_not_bound_to_otbr',
+      incoming_otbr_id: topicOtbrId,
+      eui64,
+      topic,
+      payload: msgStr,
+      heartbeat,
+      received_at: new Date().toISOString(),
+    });
+
+    return;
+  }
+
+  if (registeredOtbrId !== topicOtbrId) {
+    console.warn(
+      `[MQTT][S-NODE][SECURITY] rejected heartbeat: FTD registered to different OTBR ` +
+        `eui64=${eui64} registered_otbr_id=${registeredOtbrId} incoming_otbr_id=${topicOtbrId}`,
+    );
+
+    io.emit('unknown_snode_heartbeat', {
+      reason: 'ftd_registered_to_different_otbr',
+      registered_otbr_id: registeredOtbrId,
+      incoming_otbr_id: topicOtbrId,
+      eui64,
+      topic,
+      payload: msgStr,
+      heartbeat,
+      received_at: new Date().toISOString(),
+    });
+
+    return;
+  }
+
+  const nodeClass = NODE_CLASSES.NODE_FTD;
+  const seenAt = new Date();
+  const ackCode = normalizeHeartbeatAckStatus(heartbeat.ack_code || heartbeat.status, 'H1');
+  const tsMs = seenAt.getTime();
+
+  let statusCounts24h = null;
+
+  const updatePayload = {};
+
+  /*
+   * Do NOT overwrite otbr_id here.
+   * Binding was already validated above.
+   */
+
+  if (modelHasAttribute(device, 'online')) {
+    updatePayload.online = true;
+  }
+
+  if (modelHasAttribute(device, 'last_seen_at')) {
+    updatePayload.last_seen_at = seenAt;
+  }
+
+  if (modelHasAttribute(device, 'last_heartbeat_at')) {
+    updatePayload.last_heartbeat_at = seenAt;
+  }
+
+  /*
+   * Do NOT set:
+   *   updatePayload.status = 'online'
+   *
+   * Your DB crashed because devices.status enum does not accept "online".
+   * Keep "status" for lifecycle state such as commissioned/registered/etc.
+   * Use "online" boolean for runtime availability.
+   */
+
+  applyNodeClassUpdateFields(device, updatePayload, nodeClass);
+
+  if (Object.keys(updatePayload).length > 0) {
+    await device.update(updatePayload);
+  }
+
+  const persistedOperationalState = await upsertLatestHeartbeatFromMqtt({
+    device,
+    eui64,
+    heartbeat,
+    ackCode,
+    tsMs,
+    io,
+  });
+
+  try {
+    statusCounts24h = await queryStatusSummaryForAliases([eui64, device.node_id]);
+  } catch (summaryError) {
+    console.error(`[MQTT][S-NODE] status summary query failed for ${eui64}:`, summaryError.message);
+  }
+
+  if (modelHasAttribute(device, 'dataset')) {
+    await device.update({
+      dataset: {
+        ...(device.dataset || {}),
+        last_snode_heartbeat: {
+          ...heartbeat,
+          ack_code: ackCode,
+          status: ackCode,
+          ts_ms: tsMs,
           status_counts_24h: statusCounts24h,
         },
-      });
-    }
-
-    const { vrms, irms, pwr, pf, brightness } = normalizeHeartbeatMeasurements(heartbeat);
-    const operationalState = persistedOperationalState || await evaluateAndPersistStreetlightHeartbeat({
-      ...heartbeat,
-      ack_code: ackCode,
-      isOnline: true,
-      vrms,
-      irms,
-      pwr,
-      powerW: pwr,
-      brightness,
-      ts_ms: tsMs,
-      lantern_id: device.lantern_id || null,
-      eui64,
-      node_id: normalizeString(device.node_id) || null,
-      otbr_id: topicOtbrId,
-      group_id: device.group_id || null,
-    }, { io, now: seenAt });
-
-    const normalizedFtdHeartbeat = {
-      ...heartbeat,
-      id: eui64,
-      eui64,
-      node_id: normalizeString(device.node_id) || null,
-      otbr_id: topicOtbrId,
-      parent_otbr_id: topicOtbrId,
-      incoming_otbr_id: topicOtbrId,
-      registered_otbr_id: registeredOtbrId,
-      topic_family: topicParts.topic_family,
-      source_topic: topic,
-      node_class: nodeClass.name,
-      node_class_code: nodeClass.code,
-      node_class_id: nodeClass.id,
-      ack_code: ackCode,
-      status: ackCode,
-      ts_ms: tsMs,
-      timestamp: seenAt.toISOString(),
-      last_seen_at: seenAt.toISOString(),
-      online: true,
-      status_counts_24h: statusCounts24h,
-      vrms,
-      irms,
-      pwr,
-      powerW: pwr,
-      pf,
-      brightness,
-      lamp_state: operationalState.lamp_state,
-      lantern_status: operationalState.lantern_status,
-      lantern_fault: operationalState.lantern_fault,
-      lantern_warning: operationalState.lantern_warning,
-      isFaultyLantern: operationalState.isFaultyLantern,
-      is_lamp_on: operationalState.is_lamp_on,
-      expected_lamp_on: operationalState.expected_lamp_on,
-      mains_available: operationalState.mains_available,
-      measurement_valid_for_fault: operationalState.measurement_valid_for_fault,
-      is_daylight_burner: operationalState.is_daylight_burner,
-      lantern_fault_reason: operationalState.lantern_fault_reason,
-      lantern_fault_code: operationalState.lantern_fault_code,
-      lantern_fault_label: operationalState.lantern_fault_label,
-      lantern_fault_status: operationalState.lantern_fault_status,
-      lantern_expected_pwm: operationalState.lantern_expected_pwm,
-      lantern_expected_state: operationalState.lantern_expected_state,
-      lantern_actual_state: operationalState.lantern_actual_state,
-      availability_status: operationalState.availability_status,
-      mains_status: operationalState.mains_status,
-      power_loss_status: operationalState.power_loss_status,
-      power_loss_reason: operationalState.power_loss_reason,
-      blackout_status: operationalState.blackout_status,
-      blackout_group_id: operationalState.blackout_group_id,
-      blackout_incident_id: operationalState.blackout_incident_id,
-      marker_target: 'node-ftd',
-      update_scope: 'device',
-    };
-
-    /*
-     * Realtime UI contract:
-     * - Generic `heartbeat` updates the Node-FTD marker/lantern cache.
-     * - `snode_heartbeat_update` is a detailed event, but intentionally does
-     *   NOT expose top-level `otbr_id`. Older frontend code used top-level
-     *   otbr_id as a marker key and accidentally patched the parent Node-OTBR
-     *   marker with FTD heartbeat values. Use parent_otbr_id instead.
-     */
-    io.emit('heartbeat', normalizedFtdHeartbeat);
-
-    io.emit('snode_heartbeat_update', {
-      parent_otbr_id: topicOtbrId,
-      incoming_otbr_id: topicOtbrId,
-      registered_otbr_id: registeredOtbrId,
-      target_eui64: eui64,
-      marker_eui64: eui64,
-      eui64,
-      topic_family: topicParts.topic_family,
-      source_topic: topic,
-      node_class: nodeClass.name,
-      node_class_code: nodeClass.code,
-      node_class_id: nodeClass.id,
-      online: true,
-      last_seen_at: seenAt.toISOString(),
-      ack_code: ackCode,
-      status: ackCode,
-      status_counts_24h: statusCounts24h,
-      heartbeat: normalizedFtdHeartbeat,
-      marker_target: 'node-ftd',
-      update_scope: 'device',
+        last_snode_heartbeat_raw: msgStr,
+        last_snode_heartbeat_topic: topic,
+        last_snode_heartbeat_at: seenAt.toISOString(),
+        registered_otbr_id: registeredOtbrId,
+        incoming_otbr_id: topicOtbrId,
+        parent_otbr_id: topicOtbrId,
+        topic_family: topicParts.topic_family,
+        node_class: nodeClass.name,
+        node_class_code: nodeClass.code,
+        node_class_id: nodeClass.id,
+        status_counts_24h: statusCounts24h,
+      },
     });
-
-    console.log(
-      `[MQTT][S-NODE] heartbeat accepted node_class=${nodeClass.name} parent_otbr_id=${topicOtbrId} eui64=${eui64} ` +
-      `ack=${ackCode} topic_family=${topicParts.topic_family} reason=registered_ftd_bound_to_otbr`
-    );
   }
+
+  const { vrms, irms, pwr, pf, brightness } = normalizeHeartbeatMeasurements(heartbeat);
+  const operationalState =
+    persistedOperationalState ||
+    (await evaluateAndPersistStreetlightHeartbeat(
+      {
+        ...heartbeat,
+        ack_code: ackCode,
+        isOnline: true,
+        vrms,
+        irms,
+        pwr,
+        powerW: pwr,
+        brightness,
+        ts_ms: tsMs,
+        lantern_id: device.lantern_id || null,
+        eui64,
+        node_id: normalizeString(device.node_id) || null,
+        otbr_id: topicOtbrId,
+        group_id: device.group_id || null,
+      },
+      { io, now: seenAt },
+    ));
+
+  const normalizedFtdHeartbeat = {
+    ...heartbeat,
+    id: eui64,
+    eui64,
+    node_id: normalizeString(device.node_id) || null,
+    otbr_id: topicOtbrId,
+    parent_otbr_id: topicOtbrId,
+    incoming_otbr_id: topicOtbrId,
+    registered_otbr_id: registeredOtbrId,
+    topic_family: topicParts.topic_family,
+    source_topic: topic,
+    node_class: nodeClass.name,
+    node_class_code: nodeClass.code,
+    node_class_id: nodeClass.id,
+    ack_code: ackCode,
+    status: ackCode,
+    ts_ms: tsMs,
+    timestamp: seenAt.toISOString(),
+    last_seen_at: seenAt.toISOString(),
+    online: true,
+    status_counts_24h: statusCounts24h,
+    vrms,
+    irms,
+    pwr,
+    powerW: pwr,
+    pf,
+    brightness,
+    lamp_state: operationalState.lamp_state,
+    lantern_status: operationalState.lantern_status,
+    lantern_fault: operationalState.lantern_fault,
+    lantern_warning: operationalState.lantern_warning,
+    isFaultyLantern: operationalState.isFaultyLantern,
+    is_lamp_on: operationalState.is_lamp_on,
+    expected_lamp_on: operationalState.expected_lamp_on,
+    mains_available: operationalState.mains_available,
+    measurement_valid_for_fault: operationalState.measurement_valid_for_fault,
+    is_daylight_burner: operationalState.is_daylight_burner,
+    lantern_fault_reason: operationalState.lantern_fault_reason,
+    lantern_fault_code: operationalState.lantern_fault_code,
+    lantern_fault_label: operationalState.lantern_fault_label,
+    lantern_fault_status: operationalState.lantern_fault_status,
+    lantern_expected_pwm: operationalState.lantern_expected_pwm,
+    lantern_expected_state: operationalState.lantern_expected_state,
+    lantern_actual_state: operationalState.lantern_actual_state,
+    availability_status: operationalState.availability_status,
+    mains_status: operationalState.mains_status,
+    power_loss_status: operationalState.power_loss_status,
+    power_loss_reason: operationalState.power_loss_reason,
+    blackout_status: operationalState.blackout_status,
+    blackout_group_id: operationalState.blackout_group_id,
+    blackout_incident_id: operationalState.blackout_incident_id,
+    marker_target: 'node-ftd',
+    update_scope: 'device',
+  };
+
+  /*
+   * Realtime UI contract:
+   * - Generic `heartbeat` updates the Node-FTD marker/lantern cache.
+   * - `snode_heartbeat_update` is a detailed event, but intentionally does
+   *   NOT expose top-level `otbr_id`. Older frontend code used top-level
+   *   otbr_id as a marker key and accidentally patched the parent Node-OTBR
+   *   marker with FTD heartbeat values. Use parent_otbr_id instead.
+   */
+  io.emit('heartbeat', normalizedFtdHeartbeat);
+
+  io.emit('snode_heartbeat_update', {
+    parent_otbr_id: topicOtbrId,
+    incoming_otbr_id: topicOtbrId,
+    registered_otbr_id: registeredOtbrId,
+    target_eui64: eui64,
+    marker_eui64: eui64,
+    eui64,
+    topic_family: topicParts.topic_family,
+    source_topic: topic,
+    node_class: nodeClass.name,
+    node_class_code: nodeClass.code,
+    node_class_id: nodeClass.id,
+    online: true,
+    last_seen_at: seenAt.toISOString(),
+    ack_code: ackCode,
+    status: ackCode,
+    status_counts_24h: statusCounts24h,
+    heartbeat: normalizedFtdHeartbeat,
+    marker_target: 'node-ftd',
+    update_scope: 'device',
+  });
+
+  console.log(
+    `[MQTT][S-NODE] heartbeat accepted node_class=${nodeClass.name} parent_otbr_id=${topicOtbrId} eui64=${eui64} ` +
+      `ack=${ackCode} topic_family=${topicParts.topic_family} reason=registered_ftd_bound_to_otbr`,
+  );
+}
 
 // async function handleDeviceHeartbeat(topic, msgStr, io) {
 //   const topicParts = extractSnodeHeartbeatTopicParts(topic);
@@ -3523,311 +3633,308 @@ export function setupMQTT(io) {
     logIncomingMqttMessage(topic, msgStr);
 
     try {
-    /*
-     * New OTBR gateway status handler.
-     * This fixes Pending -> Online.
-     */
-    if (topic.startsWith('mainserver/otbr_status/')) {
-      try {
-        const data = JSON.parse(msgStr);
-
-        /*
-         * Node-OTBR delete/decommission ACK.
-         *
-         * Node-OTBR returns delete results through the generic OTBR status
-         * topic, while R5/Raspberry Pi OTBR continues using the legacy
-         * mainserver/ftd_delete_response/{eui64} topic.
-         *
-         * Keep this branch event-specific so normal OTBR status and the
-         * existing R5 arrangement are not disturbed.
-         */
-        if (data?.event === 'delete_ftd_result') {
-          resolvePendingDeleteAckFromPayload(data, topic, io);
-          return;
-        }
-
-        if (await handleOtaStatusMessage(topic, data, io)) {
-          return;
-        }
-        if (data?.event === 'ota_update_status') {
-          return;
-        }
-      } catch (err) {
-        console.error('[MQTT][OTBR_STATUS] Failed to parse/handle OTBR status:', err.message);
-      }
-
-      await handleOtbrGatewayStatus(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Optional OTBR heartbeat handler.
-     */
-    if (topic.startsWith('mainserver/otbr_heartbeat/')) {
-      await handleOtbrHeartbeat(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Preferred Node-OTBR self compact heartbeat.
-     * This updates only the OTBR table/popup dataset.
-     */
-    if (topic.startsWith('mainserver/node_otbr/') && topic.includes('/heartbeat/')) {
-      await handleOtbrSelfHeartbeat({ topic, msgStr, io });
-      return;
-    }
-
-    /*
-     * Preferred Node-FTD heartbeat relayed by a parent Node-OTBR.
-     * This updates only the Device/FTD table/popup dataset after binding validation.
-     */
-    if (topic.startsWith('mainserver/node_ftd/') && topic.includes('/snode/heartbeat/')) {
-      await handleDeviceHeartbeat(topic, msgStr, io);
-      return;
-    }
-
-
-    /*
-     * Node-OTBR relayed FTD join request.
-     * Server validates FTD ownership, generates/reuses PSKd, then publishes:
-     *   otbr/{otbr_id}/ftd_join_response
-     */
-    if (topic.startsWith('mainserver/node_otbr/') && topic.endsWith('/ftd_join_request')) {
-      await handleNodeOtbrFtdJoinRequest(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Node-OTBR own cumulative kWh report.
-     */
-    if (topic.startsWith('mainserver/node_otbr/') && topic.includes('/kwh_report/')) {
-      await handleNodeOtbrKwhReport(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Node-OTBR relayed Node-FTD cumulative kWh report.
-     */
-    if (
-      (topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
-      topic.includes('/snode/kwh_report/')
-    ) {
-      await handleSnodeKwhReport(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Node-OTBR relayed Node-FTD tilt alarm.
-     * This is separate from heartbeat so notification/event/alert UI can consume it cleanly.
-     */
-    if (
-      topic.startsWith('mainserver/tilt_alarm/') ||
-      (
-        (topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
-        topic.includes('/snode/tilt_alarm/')
-      )
-    ) {
-      await handleSnodeTiltAlarm(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * S-NODE / Node-OTBR / Node-LTE location registration.
-     * Must be before heartbeat routing because it shares the mainserver/otbr prefix.
-     */
-    if (topic.startsWith('mainserver/otbr/') && topic.includes('/snode/location_register/')) {
-      await handleSnodeLocationRegister(topic, msgStr, io);
-      return;
-    }
-
-    /*
-     * Legacy S-NODE heartbeat compatibility route.
-     * Preferred firmware no longer uses this ambiguous topic.
-     * Resolver is kept only to support older deployed devices safely.
-     */
-    if (topic.startsWith('mainserver/otbr/') && topic.includes('/snode/heartbeat/')) {
-      const handledAsOtbr = await handleOtbrSelfHeartbeat({ topic, msgStr, io });
-
-      if (!handledAsOtbr) {
-        await handleDeviceHeartbeat(topic, msgStr, io);
-      }
-
-      return;
-    }
-
-    /*
-     * Old FTD registration response handler - DO NOT REMOVE.
-     */
-    if (topic.startsWith('mainserver/ftd_response/')) {
-      try {
-        const data = JSON.parse(msgStr);
-
-        if (data.commissioned === 1) {
-          const eui = (data.eui64 || '').toUpperCase();
-
-          const device = await findDeviceByEui64(eui);
-
-          if (device) {
-            await device.update({ status: 'commissioned' });
-            console.log(`[MQTT] Device ${eui} status -> commissioned`);
-          } else {
-            console.warn(`[MQTT] Device ${eui} not found in DB`);
-          }
-        }
-
-        io.emit('ftd_registration_response', data);
-      } catch (err) {
-        console.error('[MQTT Handler] Failed to parse MQTT (ftd_response):', err.message);
-      }
-
-      return;
-    }
-
-    /*
-     * Old FTD delete response handler - DO NOT REMOVE.
-     *
-     * R5/Raspberry Pi OTBR keeps using:
-     *   mainserver/ftd_delete_response/{eui64}
-     *
-     * This helper only normalizes ACK handling and does not change
-     * the R5 topic or payload arrangement.
-     */
-    if (topic.startsWith('mainserver/ftd_delete_response/')) {
-      try {
-        const data = JSON.parse(msgStr);
-        resolvePendingDeleteAckFromPayload(data, topic, io);
-      } catch (err) {
-        console.error('[MQTT Handler] Failed to parse MQTT (ftd_delete_response):', err.message);
-      }
-
-      return;
-    }
-
-    /*
-     * Old streetlight heartbeat placeholder - DO NOT REMOVE.
-     */
-    if (topic.startsWith('streetlight/') && topic.endsWith('/heartbeat')) {
-      return;
-    }
-
-    /*
-     * Old commission status handler - DO NOT REMOVE.
-     */
-    if (topic.startsWith('mainserver/commission_status/')) {
-      try {
-        const parts = topic.split('/');
-
-        const otbr_id = parts[2] || 'unknown_otbr';
-        const target_id = parts[3] || 'unknown_target';
-
-        let payload;
-
+      /*
+       * New OTBR gateway status handler.
+       * This fixes Pending -> Online.
+       */
+      if (topic.startsWith('mainserver/otbr_status/')) {
         try {
-          payload = JSON.parse(msgStr);
-        } catch (err) {
-          console.error('[MQTT Handler] Invalid JSON on commission_status:', err.message);
+          const data = JSON.parse(msgStr);
 
-          payload = {
-            raw: msgStr,
-            parse_error: err.message,
-          };
+          /*
+           * Node-OTBR delete/decommission ACK.
+           *
+           * Node-OTBR returns delete results through the generic OTBR status
+           * topic, while R5/Raspberry Pi OTBR continues using the legacy
+           * mainserver/ftd_delete_response/{eui64} topic.
+           *
+           * Keep this branch event-specific so normal OTBR status and the
+           * existing R5 arrangement are not disturbed.
+           */
+          if (data?.event === 'delete_ftd_result') {
+            resolvePendingDeleteAckFromPayload(data, topic, io);
+            return;
+          }
+
+          if (await handleOtaStatusMessage(topic, data, io)) {
+            return;
+          }
+          if (data?.event === 'ota_update_status') {
+            return;
+          }
+        } catch (err) {
+          console.error('[MQTT][OTBR_STATUS] Failed to parse/handle OTBR status:', err.message);
         }
 
-        const status = payload.status || 'INFO';
-        const step = payload.step || 'unknown_step';
+        await handleOtbrGatewayStatus(topic, msgStr, io);
+        return;
+      }
 
-        const messageText =
-          payload.message ||
-          (payload.details && payload.details.raw_cli) ||
-          null;
+      /*
+       * Optional OTBR heartbeat handler.
+       */
+      if (topic.startsWith('mainserver/otbr_heartbeat/')) {
+        await handleOtbrHeartbeat(topic, msgStr, io);
+        return;
+      }
 
-        const node_id = payload.node_id || null;
-        const eui64 = payload.eui64 || target_id || null;
-        const reason = payload.reason || null;
-        const timestamp = payload.timestamp || new Date().toISOString();
-        const created_at = new Date(timestamp);
+      /*
+       * Preferred Node-OTBR self compact heartbeat.
+       * This updates only the OTBR table/popup dataset.
+       */
+      if (topic.startsWith('mainserver/node_otbr/') && topic.includes('/heartbeat/')) {
+        await handleOtbrSelfHeartbeat({ topic, msgStr, io });
+        return;
+      }
 
-        if (status === 'success' && eui64) {
-          try {
-            const euiUp = eui64.toUpperCase();
-            const euiLower = eui64.toLowerCase();
+      /*
+       * Preferred Node-FTD heartbeat relayed by a parent Node-OTBR.
+       * This updates only the Device/FTD table/popup dataset after binding validation.
+       */
+      if (topic.startsWith('mainserver/node_ftd/') && topic.includes('/snode/heartbeat/')) {
+        await handleDeviceHeartbeat(topic, msgStr, io);
+        return;
+      }
 
-            let device = await Device.findOne({
-              where: { eui64: euiUp },
-            });
+      /*
+       * Node-OTBR relayed FTD join request.
+       * Server validates FTD ownership, generates/reuses PSKd, then publishes:
+       *   otbr/{otbr_id}/ftd_join_response
+       */
+      if (topic.startsWith('mainserver/node_otbr/') && topic.endsWith('/ftd_join_request')) {
+        await handleNodeOtbrFtdJoinRequest(topic, msgStr, io);
+        return;
+      }
 
-            if (!device) {
-              device = await Device.findOne({
-                where: { eui64: euiLower },
-              });
-            }
+      /*
+       * Node-OTBR own cumulative kWh report.
+       */
+      if (topic.startsWith('mainserver/node_otbr/') && topic.includes('/kwh_report/')) {
+        await handleNodeOtbrKwhReport(topic, msgStr, io);
+        return;
+      }
 
-            if (!device && node_id) {
-              device = await Device.findOne({
-                where: { node_id },
-              });
-            }
+      /*
+       * Node-OTBR relayed Node-FTD cumulative kWh report.
+       */
+      if (
+        (topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
+        topic.includes('/snode/kwh_report/')
+      ) {
+        await handleSnodeKwhReport(topic, msgStr, io);
+        return;
+      }
 
-            if (!device) {
-              console.warn(
-                '[MQTT Handler] Commission success but device not found in DB:',
-                'eui64=', eui64,
-                'node_id=', node_id
-              );
+      /*
+       * Node-OTBR relayed Node-FTD tilt alarm.
+       * This is separate from heartbeat so notification/event/alert UI can consume it cleanly.
+       */
+      if (
+        topic.startsWith('mainserver/tilt_alarm/') ||
+        ((topic.startsWith('mainserver/otbr/') || topic.startsWith('mainserver/node_ftd/')) &&
+          topic.includes('/snode/tilt_alarm/'))
+      ) {
+        await handleSnodeTiltAlarm(topic, msgStr, io);
+        return;
+      }
+
+      /*
+       * S-NODE / Node-OTBR / Node-LTE location registration.
+       * Must be before heartbeat routing because it shares the mainserver/otbr prefix.
+       */
+      if (topic.startsWith('mainserver/otbr/') && topic.includes('/snode/location_register/')) {
+        await handleSnodeLocationRegister(topic, msgStr, io);
+        return;
+      }
+
+      /*
+       * Legacy S-NODE heartbeat compatibility route.
+       * Preferred firmware no longer uses this ambiguous topic.
+       * Resolver is kept only to support older deployed devices safely.
+       */
+      if (topic.startsWith('mainserver/otbr/') && topic.includes('/snode/heartbeat/')) {
+        const handledAsOtbr = await handleOtbrSelfHeartbeat({ topic, msgStr, io });
+
+        if (!handledAsOtbr) {
+          await handleDeviceHeartbeat(topic, msgStr, io);
+        }
+
+        return;
+      }
+
+      /*
+       * Old FTD registration response handler - DO NOT REMOVE.
+       */
+      if (topic.startsWith('mainserver/ftd_response/')) {
+        try {
+          const data = JSON.parse(msgStr);
+
+          if (data.commissioned === 1) {
+            const eui = (data.eui64 || '').toUpperCase();
+
+            const device = await findDeviceByEui64(eui);
+
+            if (device) {
+              await device.update({ status: 'commissioned' });
+              console.log(`[MQTT] Device ${eui} status -> commissioned`);
             } else {
-              if (device.status !== 'commissioned') {
-                await device.update({ status: 'commissioned' });
+              console.warn(`[MQTT] Device ${eui} not found in DB`);
+            }
+          }
 
-                console.log(
-                  `[MQTT Handler] Device ${device.eui64} marked as COMMISSIONED (node_id=${device.node_id})`
+          io.emit('ftd_registration_response', data);
+        } catch (err) {
+          console.error('[MQTT Handler] Failed to parse MQTT (ftd_response):', err.message);
+        }
+
+        return;
+      }
+
+      /*
+       * Old FTD delete response handler - DO NOT REMOVE.
+       *
+       * R5/Raspberry Pi OTBR keeps using:
+       *   mainserver/ftd_delete_response/{eui64}
+       *
+       * This helper only normalizes ACK handling and does not change
+       * the R5 topic or payload arrangement.
+       */
+      if (topic.startsWith('mainserver/ftd_delete_response/')) {
+        try {
+          const data = JSON.parse(msgStr);
+          resolvePendingDeleteAckFromPayload(data, topic, io);
+        } catch (err) {
+          console.error('[MQTT Handler] Failed to parse MQTT (ftd_delete_response):', err.message);
+        }
+
+        return;
+      }
+
+      /*
+       * Old streetlight heartbeat placeholder - DO NOT REMOVE.
+       */
+      if (topic.startsWith('streetlight/') && topic.endsWith('/heartbeat')) {
+        return;
+      }
+
+      /*
+       * Old commission status handler - DO NOT REMOVE.
+       */
+      if (topic.startsWith('mainserver/commission_status/')) {
+        try {
+          const parts = topic.split('/');
+
+          const otbr_id = parts[2] || 'unknown_otbr';
+          const target_id = parts[3] || 'unknown_target';
+
+          let payload;
+
+          try {
+            payload = JSON.parse(msgStr);
+          } catch (err) {
+            console.error('[MQTT Handler] Invalid JSON on commission_status:', err.message);
+
+            payload = {
+              raw: msgStr,
+              parse_error: err.message,
+            };
+          }
+
+          const status = payload.status || 'INFO';
+          const step = payload.step || 'unknown_step';
+
+          const messageText =
+            payload.message || (payload.details && payload.details.raw_cli) || null;
+
+          const node_id = payload.node_id || null;
+          const eui64 = payload.eui64 || target_id || null;
+          const reason = payload.reason || null;
+          const timestamp = payload.timestamp || new Date().toISOString();
+          const created_at = new Date(timestamp);
+
+          if (status === 'success' && eui64) {
+            try {
+              const euiUp = eui64.toUpperCase();
+              const euiLower = eui64.toLowerCase();
+
+              let device = await Device.findOne({
+                where: { eui64: euiUp },
+              });
+
+              if (!device) {
+                device = await Device.findOne({
+                  where: { eui64: euiLower },
+                });
+              }
+
+              if (!device && node_id) {
+                device = await Device.findOne({
+                  where: { node_id },
+                });
+              }
+
+              if (!device) {
+                console.warn(
+                  '[MQTT Handler] Commission success but device not found in DB:',
+                  'eui64=',
+                  eui64,
+                  'node_id=',
+                  node_id,
                 );
               } else {
-                console.log(
-                  `[MQTT Handler] Device ${device.eui64} already commissioned — no change`
-                );
+                if (device.status !== 'commissioned') {
+                  await device.update({ status: 'commissioned' });
+
+                  console.log(
+                    `[MQTT Handler] Device ${device.eui64} marked as COMMISSIONED (node_id=${device.node_id})`,
+                  );
+                } else {
+                  console.log(
+                    `[MQTT Handler] Device ${device.eui64} already commissioned — no change`,
+                  );
+                }
               }
+            } catch (err) {
+              console.error('[MQTT Handler] Failed to update device status:', err.message);
             }
-          } catch (err) {
-            console.error('[MQTT Handler] Failed to update device status:', err.message);
           }
+
+          io.emit('commission_status_update', {
+            otbr_id,
+            node_id,
+            eui64,
+            status,
+            reason,
+            step,
+            message: messageText,
+            timestamp,
+          });
+
+          const logRow = await saveCommissionLog({
+            otbr_id,
+            target_id,
+            status,
+            step,
+            message: messageText,
+            payload,
+            created_at,
+          });
+
+          if (logRow) {
+            console.log(
+              `[MQTT] Commission log saved: ${otbr_id} / ${target_id} / ${status} / ${step}`,
+            );
+          } else {
+            console.log(
+              `[MQTT] Commission log skipped (already commissioned): ${otbr_id} / ${target_id} / ${status} / ${step}`,
+            );
+          }
+        } catch (err) {
+          console.error('[MQTT Handler] Failed to handle commission_status:', err.message);
         }
 
-        io.emit('commission_status_update', {
-          otbr_id,
-          node_id,
-          eui64,
-          status,
-          reason,
-          step,
-          message: messageText,
-          timestamp,
-        });
-
-        const logRow = await saveCommissionLog({
-          otbr_id,
-          target_id,
-          status,
-          step,
-          message: messageText,
-          payload,
-          created_at,
-        });
-
-        if (logRow) {
-          console.log(
-            `[MQTT] Commission log saved: ${otbr_id} / ${target_id} / ${status} / ${step}`
-          );
-        } else {
-          console.log(
-            `[MQTT] Commission log skipped (already commissioned): ${otbr_id} / ${target_id} / ${status} / ${step}`
-          );
-        }
-      } catch (err) {
-        console.error('[MQTT Handler] Failed to handle commission_status:', err.message);
+        return;
       }
-
-      return;
-    }
     } catch (err) {
       console.error('[MQTT Handler] Unhandled message error:', {
         topic,
@@ -4040,7 +4147,6 @@ export async function requestFTDDeletion({
 //   });
 // }
 
-
 export async function publishFtdHeartbeatPoll({
   otbrId,
   targetEui64,
@@ -4060,8 +4166,8 @@ export async function publishFtdHeartbeatPoll({
     throw new Error('valid target_eui64 is required');
   }
 
-  const pollRequestId = normalizeString(requestId) ||
-    `poll-${normalizedOtbrId}-${normalizedEui64}-${Date.now()}`;
+  const pollRequestId =
+    normalizeString(requestId) || `poll-${normalizedOtbrId}-${normalizedEui64}-${Date.now()}`;
 
   const payload = {
     event: 'poll_ftd_heartbeat',
@@ -4093,7 +4199,6 @@ export async function publishFtdHeartbeatPoll({
   };
 }
 
-
 export async function publishOtbrHeartbeatPoll({
   otbrId,
   requestId = null,
@@ -4105,8 +4210,7 @@ export async function publishOtbrHeartbeatPoll({
     throw new Error('otbr_id is required');
   }
 
-  const pollRequestId = normalizeString(requestId) ||
-    `poll-otbr-${normalizedOtbrId}-${Date.now()}`;
+  const pollRequestId = normalizeString(requestId) || `poll-otbr-${normalizedOtbrId}-${Date.now()}`;
 
   const payload = {
     event: 'poll_otbr_heartbeat',
@@ -4134,7 +4238,6 @@ export async function publishOtbrHeartbeatPoll({
   };
 }
 
-
 export async function publishFtdHeartbeatPollAll({
   otbrId,
   requestId = null,
@@ -4156,8 +4259,7 @@ export async function publishFtdHeartbeatPollAll({
     ? Math.max(1000, Math.min(15000, Number(timeoutMs)))
     : 3000;
 
-  const pollRequestId = normalizeString(requestId) ||
-    `pollall-${normalizedOtbrId}-${Date.now()}`;
+  const pollRequestId = normalizeString(requestId) || `pollall-${normalizedOtbrId}-${Date.now()}`;
 
   const payload = {
     event: 'poll_ftd_all',
@@ -4216,7 +4318,9 @@ export async function publishTimeProfile(otbrId, payload) {
   if (!FTD_TIME_PROFILE_PUSH_ENABLED) {
     const error = new Error(FTD_TIME_PROFILE_BLOCK_REASON);
     error.code = 'FTD_TIME_PROFILE_PUSH_DISABLED';
-    console.warn('TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=time_profile target_value=-');
+    console.warn(
+      'TIME_PROFILE_JOB|event=blocked reason=ftd_time_profile_push_disabled target_type=time_profile target_value=-',
+    );
     throw error;
   }
 
@@ -4226,15 +4330,14 @@ export async function publishTimeProfile(otbrId, payload) {
   const msg = JSON.stringify(cleanPayload);
   const target = cleanPayload.target_value || cleanPayload.eui64 || '-';
 
-  console.log(`TIME_PROFILE_SERVER|event=build_payload target=${target} index=${cleanPayload.index}`);
+  console.log(
+    `TIME_PROFILE_SERVER|event=build_payload target=${target} index=${cleanPayload.index}`,
+  );
   console.log(`TIME_PROFILE_SERVER|event=publish otbr_id=${otbrId} topic=${topic} payload=${msg}`);
   return publish(topic, msg);
 }
 
-export {
-  buildCleanTimeProfilePayload,
-  normalizeTimeProfileForFirmware,
-};
+export { buildCleanTimeProfilePayload, normalizeTimeProfileForFirmware };
 
 export async function publishOtbrCommission(otbr_id, devices) {
   if (!otbr_id || !Array.isArray(devices) || devices.length === 0) {
@@ -4249,16 +4352,12 @@ export async function publishOtbrCommission(otbr_id, devices) {
   const topic = `otbr/${otbr_id}/commission`;
 
   const action = String(
-    process.env.NODE_OTBR_COMMISSION_ACTION || 'commissioner_start_joiner_add'
+    process.env.NODE_OTBR_COMMISSION_ACTION || 'commissioner_start_joiner_add',
   ).trim();
 
-  const pskd = String(
-    process.env.NODE_OTBR_COMMISSION_PSKD || 'S5N0DE800'
-  ).trim();
+  const pskd = String(process.env.NODE_OTBR_COMMISSION_PSKD || 'S5N0DE800').trim();
 
-  const timeout = Number(
-    process.env.NODE_OTBR_COMMISSION_TIMEOUT_S || 300
-  );
+  const timeout = Number(process.env.NODE_OTBR_COMMISSION_TIMEOUT_S || 300);
 
   const results = [];
 
@@ -4273,9 +4372,7 @@ export async function publishOtbrCommission(otbr_id, devices) {
     }
 
     const requestId =
-      device.request_id ||
-      device.requestId ||
-      `comm-${otbr_id}-${Date.now()}-${eui64}`;
+      device.request_id || device.requestId || `comm-${otbr_id}-${Date.now()}-${eui64}`;
 
     /**
      * Keep payload small for Node-OTBR / EG912 MQTT receive buffer.

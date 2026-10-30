@@ -52,20 +52,23 @@ export function createRequestLane({ name, max = 3, queueMax = 100, waitMs = 60_0
     });
   };
 
-  const lane = (handler) => async function laneHandler(req, res, next) {
-    const outcome = await acquire(res);
-    if (outcome === 'gone') return undefined;
-    if (outcome === 'busy') {
-      res.setHeader?.('Retry-After', '10');
-      return res.status(503).json({ error: 'The server is busy with other reports. Please try again in a moment.' });
-    }
-    try {
-      return await handler(req, res, next);
-    } finally {
-      active -= 1;
-      pump();
-    }
-  };
+  const lane = (handler) =>
+    async function laneHandler(req, res, next) {
+      const outcome = await acquire(res);
+      if (outcome === 'gone') return undefined;
+      if (outcome === 'busy') {
+        res.setHeader?.('Retry-After', '10');
+        return res
+          .status(503)
+          .json({ error: 'The server is busy with other reports. Please try again in a moment.' });
+      }
+      try {
+        return await handler(req, res, next);
+      } finally {
+        active -= 1;
+        pump();
+      }
+    };
   /*
    * The same slots for work that is only part of a request, or no request at
    * all (a warm-up): a handler that answers from its cache first takes a slot
@@ -74,7 +77,11 @@ export function createRequestLane({ name, max = 3, queueMax = 100, waitMs = 60_0
    */
   lane.run = async (work) => {
     const outcome = await acquire(null);
-    if (outcome !== 'run') throw Object.assign(new Error('The server is busy with other reports. Please try again in a moment.'), { busy: true });
+    if (outcome !== 'run')
+      throw Object.assign(
+        new Error('The server is busy with other reports. Please try again in a moment.'),
+        { busy: true },
+      );
     try {
       return await work();
     } finally {

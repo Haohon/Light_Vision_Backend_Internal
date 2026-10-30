@@ -2,7 +2,11 @@ import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
 import { optionalAccountUser } from '../middleware/accountAccess.js';
 import { seesMapDiagnostics } from '../config/accountPermissions.js';
-import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from '../services/lampFaultNodeOutputs.js';
+import {
+  controllerOutputsAt,
+  controllerOutputsKey,
+  isControllerHoldingLampOff,
+} from '../services/lampFaultNodeOutputs.js';
 
 /*
 |--------------------------------------------------------------------------
@@ -21,8 +25,25 @@ import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff }
 const MY_TZ = 'Asia/Kuala_Lumpur';
 
 const FAULT_RULE_IDS = Object.freeze([
-  'R04', 'R05', 'R06', 'R07', 'R08', 'R09',
-  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22',
+  'R04',
+  'R05',
+  'R06',
+  'R07',
+  'R08',
+  'R09',
+  'R10',
+  'R11',
+  'R12',
+  'R13',
+  'R14',
+  'R15',
+  'R16',
+  'R17',
+  'R18',
+  'R19',
+  'R20',
+  'R21',
+  'R22',
 ]);
 
 // What an account without map.diagnostics (the DBKL role) is shown here:
@@ -33,7 +54,14 @@ const FAULT_RULE_IDS = Object.freeze([
 // lantern's night is reduced, so a lantern with both a hidden and a shown
 // fault keeps the shown one, and repeat counts count only these rules.
 const AUDIENCE_INCIDENT_RULE_IDS = Object.freeze([
-  'R08', 'R09', 'R11', 'R12', 'R13', 'R14', 'R15', 'R18',
+  'R08',
+  'R09',
+  'R11',
+  'R12',
+  'R13',
+  'R14',
+  'R15',
+  'R18',
 ]);
 
 async function incidentRuleIdsFor(req) {
@@ -113,12 +141,14 @@ const RULE_TO_TYPE = Object.freeze({
  * words while keeping its own rule id. `nodeOutputs` is from the latest
  * reading told ON at the moment judged (controllerOutputsAt).
  */
-const typeOf = (ruleId, nodeOutputs) => (
-  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs) ? RULE_TO_TYPE.R17 : (RULE_TO_TYPE[ruleId] || 'other')
-);
-const ruleLabelOf = (ruleId, nodeOutputs) => (
-  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs) ? RULE_LABELS.R17 : (RULE_LABELS[ruleId] || ruleId)
-);
+const typeOf = (ruleId, nodeOutputs) =>
+  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs)
+    ? RULE_TO_TYPE.R17
+    : RULE_TO_TYPE[ruleId] || 'other';
+const ruleLabelOf = (ruleId, nodeOutputs) =>
+  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs)
+    ? RULE_LABELS.R17
+    : RULE_LABELS[ruleId] || ruleId;
 
 async function outputsFor(pairs, label) {
   if (!pairs.length) return new Map();
@@ -152,22 +182,42 @@ const RULE_LABELS = Object.freeze({
 
 // Lower number wins when a lantern holds several open faults at once.
 const RULE_PRIORITY = Object.freeze({
-  R13: 1, R14: 2, R12: 5, R05: 10, R07: 10, R11: 10,
-  R08: 20, R09: 20, R10: 20, R15: 20, R18: 20, R17: 20, R04: 30, R06: 40, R21: 45, R22: 45, R16: 50,
+  R13: 1,
+  R14: 2,
+  R12: 5,
+  R05: 10,
+  R07: 10,
+  R11: 10,
+  R08: 20,
+  R09: 20,
+  R10: 20,
+  R15: 20,
+  R18: 20,
+  R17: 20,
+  R04: 30,
+  R06: 40,
+  R21: 45,
+  R22: 45,
+  R16: 50,
 });
 
 const SEVERITY_BY_RULE = Object.freeze({
-  R12: 'critical', R13: 'critical', R14: 'critical', R06: 'minor', R16: 'minor',
+  R12: 'critical',
+  R13: 'critical',
+  R14: 'critical',
+  R06: 'minor',
+  R16: 'minor',
 });
 
 const isIsoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').trim());
 
-const malaysiaToday = () => new Intl.DateTimeFormat('en-CA', {
-  timeZone: MY_TZ,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-}).format(new Date());
+const malaysiaToday = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: MY_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
 const shiftIsoDate = (dateText, days) => {
   const base = new Date(`${dateText}T00:00:00.000+08:00`);
@@ -176,7 +226,7 @@ const shiftIsoDate = (dateText, days) => {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date(base.getTime() + (days * 86400000)));
+  }).format(new Date(base.getTime() + days * 86400000));
 };
 
 // Operation night for date D: 19:00 D -> 07:00 D+1 (Malaysia time).
@@ -186,7 +236,11 @@ const operationNightWindow = (dateText) => ({
 });
 
 const cleanParliament = (value) => {
-  const text = String(value || '').trim().replace(/^P\.?\s*\d+\s*/i, '').replace(/^parlimen\s+/i, '').trim();
+  const text = String(value || '')
+    .trim()
+    .replace(/^P\.?\s*\d+\s*/i, '')
+    .replace(/^parlimen\s+/i, '')
+    .trim();
   return text || 'Unknown';
 };
 
@@ -233,7 +287,8 @@ const LOCATION_JOIN = `
 `;
 
 async function loadNightEvents(from, to, ruleIds = FAULT_RULE_IDS) {
-  return sequelize.query(`
+  return sequelize.query(
+    `
     WITH ev AS (
       SELECT e.id, e.identity_key, e.rule_id, e.transition, e.occurred_at, e.source_timestamp, e.evidence
       FROM streetlight_rule_events e
@@ -260,14 +315,17 @@ async function loadNightEvents(from, to, ruleIds = FAULT_RULE_IDS) {
     FROM ev
     JOIN located l ON l.identity_key = ev.identity_key
     ORDER BY ev.identity_key, ev.occurred_at ASC, ev.id ASC
-  `, {
-    replacements: { from, to, rule_ids: ruleIds },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { from, to, rule_ids: ruleIds },
+      type: QueryTypes.SELECT,
+    },
+  );
 }
 
 async function loadRecurrenceCounts(from, to, ruleIds = FAULT_RULE_IDS) {
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT
       e.identity_key,
       count(*) FILTER (WHERE e.transition = 'ACTIVATED') AS activations,
@@ -278,10 +336,12 @@ async function loadRecurrenceCounts(from, to, ruleIds = FAULT_RULE_IDS) {
       AND e.occurred_at < :to
       AND e.rule_id IN (:rule_ids)
     GROUP BY e.identity_key
-  `, {
-    replacements: { from, to, rule_ids: ruleIds },
-    type: QueryTypes.SELECT,
-  });
+  `,
+    {
+      replacements: { from, to, rule_ids: ruleIds },
+      type: QueryTypes.SELECT,
+    },
+  );
   const map = new Map();
   for (const row of rows) {
     map.set(row.identity_key, {
@@ -293,7 +353,8 @@ async function loadRecurrenceCounts(from, to, ruleIds = FAULT_RULE_IDS) {
 }
 
 async function loadGroupTotals() {
-  const rows = await sequelize.query(`
+  const rows = await sequelize.query(
+    `
     SELECT
       coalesce(nullif(btrim(s.street_code), ''), '') AS group_id,
       coalesce(nullif(btrim(s.parliament), ''), '') AS parlimen,
@@ -301,7 +362,9 @@ async function loadGroupTotals() {
     FROM selmos_node_statuses s
     WHERE coalesce(nullif(btrim(s.street_code), ''), '') <> ''
     GROUP BY 1, 2
-  `, { type: QueryTypes.SELECT });
+  `,
+    { type: QueryTypes.SELECT },
+  );
   return rows.map((row) => ({
     groupId: row.group_id,
     parliament: cleanParliament(row.parlimen),
@@ -329,9 +392,9 @@ function evidenceSummary(evidence) {
  * everything resolved before the window closed leaves it "recovered".
  */
 function reduceLanternEvents(events, windowEnd) {
-  const open = new Map();     // rule_id -> first ACTIVATED time still open
-  const activated = [];       // every ACTIVATED event this night
-  const resolved = [];        // every resolving event this night
+  const open = new Map(); // rule_id -> first ACTIVATED time still open
+  const activated = []; // every ACTIVATED event this night
+  const resolved = []; // every resolving event this night
   const rulesSeen = new Set();
 
   for (const event of events) {
@@ -353,10 +416,9 @@ function reduceLanternEvents(events, windowEnd) {
   let primaryEvidence = null;
 
   if (isAffected) {
-    const ranked = [...open.entries()].sort((a, b) => (
-      (RULE_PRIORITY[a[0]] ?? 99) - (RULE_PRIORITY[b[0]] ?? 99)
-      || a[1].at - b[1].at
-    ));
+    const ranked = [...open.entries()].sort(
+      (a, b) => (RULE_PRIORITY[a[0]] ?? 99) - (RULE_PRIORITY[b[0]] ?? 99) || a[1].at - b[1].at,
+    );
     [primaryRule] = ranked[0];
     detectedAt = ranked[0][1].at;
     primaryEvidence = ranked[0][1].evidence;
@@ -371,9 +433,7 @@ function reduceLanternEvents(events, windowEnd) {
   }
 
   const lastEventAt = events.length ? new Date(events[events.length - 1].occurred_at) : null;
-  const recoveredAt = isAffected
-    ? null
-    : (resolved.length ? resolved[resolved.length - 1].at : null);
+  const recoveredAt = isAffected ? null : resolved.length ? resolved[resolved.length - 1].at : null;
   const endedAt = recoveredAt || (windowEnd < new Date() ? windowEnd : new Date());
   const durationSeconds = detectedAt
     ? Math.max(0, Math.round((endedAt.getTime() - detectedAt.getTime()) / 1000))
@@ -483,8 +543,12 @@ export async function incidentNightMap(req, res, next) {
 
     const windowDays = clampInt(query.window_days, 7, 1, 30);
     const repeatThreshold = clampInt(query.repeat_threshold, 3, 2, 20);
-    const parlimenFilter = String(query.parlimen || '').trim().toLowerCase();
-    const groupFilter = String(query.group_id || '').trim().toLowerCase();
+    const parlimenFilter = String(query.parlimen || '')
+      .trim()
+      .toLowerCase();
+    const groupFilter = String(query.group_id || '')
+      .trim()
+      .toLowerCase();
 
     const { from, to } = operationNightWindow(dateText);
     const recurrenceFrom = operationNightWindow(shiftIsoDate(dateText, -(windowDays - 1))).from;
@@ -574,8 +638,12 @@ export async function incidentNightMap(req, res, next) {
 
     const mappable = records.filter((record) => record.lat !== null && record.lon !== null);
     const hierarchy = buildHierarchy(records, groupTotals);
-    const impactedGroups = new Set(records.map((record) => `${record.parliament}::${record.group_id}`));
-    const mappedGroups = new Set(mappable.map((record) => `${record.parliament}::${record.group_id}`));
+    const impactedGroups = new Set(
+      records.map((record) => `${record.parliament}::${record.group_id}`),
+    );
+    const mappedGroups = new Set(
+      mappable.map((record) => `${record.parliament}::${record.group_id}`),
+    );
 
     const summary = {
       still_affected: records.filter((record) => record.status === 'affected').length,
@@ -593,7 +661,11 @@ export async function incidentNightMap(req, res, next) {
       date: dateText,
       operation_night: `${dateText} 19:00 → ${shiftIsoDate(dateText, 1)} 07:00`,
       window: { from: from.toISOString(), to: to.toISOString() },
-      recurrence_window: { from: recurrenceFrom.toISOString(), to: to.toISOString(), days: windowDays },
+      recurrence_window: {
+        from: recurrenceFrom.toISOString(),
+        to: to.toISOString(),
+        days: windowDays,
+      },
       repeat_threshold: repeatThreshold,
       classification_authority: 'streetlight_rule_engine_v2',
       count_semantics: 'per_lantern_operation_night_outcome',
@@ -638,7 +710,8 @@ export async function incidentNightTimeline(req, res, next) {
     const recurrenceFrom = operationNightWindow(shiftIsoDate(dateText, -(windowDays - 1))).from;
     const ruleIds = await incidentRuleIdsFor(req);
 
-    const rows = await sequelize.query(`
+    const rows = await sequelize.query(
+      `
       SELECT e.rule_id, e.transition, e.occurred_at, e.source_timestamp, e.evidence
       FROM streetlight_rule_events e
       WHERE e.identity_key = :identity_key
@@ -646,26 +719,32 @@ export async function incidentNightTimeline(req, res, next) {
         AND e.occurred_at < :to
         AND e.rule_id IN (:rule_ids)
       ORDER BY e.occurred_at ASC
-    `, {
-      replacements: {
-        identity_key: identityKey,
-        from: recurrenceFrom,
-        to,
-        rule_ids: ruleIds,
+    `,
+      {
+        replacements: {
+          identity_key: identityKey,
+          from: recurrenceFrom,
+          to,
+          rule_ids: ruleIds,
+        },
+        type: QueryTypes.SELECT,
       },
-      type: QueryTypes.SELECT,
-    });
+    );
 
     // Each R08 transition judged at its own instant.
     const atOf = (row) => new Date(row.source_timestamp || row.occurred_at).getTime();
     const r08Outputs = await outputsFor(
-      rows.filter((row) => String(row.rule_id || '').toUpperCase() === 'R08')
+      rows
+        .filter((row) => String(row.rule_id || '').toUpperCase() === 'R08')
         .map((row) => ({ identity: identityKey, atMs: atOf(row) })),
       'incident-night-timeline',
     );
     const entries = rows.map((row) => {
       const ruleId = String(row.rule_id || '').toUpperCase();
-      const nodeOutputs = ruleId === 'R08' ? (r08Outputs.get(controllerOutputsKey(identityKey, atOf(row))) ?? null) : undefined;
+      const nodeOutputs =
+        ruleId === 'R08'
+          ? (r08Outputs.get(controllerOutputsKey(identityKey, atOf(row))) ?? null)
+          : undefined;
       const type = typeOf(ruleId, nodeOutputs);
       return {
         rule_id: ruleId,
@@ -685,7 +764,11 @@ export async function incidentNightTimeline(req, res, next) {
       identity_key: identityKey,
       date: dateText,
       window: { from: from.toISOString(), to: to.toISOString() },
-      recurrence_window: { from: recurrenceFrom.toISOString(), to: to.toISOString(), days: windowDays },
+      recurrence_window: {
+        from: recurrenceFrom.toISOString(),
+        to: to.toISOString(),
+        days: windowDays,
+      },
       total: entries.length,
       night_total: entries.filter((entry) => entry.in_selected_night).length,
       entries,
@@ -707,7 +790,8 @@ export async function incidentNightDates(req, res, next) {
     const from = operationNightWindow(shiftIsoDate(today, -(days - 1))).from;
     const ruleIds = await incidentRuleIdsFor(req);
 
-    const rows = await sequelize.query(`
+    const rows = await sequelize.query(
+      `
       SELECT
         to_char(date_trunc('day', (e.occurred_at - interval '7 hours') AT TIME ZONE 'Asia/Kuala_Lumpur'), 'YYYY-MM-DD') AS night_date,
         count(*) FILTER (WHERE e.transition = 'ACTIVATED') AS activations,
@@ -718,10 +802,12 @@ export async function incidentNightDates(req, res, next) {
         AND extract(hour FROM e.occurred_at AT TIME ZONE 'Asia/Kuala_Lumpur') NOT BETWEEN 7 AND 18
       GROUP BY 1
       ORDER BY 1 DESC
-    `, {
-      replacements: { from, rule_ids: ruleIds },
-      type: QueryTypes.SELECT,
-    });
+    `,
+      {
+        replacements: { from, rule_ids: ruleIds },
+        type: QueryTypes.SELECT,
+      },
+    );
 
     return res.json({
       days,

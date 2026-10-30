@@ -1,14 +1,22 @@
 // src/routes/deviceRoutes.js
 import { Router } from 'express';
 import {
-  listDevices, getDevice, createDevice, updateDevice, deleteDevice,
-  sendCommand, getNodeLocations, getLatestHeartbeats, setLanternId, pollNodeFtdHeartbeat, pollAllNodeFtdHeartbeats,
-  searchFtd, getFtdFilterOptionsHandler, getNetworkHeatmapReplay
+  listDevices,
+  getDevice,
+  createDevice,
+  updateDevice,
+  deleteDevice,
+  sendCommand,
+  getNodeLocations,
+  getLatestHeartbeats,
+  setLanternId,
+  pollNodeFtdHeartbeat,
+  pollAllNodeFtdHeartbeats,
+  searchFtd,
+  getFtdFilterOptionsHandler,
+  getNetworkHeatmapReplay,
 } from '../controllers/deviceController.js';
-import {
-  listHeartbeats,
-  listNodeHeartbeats,
-} from '../controllers/heartbeatController.js';
+import { listHeartbeats, listNodeHeartbeats } from '../controllers/heartbeatController.js';
 import { sharedJsonResponse } from '../utils/sharedJsonResponse.js';
 
 const r = Router();
@@ -34,6 +42,5 @@ r.post('/:id/command', sendCommand);
 r.patch('/:id', updateDevice);
 r.delete('/:id', deleteDevice);
 r.post('/set-lantern-id', setLanternId);
-
 
 export default r;

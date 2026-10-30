@@ -56,17 +56,20 @@ export async function warningsByZone(req, res, next) {
       bucket.warning_count += 1;
       if (bucket[warning.severity] !== undefined) bucket[warning.severity] += 1;
       bucket.active_alerts += ['active', 'acknowledged'].includes(warning.status) ? 1 : 0;
-      bucket.warning_types[warning.warning_type] = (bucket.warning_types[warning.warning_type] || 0) + 1;
+      bucket.warning_types[warning.warning_type] =
+        (bucket.warning_types[warning.warning_type] || 0) + 1;
       if (!bucket.last_seen_at || String(warning.time || '') > String(bucket.last_seen_at || '')) {
         bucket.last_seen_at = warning.time || null;
       }
     }
 
-    const rows = [...zoneMap.values()].map((row) => ({
-      ...row,
-      affected_lanterns: lanternsByZone.get(row.zone)?.size || 0,
-      top_warning_type: topWarningType(row.warning_types),
-    })).sort((a, b) => b.warning_count - a.warning_count || a.zone.localeCompare(b.zone));
+    const rows = [...zoneMap.values()]
+      .map((row) => ({
+        ...row,
+        affected_lanterns: lanternsByZone.get(row.zone)?.size || 0,
+        top_warning_type: topWarningType(row.warning_types),
+      }))
+      .sort((a, b) => b.warning_count - a.warning_count || a.zone.localeCompare(b.zone));
 
     return res.json({
       window: {
@@ -85,16 +88,20 @@ export async function repeatedFaultLocations(req, res, next) {
   try {
     const operationDates = nightOperationTrendDates(req.query || {});
     const firstNight = operationDates[0] ? nightOperationWindowForDate(operationDates[0]) : null;
-    const lastNight = operationDates.at(-1) ? nightOperationWindowForDate(operationDates.at(-1)) : null;
-    const window = firstNight && lastNight
-      ? { from: firstNight.from, to: lastNight.to }
-      : nightOperationWindow(req.query || {});
+    const lastNight = operationDates.at(-1)
+      ? nightOperationWindowForDate(operationDates.at(-1))
+      : null;
+    const window =
+      firstNight && lastNight
+        ? { from: firstNight.from, to: lastNight.to }
+        : nightOperationWindow(req.query || {});
     const dataset = await getNightOperationDataset(req.query || {}, window);
-    const faultWarnings = dataset.warnings.filter((warning) => (
-      warning.severity === 'high' ||
-      String(warning.warning_type || '').includes('FAULT') ||
-      String(warning.warning_type || '').startsWith('FAILED_TO_TURN')
-    ));
+    const faultWarnings = dataset.warnings.filter(
+      (warning) =>
+        warning.severity === 'high' ||
+        String(warning.warning_type || '').includes('FAULT') ||
+        String(warning.warning_type || '').startsWith('FAILED_TO_TURN'),
+    );
 
     const includeSelmos = req.query?.include_selmos !== 'false' && isSelmosMergeEnabled();
     if (includeSelmos) {
@@ -110,7 +117,8 @@ export async function repeatedFaultLocations(req, res, next) {
         replacements.parlimen = parlimen;
       }
 
-      const selmosRows = await sequelize.query(`
+      const selmosRows = await sequelize.query(
+        `
         SELECT
           s.node_id AS identity_key,
           s.lantern_id,
@@ -126,10 +134,12 @@ export async function repeatedFaultLocations(req, res, next) {
           AND h.refresh_time <= :to
           ${parlimenFilter}
           AND lower(h.secondary_status) IN ('fault', 'cut')
-      `, {
-        replacements,
-        type: QueryTypes.SELECT,
-      });
+      `,
+        {
+          replacements,
+          type: QueryTypes.SELECT,
+        },
+      );
 
       for (const row of selmosRows) {
         row.night_heartbeat_at = row.operation_date;
@@ -137,9 +147,23 @@ export async function repeatedFaultLocations(req, res, next) {
         row.source = 'selmos';
 
         if (row.selmos_fault === 'cut') {
-          faultWarnings.push(makeWarningRow('CRITICAL_FAULT', row, { severity: 'high', status: 'active', time: row.operation_date, source: 'selmos' }));
+          faultWarnings.push(
+            makeWarningRow('CRITICAL_FAULT', row, {
+              severity: 'high',
+              status: 'active',
+              time: row.operation_date,
+              source: 'selmos',
+            }),
+          );
         } else if (row.selmos_fault === 'fault') {
-          faultWarnings.push(makeWarningRow('LANTERN_FAULT', row, { severity: 'high', status: 'active', time: row.operation_date, source: 'selmos' }));
+          faultWarnings.push(
+            makeWarningRow('LANTERN_FAULT', row, {
+              severity: 'high',
+              status: 'active',
+              time: row.operation_date,
+              source: 'selmos',
+            }),
+          );
         }
       }
     }
@@ -186,13 +210,18 @@ export async function repeatedFaultLocations(req, res, next) {
       row.occurrences += 1;
       row.source_counts[source] = (row.source_counts[source] || 0) + 1;
       if (!row.source_affected_lanterns[source]) row.source_affected_lanterns[source] = new Set();
-      if (warning.lantern_id || warning.eui64) row.source_affected_lanterns[source].add(warning.lantern_id || warning.eui64);
+      if (warning.lantern_id || warning.eui64)
+        row.source_affected_lanterns[source].add(warning.lantern_id || warning.eui64);
       sourceCounts[source] = (sourceCounts[source] || 0) + 1;
-      if (warning.lantern_id || warning.eui64) row.affected_lanterns.add(warning.lantern_id || warning.eui64);
+      if (warning.lantern_id || warning.eui64)
+        row.affected_lanterns.add(warning.lantern_id || warning.eui64);
       row.warning_types[warning.warning_type] = (row.warning_types[warning.warning_type] || 0) + 1;
       if (warning.linked_event_id) row.linked_event_ids.add(warning.linked_event_id);
       if (warning.linked_alert_id) row.linked_alert_ids.add(warning.linked_alert_id);
-      if (!row.latest_warning_at || String(warning.time || '') > String(row.latest_warning_at || '')) {
+      if (
+        !row.latest_warning_at ||
+        String(warning.time || '') > String(row.latest_warning_at || '')
+      ) {
         row.latest_warning_at = warning.time || null;
       }
 
@@ -213,11 +242,18 @@ export async function repeatedFaultLocations(req, res, next) {
         const dailyRow = dailyParliamentMap.get(dailyKey);
         dailyRow.faults += 1;
         dailyRow.source_counts[source] = (dailyRow.source_counts[source] || 0) + 1;
-        if (!dailyRow.source_affected_lanterns[source]) dailyRow.source_affected_lanterns[source] = new Set();
-        if (warning.lantern_id || warning.eui64) dailyRow.source_affected_lanterns[source].add(warning.lantern_id || warning.eui64);
-        if (warning.lantern_id || warning.eui64) dailyRow.affected_lanterns.add(warning.lantern_id || warning.eui64);
-        dailyRow.warning_types[warning.warning_type] = (dailyRow.warning_types[warning.warning_type] || 0) + 1;
-        if (!dailyRow.latest_warning_at || String(warning.time || '') > String(dailyRow.latest_warning_at || '')) {
+        if (!dailyRow.source_affected_lanterns[source])
+          dailyRow.source_affected_lanterns[source] = new Set();
+        if (warning.lantern_id || warning.eui64)
+          dailyRow.source_affected_lanterns[source].add(warning.lantern_id || warning.eui64);
+        if (warning.lantern_id || warning.eui64)
+          dailyRow.affected_lanterns.add(warning.lantern_id || warning.eui64);
+        dailyRow.warning_types[warning.warning_type] =
+          (dailyRow.warning_types[warning.warning_type] || 0) + 1;
+        if (
+          !dailyRow.latest_warning_at ||
+          String(warning.time || '') > String(dailyRow.latest_warning_at || '')
+        ) {
           dailyRow.latest_warning_at = warning.time || null;
         }
       }
@@ -235,7 +271,10 @@ export async function repeatedFaultLocations(req, res, next) {
         warning_types: row.warning_types,
         source_counts: row.source_counts,
         source_affected_counts: Object.fromEntries(
-          Object.entries(row.source_affected_lanterns || {}).map(([source, lanterns]) => [source, lanterns.size])
+          Object.entries(row.source_affected_lanterns || {}).map(([source, lanterns]) => [
+            source,
+            lanterns.size,
+          ]),
         ),
         top_warning_type: topWarningType(row.warning_types),
         latest_warning_at: row.latest_warning_at,
@@ -252,14 +291,22 @@ export async function repeatedFaultLocations(req, res, next) {
         affected_lanterns: row.affected_lanterns.size,
         fault_samples: row.faults,
         source_affected_counts: Object.fromEntries(
-          Object.entries(row.source_affected_lanterns || {}).map(([source, lanterns]) => [source, lanterns.size])
+          Object.entries(row.source_affected_lanterns || {}).map(([source, lanterns]) => [
+            source,
+            lanterns.size,
+          ]),
         ),
         warning_types: row.warning_types,
         source_counts: row.source_counts,
         top_warning_type: topWarningType(row.warning_types),
         latest_warning_at: row.latest_warning_at,
       }))
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || b.faults - a.faults || a.parlimen.localeCompare(b.parlimen));
+      .sort(
+        (a, b) =>
+          String(a.date).localeCompare(String(b.date)) ||
+          b.faults - a.faults ||
+          a.parlimen.localeCompare(b.parlimen),
+      );
 
     return res.json({
       window: {
@@ -312,8 +359,16 @@ export async function faultPersistence(req, res, next) {
       night_count: nightCount,
       thresholds: { still_broken_min_nights: stillBrokenMin },
       summary: {
-        total_lanterns: 0, ever_broken: 0, still_broken: 0, keeps_coming_back: 0,
-        one_night: 0, on_and_off: 0, broken_last_night: 0, fixed: 0, newly_broken: 0, stopped_reporting: 0,
+        total_lanterns: 0,
+        ever_broken: 0,
+        still_broken: 0,
+        keeps_coming_back: 0,
+        one_night: 0,
+        on_and_off: 0,
+        broken_last_night: 0,
+        fixed: 0,
+        newly_broken: 0,
+        stopped_reporting: 0,
       },
       nights_broken: [],
       nightly_flow: [],
@@ -334,7 +389,8 @@ export async function faultPersistence(req, res, next) {
       street_lantern_limit: PERSISTENCE_STREET_LANTERN_LIMIT,
     };
 
-    const [result] = await sequelize.query(`
+    const [result] = await sequelize.query(
+      `
       WITH w AS (
         SELECT
           d.identity_key,
@@ -499,22 +555,33 @@ export async function faultPersistence(req, res, next) {
             count(*) FILTER (WHERE bucket = 'one_night')::int AS one_night
           FROM pb GROUP BY parlimen
         ) z) AS parliaments
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
     // The first night has no "night before" inside the span, so it has no flow.
     const nightlyFlow = (result?.nightly_flow || []).slice(1);
-    const flowTotals = nightlyFlow.reduce((totals, row) => ({
-      fixed: totals.fixed + row.fixed,
-      newly_broken: totals.newly_broken + row.newly_broken,
-      stopped_reporting: totals.stopped_reporting + row.stopped_reporting,
-    }), { fixed: 0, newly_broken: 0, stopped_reporting: 0 });
+    const flowTotals = nightlyFlow.reduce(
+      (totals, row) => ({
+        fixed: totals.fixed + row.fixed,
+        newly_broken: totals.newly_broken + row.newly_broken,
+        stopped_reporting: totals.stopped_reporting + row.stopped_reporting,
+      }),
+      { fixed: 0, newly_broken: 0, stopped_reporting: 0 },
+    );
 
     // Several raw spellings ("P.121 Lembah Pantai", "Parlimen Lembah Pantai")
     // collapse to one display name, so merge after cleaning.
     const parliamentMap = new Map();
     for (const row of result?.parliaments || []) {
       const name = cleanParliamentName(row.parlimen);
-      const bucket = parliamentMap.get(name) || { parlimen: name, lanterns: 0, still_broken: 0, keeps_coming_back: 0, one_night: 0 };
+      const bucket = parliamentMap.get(name) || {
+        parlimen: name,
+        lanterns: 0,
+        still_broken: 0,
+        keeps_coming_back: 0,
+        one_night: 0,
+      };
       bucket.lanterns += row.lanterns;
       bucket.still_broken += row.still_broken;
       bucket.keeps_coming_back += row.keeps_coming_back;
@@ -523,7 +590,11 @@ export async function faultPersistence(req, res, next) {
     }
     const parliaments = [...parliamentMap.values()]
       .filter((row) => row.still_broken + row.keeps_coming_back + row.one_night > 0)
-      .sort((a, b) => (b.still_broken + b.keeps_coming_back) - (a.still_broken + a.keeps_coming_back) || a.parlimen.localeCompare(b.parlimen));
+      .sort(
+        (a, b) =>
+          b.still_broken + b.keeps_coming_back - (a.still_broken + a.keeps_coming_back) ||
+          a.parlimen.localeCompare(b.parlimen),
+      );
 
     return res.json({
       ...empty,
@@ -531,7 +602,10 @@ export async function faultPersistence(req, res, next) {
       nights_broken: result?.nights_broken || [],
       nightly_flow: nightlyFlow,
       problems: result?.problems || [],
-      streets: (result?.streets || []).map((row) => ({ ...row, parlimen: cleanParliamentName(row.parlimen) })),
+      streets: (result?.streets || []).map((row) => ({
+        ...row,
+        parlimen: cleanParliamentName(row.parlimen),
+      })),
       parliaments,
     });
   } catch (e) {
@@ -550,22 +624,32 @@ export async function nightEnergyPattern(req, res, next) {
     const collected = new Array(dates.length).fill(null);
     for (let start = 0; start < dates.length; start += ENERGY_PATTERN_CONCURRENCY) {
       const slice = dates.slice(start, start + ENERGY_PATTERN_CONCURRENCY);
-      const settled = await Promise.all(slice.map(async (date, offset) => {
-        const stored = await getStoredNightSummary(date, { ...(req.query || {}), summary_only: 'true' });
-        return {
-          index: start + offset,
-          row: stored ? {
-            date,
-            window: stored.window,
-            total_night_kwh: stored.summary.total_night_kwh,
-            avg_night_kwh: stored.summary.avg_night_kwh,
-            reporting_lanterns: stored.summary.total_lanterns - stored.summary.missing_kwh_report,
-            missing_kwh_report: stored.summary.missing_kwh_report,
-            source: 'night_operation_lantern_daily',
-          } : null,
-        };
-      }));
-      settled.forEach(({ index, row }) => { collected[index] = row; });
+      const settled = await Promise.all(
+        slice.map(async (date, offset) => {
+          const stored = await getStoredNightSummary(date, {
+            ...(req.query || {}),
+            summary_only: 'true',
+          });
+          return {
+            index: start + offset,
+            row: stored
+              ? {
+                  date,
+                  window: stored.window,
+                  total_night_kwh: stored.summary.total_night_kwh,
+                  avg_night_kwh: stored.summary.avg_night_kwh,
+                  reporting_lanterns:
+                    stored.summary.total_lanterns - stored.summary.missing_kwh_report,
+                  missing_kwh_report: stored.summary.missing_kwh_report,
+                  source: 'night_operation_lantern_daily',
+                }
+              : null,
+          };
+        }),
+      );
+      settled.forEach(({ index, row }) => {
+        collected[index] = row;
+      });
     }
     const rows = collected.filter(Boolean);
 
@@ -603,7 +687,8 @@ export async function resolutionTime(req, res, next) {
     }
 
     const whereSql = filters.length ? `AND ${filters.join(' AND ')}` : '';
-    const rows = await sequelize.query(`
+    const rows = await sequelize.query(
+      `
       SELECT
         coalesce(nullif(lower(da.severity), ''), 'info') AS priority,
         count(*)::int AS resolved_count,
@@ -627,7 +712,9 @@ export async function resolutionTime(req, res, next) {
           WHEN 'low' THEN 4
           ELSE 5
         END
-    `, { replacements, type: QueryTypes.SELECT });
+    `,
+      { replacements, type: QueryTypes.SELECT },
+    );
 
     return res.json({
       window: {
@@ -663,33 +750,41 @@ export async function lanternReliability(req, res, next) {
       bucket.normal = (bucket.normal || 0) + (classification.status === 'normal' ? 1 : 0);
       bucket.warning = (bucket.warning || 0) + (classification.status === 'warning' ? 1 : 0);
       bucket.critical = (bucket.critical || 0) + (classification.status === 'critical' ? 1 : 0);
-      bucket.supply_fault = (bucket.supply_fault || 0) + (classification.status === 'supply_fault' ? 1 : 0);
-      bucket.sensor_fault = (bucket.sensor_fault || 0) + (classification.status === 'sensor_fault' ? 1 : 0);
-      bucket.node_fault = (bucket.node_fault || 0) + (classification.status === 'node_fault' ? 1 : 0);
-      bucket.lantern_faults = (bucket.lantern_faults || 0) + (statusKey === 'lantern_faults' ? 1 : 0);
+      bucket.supply_fault =
+        (bucket.supply_fault || 0) + (classification.status === 'supply_fault' ? 1 : 0);
+      bucket.sensor_fault =
+        (bucket.sensor_fault || 0) + (classification.status === 'sensor_fault' ? 1 : 0);
+      bucket.node_fault =
+        (bucket.node_fault || 0) + (classification.status === 'node_fault' ? 1 : 0);
+      bucket.lantern_faults =
+        (bucket.lantern_faults || 0) + (statusKey === 'lantern_faults' ? 1 : 0);
       bucket.fault = (bucket.fault || 0) + (isNightFaultStatus(classification.status) ? 1 : 0);
       bucket.no_data = (bucket.no_data || 0) + (classification.status === 'no_data' ? 1 : 0);
-      bucket.missing_heartbeat = (bucket.missing_heartbeat || 0) + (classification.missingHeartbeat ? 1 : 0);
+      bucket.missing_heartbeat =
+        (bucket.missing_heartbeat || 0) + (classification.missingHeartbeat ? 1 : 0);
     }
 
-    const rows = [...zoneMap.values()].map((row) => {
-      const total = toNumber(row.total_lanterns);
-      const reliable = toNumber(row.normal);
-      return {
-        zone: row.zone,
-        parlimen: row.parlimen,
-        total_lanterns: total,
-        normal: reliable,
-        warning: toNumber(row.warning),
-        fault: toNumber(row.fault),
-        no_data: toNumber(row.no_data),
-        missing_heartbeat: toNumber(row.missing_heartbeat),
-        reliability_pct: total > 0 ? Number(((reliable / total) * 100).toFixed(1)) : 0,
-        heartbeat_reporting_rate_pct: total > 0
-          ? Number((((total - toNumber(row.missing_heartbeat)) / total) * 100).toFixed(1))
-          : 0,
-      };
-    }).sort((a, b) => a.reliability_pct - b.reliability_pct || b.total_lanterns - a.total_lanterns);
+    const rows = [...zoneMap.values()]
+      .map((row) => {
+        const total = toNumber(row.total_lanterns);
+        const reliable = toNumber(row.normal);
+        return {
+          zone: row.zone,
+          parlimen: row.parlimen,
+          total_lanterns: total,
+          normal: reliable,
+          warning: toNumber(row.warning),
+          fault: toNumber(row.fault),
+          no_data: toNumber(row.no_data),
+          missing_heartbeat: toNumber(row.missing_heartbeat),
+          reliability_pct: total > 0 ? Number(((reliable / total) * 100).toFixed(1)) : 0,
+          heartbeat_reporting_rate_pct:
+            total > 0
+              ? Number((((total - toNumber(row.missing_heartbeat)) / total) * 100).toFixed(1))
+              : 0,
+        };
+      })
+      .sort((a, b) => a.reliability_pct - b.reliability_pct || b.total_lanterns - a.total_lanterns);
 
     return res.json({
       window: {
@@ -717,7 +812,8 @@ export async function nightOperationInsights(req, res, next) {
         parlimen: warning.zone || 'Unknown',
       });
       bucket.warning_count += 1;
-      bucket.warning_types[warning.warning_type] = (bucket.warning_types[warning.warning_type] || 0) + 1;
+      bucket.warning_types[warning.warning_type] =
+        (bucket.warning_types[warning.warning_type] || 0) + 1;
     }
 
     for (const row of zoneMap.values()) {

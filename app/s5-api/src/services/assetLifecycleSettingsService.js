@@ -20,10 +20,16 @@
  */
 import SystemSetting from '../models/SystemSetting.js';
 
-const days = (value, fallback) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.round(Number(value)) : fallback);
+const days = (value, fallback) =>
+  Number.isFinite(Number(value)) && Number(value) > 0 ? Math.round(Number(value)) : fallback;
 
 export const LIFECYCLE_PERIODS = Object.freeze({
-  newly_installed: { key: 'newly_installed_days', min: 30, max: 180, default: days(process.env.NEWLY_INSTALLED_DAYS, 90) },
+  newly_installed: {
+    key: 'newly_installed_days',
+    min: 30,
+    max: 180,
+    default: days(process.env.NEWLY_INSTALLED_DAYS, 90),
+  },
   // Project / Construction is one category (user's lifecycle table,
   // 2026-10-15): 90 days, then operator review. Accident pole: 30 days.
   // Decommissioned is permanent, with no period.
@@ -42,7 +48,10 @@ const clamp = (kind, value) => {
 export const NEWLY_INSTALLED_DAYS_KEY = LIFECYCLE_PERIODS.newly_installed.key;
 export const NEWLY_INSTALLED_DAYS_MIN = LIFECYCLE_PERIODS.newly_installed.min;
 export const NEWLY_INSTALLED_DAYS_MAX = LIFECYCLE_PERIODS.newly_installed.max;
-export const NEWLY_INSTALLED_DAYS_DEFAULT = clamp('newly_installed', LIFECYCLE_PERIODS.newly_installed.default);
+export const NEWLY_INSTALLED_DAYS_DEFAULT = clamp(
+  'newly_installed',
+  LIFECYCLE_PERIODS.newly_installed.default,
+);
 
 const CACHE_MS = 60 * 1000;
 let cache = { at: 0, byKind: new Map() };
@@ -84,17 +93,22 @@ export async function loadAssetLifecycleSettings({ nowMs = Date.now(), force = f
 }
 
 function describe() {
-  return Object.fromEntries(Object.entries(LIFECYCLE_PERIODS).map(([kind, period]) => {
-    const saved = cache.byKind.get(kind);
-    return [kind, {
-      days: saved?.days ?? clamp(kind, period.default),
-      min: period.min,
-      max: period.max,
-      default: clamp(kind, period.default),
-      updated_at: saved?.updated_at ?? null,
-      updated_by: saved?.updated_by ?? null,
-    }];
-  }));
+  return Object.fromEntries(
+    Object.entries(LIFECYCLE_PERIODS).map(([kind, period]) => {
+      const saved = cache.byKind.get(kind);
+      return [
+        kind,
+        {
+          days: saved?.days ?? clamp(kind, period.default),
+          min: period.min,
+          max: period.max,
+          default: clamp(kind, period.default),
+          updated_at: saved?.updated_at ?? null,
+          updated_by: saved?.updated_by ?? null,
+        },
+      ];
+    }),
+  );
 }
 
 // A whole number of days within the kind's range, or an error the screen can
@@ -112,7 +126,9 @@ export function validatePeriodDays(kind, value) {
 
 export const validateNewlyInstalledDays = (value) => {
   const result = validatePeriodDays('newly_installed', value);
-  return result.error ? { error: result.error.replace('The period', 'The highlight period') } : result;
+  return result.error
+    ? { error: result.error.replace('The period', 'The highlight period') }
+    : result;
 };
 
 export async function savePeriodDays(kind, value, { userId = null, userName = null } = {}) {
@@ -125,4 +141,5 @@ export async function savePeriodDays(kind, value, { userId = null, userName = nu
   return loadAssetLifecycleSettings({ force: true });
 }
 
-export const saveNewlyInstalledDays = (value, user) => savePeriodDays('newly_installed', value, user);
+export const saveNewlyInstalledDays = (value, user) =>
+  savePeriodDays('newly_installed', value, user);
