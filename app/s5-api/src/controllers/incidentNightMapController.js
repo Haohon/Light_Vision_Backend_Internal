@@ -1,5 +1,8 @@
 import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
+import { optionalAccountUser } from '../middleware/accountAccess.js';
+import { seesMapDiagnostics } from '../config/accountPermissions.js';
+import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from '../services/lampFaultNodeOutputs.js';
 
 /*
 |--------------------------------------------------------------------------
@@ -19,8 +22,25 @@ const MY_TZ = 'Asia/Kuala_Lumpur';
 
 const FAULT_RULE_IDS = Object.freeze([
   'R04', 'R05', 'R06', 'R07', 'R08', 'R09',
-  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18',
+  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22',
 ]);
+
+// What an account without map.diagnostics (the DBKL role) is shown here:
+// site issues -- R12 power loss, R13 blackout, R11 high voltage, R15 flicker,
+// R14 asset event -- and lantern faults -- R08, R09, R18. Not the controller
+// and sensor diagnostics (R05, R06, R07, R17, R19, R20), the day burner
+// (R04), the R10 low-voltage warning or R16. Applied to the rule events before each
+// lantern's night is reduced, so a lantern with both a hidden and a shown
+// fault keeps the shown one, and repeat counts count only these rules.
+const AUDIENCE_INCIDENT_RULE_IDS = Object.freeze([
+  'R08', 'R09', 'R11', 'R12', 'R13', 'R14', 'R15', 'R18',
+]);
+
+async function incidentRuleIdsFor(req) {
+  return seesMapDiagnostics(await optionalAccountUser(req))
+    ? FAULT_RULE_IDS
+    : AUDIENCE_INCIDENT_RULE_IDS;
+}
 
 const RESOLVING_TRANSITIONS = new Set(['RESOLVED', 'RESOLVED_REPLACED', 'CLEARED', 'RECOVERED']);
 
@@ -39,7 +59,7 @@ const INCIDENT_TYPES = Object.freeze({
   },
   controller_fault: {
     label: 'Controller Fault',
-    hint: 'GPS time or day-burning failure',
+    hint: 'Controller not switching the lamp, GPS time or day burning',
     color: '#a855f7',
     icon: 'controller',
   },
@@ -77,9 +97,38 @@ const RULE_TO_TYPE = Object.freeze({
   R14: 'other',
   R15: 'supply_fault',
   R16: 'telemetry_incomplete',
-  R17: 'lantern_fault',
+  // The node's relay (user rule 2026-10-13: a fault judged the node's is never
+  // called a lantern fault). R08 is the controller's too while it holds the
+  // lamp off: see controllerJudgedRule.
   R18: 'controller_fault',
+  R17: 'controller_fault',
+  R21: 'controller_fault',
+  R22: 'controller_fault',
 });
+
+/*
+ * The rule an incident is presented under: R08 on a lantern whose controller
+ * was holding the lamp off (ON output clear, DIM or OFF set) is R17's failure
+ * -- told ON, the node never switched the lamp -- so it takes R17's type and
+ * words while keeping its own rule id. `nodeOutputs` is from the latest
+ * reading told ON at the moment judged (controllerOutputsAt).
+ */
+const typeOf = (ruleId, nodeOutputs) => (
+  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs) ? RULE_TO_TYPE.R17 : (RULE_TO_TYPE[ruleId] || 'other')
+);
+const ruleLabelOf = (ruleId, nodeOutputs) => (
+  ruleId === 'R08' && isControllerHoldingLampOff(nodeOutputs) ? RULE_LABELS.R17 : (RULE_LABELS[ruleId] || ruleId)
+);
+
+async function outputsFor(pairs, label) {
+  if (!pairs.length) return new Map();
+  try {
+    return await controllerOutputsAt(pairs);
+  } catch (error) {
+    console.warn(`[${label}] controller outputs unavailable:`, error.message);
+    return new Map();
+  }
+}
 
 const RULE_LABELS = Object.freeze({
   R04: 'Day burning',
@@ -95,14 +144,16 @@ const RULE_LABELS = Object.freeze({
   R14: 'Pole leaning / impact',
   R15: 'Unstable supply / flicker',
   R16: 'Incomplete telemetry',
-  R17: 'Relay stuck closed (commanded OFF, still drawing load)',
-  R18: 'Controller not switching on (commanded ON, output held OFF)',
+  R18: 'Relay stuck closed (commanded OFF, still drawing load)',
+  R17: 'Controller not switching on (commanded ON, output held OFF)',
+  R21: 'Node degraded (ON reported failed, lamp lit)',
+  R22: 'Node degraded (OFF reported failed, lamp off)',
 });
 
 // Lower number wins when a lantern holds several open faults at once.
 const RULE_PRIORITY = Object.freeze({
   R13: 1, R14: 2, R12: 5, R05: 10, R07: 10, R11: 10,
-  R08: 20, R09: 20, R10: 20, R15: 20, R17: 20, R18: 20, R04: 30, R06: 40, R16: 50,
+  R08: 20, R09: 20, R10: 20, R15: 20, R18: 20, R17: 20, R04: 30, R06: 40, R21: 45, R22: 45, R16: 50,
 });
 
 const SEVERITY_BY_RULE = Object.freeze({
@@ -164,7 +215,7 @@ const iso = (value) => {
 
 const LOCATION_JOIN = `
   LEFT JOIN LATERAL (
-    SELECT d.lantern_id, d.eui64, d.node_id, d.group_id, d.otbr_id, d.lat, d.lon
+    SELECT d.lantern_id, d.eui64, d.node_id, d.group_id, d.otbr_id, d.lat, d.lon, d.parlimen
     FROM devices d
     WHERE d.node_id = ids.identity_key
        OR d.lantern_id = ids.identity_key
@@ -181,7 +232,7 @@ const LOCATION_JOIN = `
   LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
 `;
 
-async function loadNightEvents(from, to) {
+async function loadNightEvents(from, to, ruleIds = FAULT_RULE_IDS) {
   return sequelize.query(`
     WITH ev AS (
       SELECT e.id, e.identity_key, e.rule_id, e.transition, e.occurred_at, e.source_timestamp, e.evidence
@@ -198,7 +249,7 @@ async function loadNightEvents(from, to) {
         coalesce(d.eui64, '') AS eui64,
         coalesce(d.node_id, s.node_id, ids.identity_key) AS node_id,
         coalesce(nullif(btrim(coalesce(d.group_id, s.street_code)), ''), '') AS group_id,
-        coalesce(nullif(btrim(coalesce(o.parlimen, s.parliament)), ''), '') AS parlimen,
+        coalesce(nullif(btrim(d.parlimen), ''), nullif(btrim(coalesce(o.parlimen, s.parliament)), ''), '') AS parlimen,
         coalesce(s.pole_id, '') AS pole_id,
         coalesce(d.lat, s.lat) AS lat,
         coalesce(d.lon, s.lon) AS lon
@@ -210,12 +261,12 @@ async function loadNightEvents(from, to) {
     JOIN located l ON l.identity_key = ev.identity_key
     ORDER BY ev.identity_key, ev.occurred_at ASC, ev.id ASC
   `, {
-    replacements: { from, to, rule_ids: FAULT_RULE_IDS },
+    replacements: { from, to, rule_ids: ruleIds },
     type: QueryTypes.SELECT,
   });
 }
 
-async function loadRecurrenceCounts(from, to) {
+async function loadRecurrenceCounts(from, to, ruleIds = FAULT_RULE_IDS) {
   const rows = await sequelize.query(`
     SELECT
       e.identity_key,
@@ -228,7 +279,7 @@ async function loadRecurrenceCounts(from, to) {
       AND e.rule_id IN (:rule_ids)
     GROUP BY e.identity_key
   `, {
-    replacements: { from, to, rule_ids: FAULT_RULE_IDS },
+    replacements: { from, to, rule_ids: ruleIds },
     type: QueryTypes.SELECT,
   });
   const map = new Map();
@@ -438,9 +489,10 @@ export async function incidentNightMap(req, res, next) {
     const { from, to } = operationNightWindow(dateText);
     const recurrenceFrom = operationNightWindow(shiftIsoDate(dateText, -(windowDays - 1))).from;
 
+    const ruleIds = await incidentRuleIdsFor(req);
     const [events, recurrence, groupTotals] = await Promise.all([
-      loadNightEvents(from, to),
-      loadRecurrenceCounts(recurrenceFrom, to),
+      loadNightEvents(from, to, ruleIds),
+      loadRecurrenceCounts(recurrenceFrom, to, ruleIds),
       loadGroupTotals(),
     ]);
 
@@ -451,6 +503,7 @@ export async function incidentNightMap(req, res, next) {
     }
 
     const records = [];
+    const r08Records = [];
     for (const [identityKey, lanternEvents] of byLantern) {
       const head = lanternEvents[0];
       const parliament = cleanParliament(head.parlimen);
@@ -462,6 +515,14 @@ export async function incidentNightMap(req, res, next) {
       if (!outcome.primaryRule) continue;
 
       const incidentType = RULE_TO_TYPE[outcome.primaryRule] || 'other';
+      // An R08 is judged as the night ended, or as it recovered.
+      if (outcome.primaryRule === 'R08') {
+        r08Records.push({
+          index: records.length,
+          identity: identityKey,
+          atMs: Math.min((outcome.recoveredAt || to).getTime(), Date.now()),
+        });
+      }
       const stats = recurrence.get(identityKey) || { activations: 0, nights: 0 };
       const occurrences = Math.max(stats.activations, outcome.activationCount);
       const lat = Number(head.lat);
@@ -494,6 +555,20 @@ export async function incidentNightMap(req, res, next) {
         nights_window: stats.nights,
         repeated: occurrences >= repeatThreshold,
         evidence: compact(outcome.evidence),
+      });
+    }
+
+    const r08Outputs = await outputsFor(r08Records, 'incident-night-map');
+    for (const { index, identity, atMs } of r08Records) {
+      const record = records[index];
+      const nodeOutputs = r08Outputs.get(controllerOutputsKey(identity, atMs)) ?? null;
+      const type = typeOf('R08', nodeOutputs);
+      Object.assign(record, {
+        node_outputs: nodeOutputs,
+        incident_type: type,
+        type_label: INCIDENT_TYPES[type].label,
+        type_hint: ruleLabelOf('R08', nodeOutputs),
+        rule_label: ruleLabelOf('R08', nodeOutputs),
       });
     }
 
@@ -561,6 +636,7 @@ export async function incidentNightTimeline(req, res, next) {
     const windowDays = clampInt(query.window_days, 7, 1, 30);
     const { from, to } = operationNightWindow(dateText);
     const recurrenceFrom = operationNightWindow(shiftIsoDate(dateText, -(windowDays - 1))).from;
+    const ruleIds = await incidentRuleIdsFor(req);
 
     const rows = await sequelize.query(`
       SELECT e.rule_id, e.transition, e.occurred_at, e.source_timestamp, e.evidence
@@ -575,17 +651,26 @@ export async function incidentNightTimeline(req, res, next) {
         identity_key: identityKey,
         from: recurrenceFrom,
         to,
-        rule_ids: FAULT_RULE_IDS,
+        rule_ids: ruleIds,
       },
       type: QueryTypes.SELECT,
     });
 
+    // Each R08 transition judged at its own instant.
+    const atOf = (row) => new Date(row.source_timestamp || row.occurred_at).getTime();
+    const r08Outputs = await outputsFor(
+      rows.filter((row) => String(row.rule_id || '').toUpperCase() === 'R08')
+        .map((row) => ({ identity: identityKey, atMs: atOf(row) })),
+      'incident-night-timeline',
+    );
     const entries = rows.map((row) => {
       const ruleId = String(row.rule_id || '').toUpperCase();
-      const type = RULE_TO_TYPE[ruleId] || 'other';
+      const nodeOutputs = ruleId === 'R08' ? (r08Outputs.get(controllerOutputsKey(identityKey, atOf(row))) ?? null) : undefined;
+      const type = typeOf(ruleId, nodeOutputs);
       return {
         rule_id: ruleId,
-        rule_label: RULE_LABELS[ruleId] || ruleId,
+        rule_label: ruleLabelOf(ruleId, nodeOutputs),
+        ...(nodeOutputs !== undefined ? { node_outputs: nodeOutputs } : {}),
         incident_type: type,
         type_label: INCIDENT_TYPES[type].label,
         transition: String(row.transition || '').toUpperCase(),
@@ -620,6 +705,7 @@ export async function incidentNightDates(req, res, next) {
     const days = clampInt(req.query?.days, 30, 1, 180);
     const today = malaysiaToday();
     const from = operationNightWindow(shiftIsoDate(today, -(days - 1))).from;
+    const ruleIds = await incidentRuleIdsFor(req);
 
     const rows = await sequelize.query(`
       SELECT
@@ -633,7 +719,7 @@ export async function incidentNightDates(req, res, next) {
       GROUP BY 1
       ORDER BY 1 DESC
     `, {
-      replacements: { from, rule_ids: FAULT_RULE_IDS },
+      replacements: { from, rule_ids: ruleIds },
       type: QueryTypes.SELECT,
     });
 
@@ -650,4 +736,5 @@ export async function incidentNightDates(req, res, next) {
   }
 }
 
+export { AUDIENCE_INCIDENT_RULE_IDS };
 export default { incidentNightMap, incidentNightTimeline, incidentNightDates };

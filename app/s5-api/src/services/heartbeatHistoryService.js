@@ -12,6 +12,9 @@ export function finalLanternState(values = {}) {
   if (String(values.power_loss_status || '').toUpperCase() === 'ACTIVE') return 'power_loss';
   if (String(values.lantern_fault_status || '').toUpperCase() === 'ACTIVE') return 'faulty';
   if (String(values.lantern_actual_state || '').toUpperCase() === 'OFF') return 'off';
+  // The engine could not tell lit from dark (15-20 W, or a current it does not
+  // trust): not a lit reading.
+  if (String(values.lantern_actual_state || '').toUpperCase() === 'UNKNOWN') return 'unknown';
   const brightness = finite(values.brightness ?? values.lantern_expected_pwm);
   return brightness !== null && brightness < 100 ? 'dim' : 'on';
 }

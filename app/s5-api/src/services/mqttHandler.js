@@ -18,6 +18,7 @@ import {
 import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluationService.js';
 import { evaluateAndPersistPowerLoss } from './blackoutService.js';
 import { appendHeartbeatHistory } from './heartbeatHistoryService.js';
+import { isLitByPower } from './engineLampBand.js';
 
 let mqttInitialized = false;
 const pendingDeleteAcks = new Map();
@@ -1075,7 +1076,8 @@ function deriveLanternOperationalState(values = {}) {
   const pwr = values.pwr !== null && values.pwr !== undefined ? Number(values.pwr) : Number(values.powerW);
   const irms = values.irms !== null && values.irms !== undefined ? Number(values.irms) : null;
   const hasPowerReading = Number.isFinite(pwr);
-  const isLampOn = hasPowerReading && pwr > 10;
+  // The engine's lamp band (engineLampBand.js), not a line of its own.
+  const isLampOn = hasPowerReading && isLitByPower(pwr);
   const expectedLampOn = expectedLampOnFromCommand(values);
   const mainsAvailable = explicitMainsAvailable(values);
   const measurementValidForFault =

@@ -9,20 +9,25 @@ import {
   getNodeStatusHistory,
   getNormalizedOverviewPoints,
   isSelmosConfigured,
+  isSelmosIngestEnabled,
   listConfiguredParliamentStatuses,
   normalizeSelmosNodeStatus,
   normalizeSelmosStatus,
   parseSelmosTimestampMs,
+  selmosIngestDisabledError,
   SELMOS_SOURCE_TIMEZONE_OFFSET,
 } from './selmosService.js';
 import {
   normalizeSelmosObservation,
-  RULE_CATALOG,
 } from './streetlightRuleEngineV2.js';
+import {
+  RULE_CATALOG,
+} from './streetlightRuleEngine.js';
 import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluationService.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
 import { isCanonicalOwnedNode } from '../config/canonicalOwnedNodes.js';
 import { fetchLatestCanonicalTelemetry } from './canonicalTelemetryService.js';
+import { isPlaceholderLanternId, usableLanternId } from '../utils/selmosLanternIdentity.js';
 
 let activeSync = null;
 let lastSyncResult = null;
@@ -439,7 +444,9 @@ export async function persistSelmosRawTelemetry(telemetry = {}, { nodeId, io = n
       await evaluateAndPersistStreetlightHeartbeat({
         canonical_v2: canonicalV2,
         data_source: 'SELMOS_DB',
-        lantern_id: existing?.lantern_id || resolvedNodeId,
+        // Never a placeholder ('DEFAULT', '1', ...): that would key this
+        // lantern's rule state onto a row thousands of others share.
+        lantern_id: usableLanternId(existing?.lantern_id, resolvedNodeId),
         node_id: resolvedNodeId,
         group_id: existing?.street_code || null,
         parlimen: existing?.parliament || null,
@@ -506,6 +513,9 @@ export async function syncSelmosRawTelemetryBatch({ source = 'scheduled', batchS
     error.status = 503;
     throw error;
   }
+  // Before the candidate query, not after: with ingestion off, every node
+  // would fail anyway and the sweep would only cost a table scan.
+  if (!isSelmosIngestEnabled()) throw selmosIngestDisabledError();
   if (activeRawTelemetrySweep) return activeRawTelemetrySweep;
 
   activeRawTelemetrySweep = (async () => {
@@ -603,7 +613,7 @@ export async function syncSelmosRawTelemetryBatch({ source = 'scheduled', batchS
             FROM streetlight_rule_states AS slrs
             WHERE upper(slrs.identity_key) = upper("SelmosNodeStatus"."node_id")
               AND slrs.status = 'ACTIVE'
-              AND slrs.active_rule_id IN ('R08', 'R09', 'R17')
+              AND slrs.active_rule_id IN ('R08', 'R09')
           ) THEN 0 ELSE 1 END`), 'ASC'],
           [SelmosNodeStatus.sequelize.literal('"raw_attempted_at" IS NOT NULL'), 'ASC'],
           ['raw_attempted_at', 'ASC'],
@@ -1082,7 +1092,7 @@ export async function evaluateSelmosStatusRows(latestRows = [], { io = null, now
       await evaluateAndPersistStreetlightHeartbeat({
         canonical_v2: canonicalV2,
         data_source: 'SELMOS_DB',
-        lantern_id: row.lantern_id || nodeId,
+        lantern_id: usableLanternId(row.lantern_id, nodeId),
         node_id: nodeId,
         group_id: row.street_code || null,
         parlimen: row.parliament || null,
@@ -1314,6 +1324,7 @@ export async function syncSelmosStatuses({ source = 'manual', io = null } = {}) 
     error.status = 503;
     throw error;
   }
+  if (!isSelmosIngestEnabled()) throw selmosIngestDisabledError();
 
   if (activeSync) return activeSync;
 
@@ -1579,7 +1590,9 @@ export async function getStoredSelmosOverviewPoints(query = {}, { includeDetails
     }
   }
 
-  const identities = [...new Set(points.flatMap((point) => [point.lantern_id, point.node_id])
+  // A placeholder lantern_id is not an identity (see selmosLanternIdentity).
+  const lanternKey = (point) => (isPlaceholderLanternId(point.lantern_id) ? null : point.lantern_id);
+  const identities = [...new Set(points.flatMap((point) => [lanternKey(point), point.node_id])
     .filter(Boolean).map((value) => String(value).trim().toUpperCase()))];
   const states = identities.length
     ? (identities.length > SELMOS_RULE_STATE_IN_THRESHOLD
@@ -1602,9 +1615,9 @@ export async function getStoredSelmosOverviewPoints(query = {}, { includeDetails
     }
   }
   return points.map((point) => {
-    const state = [point.lantern_id, point.node_id]
+    const state = [lanternKey(point), point.node_id]
       .map((value) => String(value || '').trim().toUpperCase())
-      .map((key) => byIdentity.get(key)).find(Boolean);
+      .map((key) => key && byIdentity.get(key)).find(Boolean);
     if (!state?.latest_decision) return point;
     const ruleId = state.active_rule_id || null;
     const rule = ruleId ? RULE_CATALOG[ruleId] : null;
@@ -1623,10 +1636,10 @@ export async function getStoredSelmosOverviewPoints(query = {}, { includeDetails
       fault_domain: active ? rule.domain : null,
       severity: active ? rule.severity : 'normal',
       priority: active ? rule.priority : null,
-      lantern_faulty: active && ['R08', 'R09', 'R17'].includes(ruleId),
-      lantern_fault_code: active && ['R08', 'R09', 'R17'].includes(ruleId) ? ruleId : null,
-      lantern_fault_label: active && ['R08', 'R09', 'R17'].includes(ruleId) ? rule.label : null,
-      lantern_fault_status: active && ['R08', 'R09', 'R17'].includes(ruleId) ? 'ACTIVE' : 'NORMAL',
+      lantern_faulty: active && ['R08', 'R09'].includes(ruleId),
+      lantern_fault_code: active && ['R08', 'R09'].includes(ruleId) ? ruleId : null,
+      lantern_fault_label: active && ['R08', 'R09'].includes(ruleId) ? rule.label : null,
+      lantern_fault_status: active && ['R08', 'R09'].includes(ruleId) ? 'ACTIVE' : 'NORMAL',
       power_loss_status: active && ruleId === 'R12' ? 'ACTIVE' : 'NORMAL',
       effective_command: state.latest_decision.effective_command,
       secondary_faults: state.latest_decision.secondary_faults || [],

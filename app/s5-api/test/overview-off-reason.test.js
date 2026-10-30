@@ -42,10 +42,13 @@ test('a stale reading\'s expectation is not taken as the timetable now', () => {
 });
 
 test('a current reading\'s own profile wins over the default window', () => {
-  // A group on a midnight-off profile, reporting now at 22:00.
-  const laterProfile = offPoint({ data_freshness: 'FRESH', expected_state: 'OFF' });
+  // A group on a midnight-off profile, reporting now at 22:00. The readings
+  // are dated inside the same window as the clock: a reading from the other
+  // side of 19:00 / 07:00 is judged by the window instead (next test file,
+  // power-up-carry-over.test.js).
+  const laterProfile = offPoint({ data_freshness: 'FRESH', expected_state: 'OFF', last_seen: '2026-09-29T13:50:00.000Z' });
   assert.equal(overviewOffReason(laterProfile, night), 'scheduled');
-  const stillExpectedOn = offPoint({ data_freshness: 'FRESH', expected_state: 'ON' });
+  const stillExpectedOn = offPoint({ data_freshness: 'FRESH', expected_state: 'ON', last_seen: '2026-09-29T01:50:00.000Z' });
   assert.equal(overviewOffReason(stillExpectedOn, daytime), null);
 });
 
@@ -101,4 +104,21 @@ test('lit and faulted lanterns get no OFF reason', () => {
   for (const status of ['on', 'dim', 'faulty', 'power_loss', 'supply_fault', 'day_burner', 'node_fault', 'sensor_fault']) {
     assert.equal(overviewOffReason(offPoint({ status }), daytime), null, status);
   }
+});
+
+// What 8F02's reading really carries: its own lamp command, OFF, in
+// expected_state. The timetable's answer travels separately.
+test('a fresh manual OFF is an override even though its lamp command reads OFF', () => {
+  const asReported = { ...heldOffByHand, expected_state: 'OFF', timetable_expected_on: true };
+  assert.equal(overviewOffReason(asReported, night), 'manual_override');
+});
+
+test('a fresh manual OFF while the timetable has it off is scheduled', () => {
+  const timetableOff = { ...heldOffByHand, expected_state: 'OFF', timetable_expected_on: false };
+  assert.equal(overviewOffReason(timetableOff, night), 'scheduled');
+});
+
+test('the timetable answer is not trusted for a stale reading', () => {
+  const staleNight = { ...heldOffByHand, data_freshness: 'STALE', timetable_expected_on: false };
+  assert.equal(overviewOffReason(staleNight, night), 'manual_override');
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  isVoltageSensorBlind,
   DEFAULT_V2_CONFIG,
   classifyStreetlightV2,
   correlateAreaBlackoutV2,
@@ -168,7 +169,11 @@ for (const [voltage, expectedRule] of [
   [119.9, 'R12'], [120, 'R10'], [205.99, 'R10'], [206, 'R02'], [260, 'R02'], [260.01, 'R11'],
 ]) {
   test(`voltage boundary ${voltage} V resolves to ${expectedRule}`, () => {
-    assert.equal(classify(base({ vrms: voltage, zcd: voltage < 120 ? 0 : 1 }), 'ON').primary_rule_id, expectedRule);
+    // Below 120 V with zero-cross 0 and no load is a power loss. With the lamp
+    // still drawing current it is the sensors (Node Fault Matrix 5), covered in
+    // node-fault-matrix.test.js.
+    const lossBand = voltage < 120 ? { zcd: 0, irms: 0.004, power_w: 0 } : { zcd: 1 };
+    assert.equal(classify(base({ vrms: voltage, ...lossBand }), 'ON').primary_rule_id, expectedRule);
   });
 }
 
@@ -312,9 +317,13 @@ test('R17 covers the R04 relay-stuck-closed symptom outside the daytime detectio
 });
 
 test('an active R04 resolves on the first normal heartbeat outside its updated daytime window', () => {
-  const active = reduceRuleLifecycle({}, classify(base({
-    source_timestamp: '2026-08-13T01:59:59.000Z', power_w: 40, irms: 0.2, off_ctrl: 0,
-  }), 'OFF', { now: '2026-08-13T02:00:01.000Z' }));
+  // Three daytime readings in a row confirm it (DEFAULT_V2_CONFIG.confirmCount).
+  let active = {};
+  for (const second of ['57', '58', '59']) {
+    active = reduceRuleLifecycle(active, classify(base({
+      source_timestamp: `2026-08-13T01:59:${second}.000Z`, power_w: 40, irms: 0.2, off_ctrl: 0,
+    }), 'OFF', { now: '2026-08-13T02:00:01.000Z' }));
+  }
   assert.equal(active.active_rule_id, 'R04');
 
   const resolved = reduceRuleLifecycle(active, classify(base({
@@ -404,8 +413,10 @@ test('parse-invalid and stale observations hold instead of classifying or cleari
   assert.equal(reduceRuleLifecycle(state, stale).clear_count, 2);
 });
 
-test('lantern lifecycle confirms and clears on the first valid matching normal heartbeat', () => {
+test('lantern lifecycle confirms on the first fault heartbeat and clears on the first lit reading', () => {
   assert.equal(DEFAULT_V2_CONFIG.confirmCount, 1);
+  assert.equal(DEFAULT_V2_CONFIG.clearCount, 1);
+  assert.equal(DEFAULT_V2_CONFIG.lanternClearCount, 1);
   let state = {};
   for (let index = 0; index < DEFAULT_V2_CONFIG.confirmCount; index += 1) {
     const timestamp = `2026-08-13T11:59:${String(40 + index).padStart(2, '0')}.000Z`;
@@ -422,7 +433,80 @@ test('lantern lifecycle confirms and clears on the first valid matching normal h
   assert.equal(state.action, 'resolved');
 });
 
-test('R08/R09 clear with R01, R02/R03, but not an unrelated mismatch', () => {
+// confirmCount above 1 (SL_V2_CONFIRM_COUNT) -- the default is 1, but the
+// machinery stays configurable and was used at 3 for a few hours on 2026-10-02.
+const THREE = { confirmCount: 3 };
+const darkAt = (second) => classify(base({ source_timestamp: `2026-08-13T11:58:${String(second).padStart(2, '0')}.000Z`, power_w: 5, irms: 0.01 }), 'ON');
+const litAt = (second) => classify(base({ source_timestamp: `2026-08-13T11:58:${String(second).padStart(2, '0')}.000Z` }), 'ON');
+
+test('with a count of 3, one or two fault heartbeats are only a candidate; the third raises the fault', () => {
+  let state = reduceRuleLifecycle({}, darkAt(10), THREE);
+  assert.equal(state.status, 'CANDIDATE');
+  assert.equal(state.active_rule_id, null);
+  assert.equal(state.candidate_rule_id, 'R08');
+  assert.equal(state.candidate_count, 1);
+  assert.equal(state.action, 'counted');
+  state = reduceRuleLifecycle(state, darkAt(20), THREE);
+  assert.equal(state.candidate_count, 2);
+  assert.equal(state.active_rule_id, null);
+  state = reduceRuleLifecycle(state, darkAt(30), THREE);
+  assert.equal(state.active_rule_id, 'R08');
+  assert.equal(state.status, 'ACTIVE');
+  assert.equal(state.action, 'activated');
+  // One normal heartbeat clears it.
+  state = reduceRuleLifecycle(state, litAt(40), THREE);
+  assert.equal(state.active_rule_id, null);
+  assert.equal(state.action, 'resolved');
+});
+
+test('with a count of 3, a normal heartbeat in between restarts the count', () => {
+  let state = reduceRuleLifecycle({}, darkAt(10), THREE);
+  state = reduceRuleLifecycle(state, darkAt(20), THREE);
+  state = reduceRuleLifecycle(state, litAt(30), THREE);
+  assert.equal(state.candidate_rule_id, null);
+  assert.equal(state.candidate_count, 0);
+  assert.equal(state.status, 'NORMAL');
+  state = reduceRuleLifecycle(state, darkAt(40), THREE);
+  state = reduceRuleLifecycle(state, darkAt(50), THREE);
+  assert.equal(state.active_rule_id, null, 'two in a row after the break are not enough');
+  state = reduceRuleLifecycle(state, darkAt(55), THREE);
+  assert.equal(state.active_rule_id, 'R08');
+});
+
+test('with a count of 3, an unusable heartbeat neither counts towards the fault nor breaks the run', () => {
+  let state = reduceRuleLifecycle({}, darkAt(10), THREE);
+  state = reduceRuleLifecycle(state, darkAt(20), THREE);
+  const invalid = classify(base({ source_timestamp: '2026-08-13T11:58:25.000Z', parse_ok: false }), 'ON');
+  state = reduceRuleLifecycle(state, invalid, THREE);
+  assert.equal(state.action, 'quality_held');
+  assert.equal(state.candidate_count, 2);
+  state = reduceRuleLifecycle(state, darkAt(30), THREE);
+  assert.equal(state.active_rule_id, 'R08');
+});
+
+test('with a count of 3, a different fault restarts the count for the new rule', () => {
+  const lowVoltageAt = (second) => classify(base({ source_timestamp: `2026-08-13T11:58:${String(second).padStart(2, '0')}.000Z`, vrms: 180 }), 'ON');
+  let state = reduceRuleLifecycle({}, darkAt(10), THREE);
+  state = reduceRuleLifecycle(state, darkAt(20), THREE);
+  state = reduceRuleLifecycle(state, lowVoltageAt(30), THREE);
+  assert.equal(state.candidate_rule_id, 'R10');
+  assert.equal(state.candidate_count, 1);
+  assert.equal(state.active_rule_id, null);
+});
+
+test('with a count of 3, an active fault is replaced only after three heartbeats of the new one', () => {
+  const noPowerAt = (second) => classify(base({ source_timestamp: `2026-08-13T11:58:${String(second).padStart(2, '0')}.000Z`, vrms: 0, irms: 0, power_w: 0, zcd: 0 }), 'ON', { expected_on: true });
+  let state = { active_rule_id: 'R08', status: 'ACTIVE', last_source_timestamp: '2026-08-13T11:58:00.000Z' };
+  state = reduceRuleLifecycle(state, noPowerAt(10), THREE);
+  state = reduceRuleLifecycle(state, noPowerAt(20), THREE);
+  assert.equal(state.active_rule_id, 'R08');
+  assert.equal(state.candidate_rule_id, 'R12');
+  state = reduceRuleLifecycle(state, noPowerAt(30), THREE);
+  assert.equal(state.active_rule_id, 'R12');
+  assert.equal(state.action, 'replaced');
+});
+
+test('R09 clears with R03; R08 clears only on a lit reading, never on a scheduled OFF', () => {
   const r09 = { active_rule_id: 'R09', status: 'ACTIVE', last_source_timestamp: '2026-08-13T11:59:40Z' };
   const normalDim = classify(base({ source_timestamp: '2026-08-13T11:59:41Z', power_w: 15, irms: 0.08 }), 'DIM');
   const r09Resolved = reduceRuleLifecycle(r09, normalDim);
@@ -431,20 +515,69 @@ test('R08/R09 clear with R01, R02/R03, but not an unrelated mismatch', () => {
   assert.equal(r09Resolved.action, 'resolved');
 
   // Node 9B31: an R08 fault latched while commanded ON, then the lantern is
-  // legitimately scheduled OFF and reports a clean R01 -- no fault symptom
-  // of any kind. That must clear the latch too, not just a matching R02.
+  // scheduled OFF and reports a clean R01. Until 2026-10-02 that cleared the
+  // latch; now a lamp fault stands until the lamp is seen lit above 20 W.
   const r08 = { active_rule_id: 'R08', status: 'ACTIVE', last_source_timestamp: '2026-08-13T11:59:40Z' };
   const off = classify(base({ source_timestamp: '2026-08-13T11:59:41Z', power_w: 0, irms: 0 }), 'OFF');
   assert.equal(off.primary_rule_id, 'R01');
-  const r08ResolvedViaOff = reduceRuleLifecycle(r08, off);
-  assert.equal(r08ResolvedViaOff.active_rule_id, null);
-  assert.equal(r08ResolvedViaOff.action, 'resolved');
+  const r08HeldOverOff = reduceRuleLifecycle(r08, off);
+  assert.equal(r08HeldOverOff.active_rule_id, 'R08');
+  assert.equal(r08HeldOverOff.action, 'recovery_mismatch_held');
 
-  // An unrelated rule (R03, DIM) is still not acceptable recovery evidence
-  // for an R08 (ON) fault -- only R01 or the exact matching R02 are.
+  // An unrelated rule (R03, DIM) is still not recovery evidence for R08.
   const r08Mismatch = reduceRuleLifecycle(r08, normalDim);
   assert.equal(r08Mismatch.active_rule_id, 'R08');
   assert.equal(r08Mismatch.action, 'recovery_mismatch_held');
+});
+
+// Operators' rule, 2026-10-02: a lamp fault is raised below 15 W and cleared
+// only above 20 W; 15-20 W changes nothing. Production carries no ON envelope,
+// so these classify without one.
+const onAt = (second, power_w, irms = 0.2) => classifyStreetlightV2(base({
+  source_timestamp: `2026-08-13T11:59:${second}.000Z`, power_w, irms,
+}), { now: NOW, command_result: { effective_command: 'ON', source: 'test', deterministic: true } });
+
+test('below 15 W is a lamp fault, from 15 W it is lit, and current no longer decides', () => {
+  assert.equal(onAt('10', 14.9).primary_rule_id, 'R08');
+  assert.equal(onAt('10', 15).primary_rule_id, 'R02');
+  assert.equal(onAt('10', 17).primary_rule_id, 'R02');
+  // 0.1 A at 230 V is about 21 W: a current term would have faulted the band.
+  assert.equal(onAt('10', 30, 0.09).primary_rule_id, 'R02');
+  assert.equal(onAt('10', 5, 0.3).primary_rule_id, 'R08');
+});
+
+test('an active lamp fault holds through 15-20 W and clears only above 20 W', () => {
+  let state = reduceRuleLifecycle({}, onAt('10', 5));
+  assert.equal(state.active_rule_id, 'R08');
+  for (const [second, power] of [['20', 15], ['25', 17.5], ['30', 20]]) {
+    state = reduceRuleLifecycle(state, onAt(second, power));
+    assert.equal(state.active_rule_id, 'R08', `${power} W must not clear`);
+    assert.equal(state.action, 'recovery_mismatch_held');
+  }
+  state = reduceRuleLifecycle(state, onAt('40', 20.5));
+  assert.equal(state.active_rule_id, null);
+  assert.equal(state.action, 'resolved');
+});
+
+test('a lantern without a fault stays normal in the 15-20 W band', () => {
+  const state = reduceRuleLifecycle({}, onAt('10', 17));
+  assert.equal(state.active_rule_id, null);
+  assert.equal(state.status, 'NORMAL');
+});
+
+test('the controller fault (R18) shares the 15 W and 20 W limits', () => {
+  const nodeHoldsOff = (second, power_w) => classifyStreetlightV2(base({
+    source_timestamp: `2026-08-13T11:59:${second}.000Z`, power_w, irms: 0.05, on_ctrl: 0, dim_ctrl: 0, off_ctrl: 1,
+  }), { now: NOW, command_result: { effective_command: 'ON', source: 'test', deterministic: true } });
+  let state = reduceRuleLifecycle({}, nodeHoldsOff('10', 14));
+  assert.equal(state.active_rule_id, 'R18');
+  state = reduceRuleLifecycle(state, onAt('20', 18));
+  assert.equal(state.active_rule_id, 'R18');
+  const off = classify(base({ source_timestamp: '2026-08-13T11:59:25Z', power_w: 0, irms: 0 }), 'OFF');
+  state = reduceRuleLifecycle(state, off);
+  assert.equal(state.active_rule_id, 'R18', 'a scheduled OFF does not clear it either');
+  state = reduceRuleLifecycle(state, onAt('30', 25));
+  assert.equal(state.active_rule_id, null);
 });
 
 test('non-lantern faults clear on the first valid normal heartbeat', () => {
@@ -638,19 +771,19 @@ test('R13 rejects a single R12, R05 clusters, below-ratio clusters, and offline-
   assert.equal(offline.evidence.offline_only_blocked, true);
 });
 
-test('R13 recovery is debounced and insufficient data cannot clear an active incident', () => {
+test('R13 clears on the first evaluation that no longer qualifies, and insufficient data cannot clear it', () => {
   const active = { status: 'ACTIVE', first_active_at: '2026-08-13T11:00:00Z', recovery_started_at: null };
   const held = reduceAreaLifecycleV2(active, { status: 'INSUFFICIENT_DATA', rule_id: null }, {}, NOW);
   assert.equal(held.status, 'ACTIVE');
   assert.equal(held.action, 'quality_held');
-  const pending = reduceAreaLifecycleV2(active, { status: 'NOT_CONFIRMED', rule_id: null }, {}, NOW);
-  assert.equal(pending.status, 'ACTIVE');
-  assert.equal(pending.action, 'recovery_pending');
-  const resolved = reduceAreaLifecycleV2({ ...active, recovery_started_at: '2026-08-13T11:57:59Z' }, {
-    status: 'NOT_CONFIRMED', rule_id: null,
-  }, {}, NOW);
+  assert.equal(DEFAULT_V2_CONFIG.r13RecoverySeconds, 0);
+  const resolved = reduceAreaLifecycleV2(active, { status: 'NOT_CONFIRMED', rule_id: null }, {}, NOW);
   assert.equal(resolved.status, 'RESOLVED');
   assert.equal(resolved.action, 'resolved');
+  // A recovery wait can still be configured.
+  const pending = reduceAreaLifecycleV2(active, { status: 'NOT_CONFIRMED', rule_id: null }, { r13RecoverySeconds: 120 }, NOW);
+  assert.equal(pending.status, 'ACTIVE');
+  assert.equal(pending.action, 'recovery_pending');
 });
 
 test('E2 telemetry with null ZCD classifies directly as R12 critical power loss', () => {
@@ -743,10 +876,10 @@ test('SELMOS derived power_loss/cut labels never force R12 (node 6426)', () => {
   }, streetlightConfigForSource('SELMOS_DB'));
 
   assert.equal(decision.quality.classifiable, true);
-  assert.equal(decision.primary_rule_id, null);
-  assert.equal(decision.status, 'HELD');
-  assert.equal(decision.fault_code, 'UNCLASSIFIED');
-  assert.notEqual(decision.severity, 'critical');
+  // Never R12. Since 2026-10-15 this reading is the voltage sensor (R05):
+  // 48.3 W at 0.362 A means ~177 V reached the lamp while the sensor read 17.
+  assert.notEqual(decision.primary_rule_id, 'R12');
+  assert.equal(decision.primary_rule_id, 'R05');
 });
 
 test('a latched R12 clears once a valid observation stops matching it', () => {
@@ -759,7 +892,9 @@ test('a latched R12 clears once a valid observation stops matching it', () => {
     last_source_timestamp: '2026-08-28T08:00:00.000Z',
   };
   const unmatched = classify(
-    base({ vrms: 16.99, irms: 0.362, power_w: 48.3, zcd: 1, source_timestamp: '2026-08-28T08:08:00.000Z' }),
+    // Low volts with mains seen and almost no current: matches no rule. (The
+    // 6426 reading, 0.362 A, is the voltage sensor since 2026-10-15.)
+    base({ vrms: 16.99, irms: 0.05, power_w: 1, zcd: 1, source_timestamp: '2026-08-28T08:08:00.000Z' }),
     'OFF',
     { now: '2026-08-28T08:10:00.000Z' },
   );
@@ -796,7 +931,9 @@ test('an unmatched observation does not clear an R08 lantern fault', () => {
     last_source_timestamp: '2026-08-28T08:00:00.000Z',
   };
   const unmatched = classify(
-    base({ vrms: 16.99, irms: 0.362, power_w: 48.3, zcd: 1, source_timestamp: '2026-08-28T08:08:00.000Z' }),
+    // Low volts with mains seen and almost no current: matches no rule. (The
+    // 6426 reading, 0.362 A, is the voltage sensor since 2026-10-15.)
+    base({ vrms: 16.99, irms: 0.05, power_w: 1, zcd: 1, source_timestamp: '2026-08-28T08:08:00.000Z' }),
     'OFF',
     { now: '2026-08-28T08:10:00.000Z' },
   );
@@ -804,3 +941,36 @@ test('an unmatched observation does not clear an R08 lantern fault', () => {
   assert.equal(next.active_rule_id, 'R08');
   assert.equal(next.action, 'recovery_mismatch_held');
 });
+
+test('0 V with current flowing and the zero-cross seeing mains is the voltage sensor (R05), not an unmatched reading', () => {
+  // 6B80, 14 Oct: 0 V / 0.93 A / ZCD 1 / vsensor 0, commanded ON at 19:15;
+  // 245 V / 191 W from 19:30.
+  const blind = classify(base({ vrms: 0, irms: 0.93, power_w: 0, zcd: 1, vsensor: 0 }), 'ON');
+  assert.equal(blind.primary_rule_id, 'R05');
+  assert.equal(classify(base({ vrms: 0, irms: 0.486, power_w: 0, zcd: 1, vsensor: 1 }), 'ON').primary_rule_id, 'R05', 'current alone proves it');
+  assert.notEqual(classify(base({ vrms: 0, irms: 0.02, power_w: 0, zcd: 1, vsensor: 0 }), 'ON').primary_rule_id, 'R05', 'the flag alone does not displace a dark lamp');
+  assert.notEqual(classify(base({ vrms: 0, irms: 0.02, power_w: 0, zcd: 0 }), 'ON').primary_rule_id, 'R05', 'no zero-cross: a power cut, not the sensor');
+
+  // The open R05 is kept by those readings, and cleared by the recovered one.
+  let state = reduceRuleLifecycle({}, classify(base({ source_timestamp: '2026-08-13T11:56:00Z', vrms: 0, irms: 0.93, power_w: 0, zcd: 1, vsensor: 0 }), 'ON'), { confirmCount: 1, clearCount: 1 });
+  assert.equal(state.active_rule_id, 'R05');
+  state = reduceRuleLifecycle(state, classify(base({ source_timestamp: '2026-08-13T11:57:30Z', vrms: 0, irms: 0.93, power_w: 0, zcd: 1, vsensor: 0 }), 'ON'), { confirmCount: 1, clearCount: 1 });
+  assert.equal(state.active_rule_id, 'R05', 'not cleared by the reading that shows it');
+  state = reduceRuleLifecycle(state, classify(base({ source_timestamp: '2026-08-13T11:59:00Z', vrms: 244.73, irms: 0.26, power_w: 60, zcd: 1, vsensor: 1 }), 'ON'), { confirmCount: 1, clearCount: 1 });
+  assert.equal(state.active_rule_id, null);
+});
+
+test('a real supply below 120 V is under-voltage; a sensor the power contradicts is the sensor', () => {
+  // C81E, 14 Oct 19:00: 108 V, 0.471 A, 30.9 W, sensor OK -- a brown-out.
+  const brownOut = classify(base({ vrms: 108.12, irms: 0.471, power_w: 30.9, pf: 0.61, zcd: 1, vsensor: 1 }), 'ON');
+  assert.equal(brownOut.primary_rule_id, 'R10');
+  assert.equal(isVoltageSensorBlind({ vrms: 108.12, irms: 0.471, power_w: 30.9, pf: 0.61, zcd: 1, vsensor: 1 }), false);
+  // Its 19:37 reading: 24.65 V, 1.163 A, the node flagging its own sensor.
+  assert.equal(classify(base({ vrms: 24.65, irms: 1.163, power_w: 12.2, zcd: 1, vsensor: 0 }), 'ON').primary_rule_id, 'R05');
+  // No sensor flag, but 48.3 W at 0.362 A needs ~177 V, not 17 (node 6426).
+  assert.equal(isVoltageSensorBlind({ vrms: 16.99, irms: 0.362, power_w: 48.3, pf: 0.754, zcd: 1 }), true);
+  // No mains seen, or no current: neither.
+  assert.equal(isVoltageSensorBlind({ vrms: 0, irms: 0.5, power_w: 0, zcd: 0 }), false);
+  assert.notEqual(classify(base({ vrms: 108, irms: 0.02, power_w: 1, zcd: 1, vsensor: 1 }), 'ON').primary_rule_id, 'R10', 'no current, nothing to judge the supply by');
+});
+

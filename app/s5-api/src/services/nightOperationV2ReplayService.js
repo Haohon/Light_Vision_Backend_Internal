@@ -89,7 +89,7 @@ export function normalizeHistoricalSelmosHeartbeat(row = {}) {
 export function nightlyStateForRule(ruleId) {
   if (['R01', 'R02', 'R03'].includes(ruleId)) return 'normal';
   if (ruleId === 'R04') return 'day_burner';
-  if (['R05', 'R07', 'R19'].includes(ruleId)) return 'sensor_fault';
+  if (['R07', 'R19'].includes(ruleId)) return 'sensor_fault';
   if (['R06', 'R16', 'R17', 'R18', 'R20'].includes(ruleId)) return 'node_fault';
   if (['R08', 'R09'].includes(ruleId)) return 'lantern_fault';
   // R10 is a warning, not a fault, and RULE_CATALOG.R10 has always said so
@@ -101,6 +101,10 @@ export function nightlyStateForRule(ruleId) {
   // supply fault. A sagging supply is worth chasing, but it is not the lantern
   // failing, and it must not sit in the same bucket as R11/R15.
   if (ruleId === 'R10') return 'warning';
+  // Node Degraded (27 Oct): the node reported a failed command while its lamp
+  // obeyed -- a warning, with its own line on the night report.
+  // So is the failed voltage sensor since 29 Oct (R05, device fault layer 3).
+  if (['R05', 'R21', 'R22'].includes(ruleId)) return 'warning';
   if (['R11', 'R15'].includes(ruleId)) return 'supply_fault';
   if (ruleId === 'R12') return 'critical';
   if (ruleId === 'R13') return 'blackout';

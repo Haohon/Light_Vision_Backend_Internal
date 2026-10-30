@@ -28,6 +28,8 @@ import ActiveProfileAttempt from './ActiveProfileAttempt.js';
 import LanternCommandExpectation from './LanternCommandExpectation.js';
 import LanternFaultState from './LanternFaultState.js';
 import LanternPowerLossState from './LanternPowerLossState.js';
+import LanternState from './LanternState.js';
+import LanternStateTransition from './LanternStateTransition.js';
 import BlackoutState from './BlackoutState.js';
 import NightOperationLanternDaily from './NightOperationLanternDaily.js';
 import SelmosNodeStatus from './SelmosNodeStatus.js';
@@ -85,6 +87,8 @@ export {
   LanternCommandExpectation,
   LanternFaultState,
   LanternPowerLossState,
+  LanternState,
+  LanternStateTransition,
   BlackoutState,
   NightOperationLanternDaily,
   SelmosNodeStatus,

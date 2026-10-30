@@ -38,8 +38,18 @@ services:
       # one of them was held as heartbeat_stale and never classified. See the
       # note on selmosStaleSeconds in streetlightRuleEngineV2.js.
       SL_V2_SELMOS_STALE_SECONDS: "10800"
+      # Every detector: 1 reading raises a fault, 1 clears it. A lamp fault
+      # is raised below 15 W and cleared only above 20 W; 15-20 W changes
+      # nothing (operators' rule, 2026-10-02). These match the code defaults.
+      SL_V2_CONFIRM_COUNT: "1"
       SL_V2_CLEAR_COUNT: "1"
       SL_V2_LANTERN_CLEAR_COUNT: "1"
+      SL_V2_R08_POWER_MAX_EXCLUSIVE: "15"
+      SL_V2_LANTERN_CLEAR_POWER_MIN_EXCLUSIVE: "20"
+      POWER_LOSS_ACTIVATION_READINGS: "1"
+      POWER_LOSS_RESOLUTION_READINGS: "1"
+      BLACKOUT_ACTIVATION_EVALUATIONS: "1"
+      BLACKOUT_RESOLUTION_EVALUATIONS: "1"
     depends_on:
       postgres:
         condition: service_healthy

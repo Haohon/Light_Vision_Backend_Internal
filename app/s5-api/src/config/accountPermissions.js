@@ -11,6 +11,7 @@ export const ACCOUNT_ROLES = {
     description: 'Operational oversight with configuration and reporting access.',
     permissions: [
       'map.view',
+      'map.diagnostics',
       'statistics.view',
       'assets.view',
       'assets.manage',
@@ -32,6 +33,7 @@ export const ACCOUNT_ROLES = {
     description: 'Day-to-day monitoring and incident response access.',
     permissions: [
       'map.view',
+      'map.diagnostics',
       'statistics.view',
       'assets.view',
       'maintenance.view',
@@ -51,6 +53,7 @@ export const ACCOUNT_ROLES = {
     session_policy: 'continuous',
     permissions: [
       'map.view',
+      'map.diagnostics',
       'statistics.view',
       'assets.view',
       'maintenance.view',
@@ -59,12 +62,36 @@ export const ACCOUNT_ROLES = {
       'account.view',
     ],
   },
+  // DBKL's own staff: the live map as the public sees the service -- lanterns
+  // ON, OFF and the dispatchable issues (Site issue, Lantern fault, Day
+  // burner). Without map.diagnostics the map treats controller and sensor
+  // diagnostics (R05/R06/R07/R16/R17/R19/R20) as normal lanterns and shows no warnings
+  // (R10): see hideDiagnosticsOnPoint in analyticsController.js.
+  dbkl: {
+    id: 'dbkl',
+    label: 'DBKL',
+    description: 'Read-only monitoring and reporting. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
+    // Read-only, like viewer, minus Schedules (2026-10-01, at the user's
+    // request). map.diagnostics since 26 Oct (user: DBKL sees all issues).
+    permissions: [
+      'map.view',
+      'map.diagnostics',
+      'statistics.view',
+      'assets.view',
+      'maintenance.view',
+      'incidents.view',
+      'reports.view',
+      'account.view',
+      'account.edit',
+    ],
+  },
   viewer: {
     id: 'viewer',
     label: 'Viewer',
     description: 'Read-only monitoring and reporting access.',
     permissions: [
       'map.view',
+      'map.diagnostics',
       'statistics.view',
       'assets.view',
       'maintenance.view',
@@ -77,7 +104,9 @@ export const ACCOUNT_ROLES = {
 };
 
 export const ACCOUNT_PERMISSION_GROUPS = [
-  { module: 'Live Map', permissions: ['map.view'] },
+  // map.diagnostics: see controller/sensor diagnostics and warnings on the
+  // live map. Every role has it except DBKL.
+  { module: 'Live Map', permissions: ['map.view', 'map.diagnostics'] },
   { module: 'Statistics', permissions: ['statistics.view'] },
   { module: 'Assets', permissions: ['assets.view', 'assets.manage'] },
   { module: 'Maintenance', permissions: ['maintenance.view', 'maintenance.manage'] },
@@ -101,4 +130,12 @@ export function hasAccountPermission(user, permission) {
 
 export function publicRoleDefinitions() {
   return Object.values(ACCOUNT_ROLES).map((role) => ({ ...role }));
+}
+
+// Whether the live map should show controller/sensor diagnostics and warnings
+// to this account. No account (the warm cron, a scripted call) keeps the full
+// view, which is what every cache below was built for.
+export function seesMapDiagnostics(user) {
+  if (!user) return true;
+  return hasAccountPermission(user, 'map.diagnostics');
 }

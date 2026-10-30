@@ -44,7 +44,7 @@ const observation = (timestamp, values = {}) => ({
 test('night replay confirms a V2 fault, clears it, and retains the worst night outcome', () => {
   const readings = [];
   for (let index = 0; index < 3; index += 1) {
-    readings.push(observation(`2026-08-13T11:0${index}:00.000Z`, { power_w: 5, irms: 0.01 }));
+    readings.push(observation(`2026-08-13T11:0${index}:00.000Z`, { power_w: 10, irms: 0.14 }));
   }
   for (let index = 3; index < 8; index += 1) {
     readings.push(observation(`2026-08-13T11:0${index}:00.000Z`));
@@ -87,8 +87,8 @@ test('with three readings to raise, one valid fault heartbeat is only pending co
 
 test('with three readings to raise, fault heartbeats that never reach three in a row are pending, not unclassified', () => {
   const replay = replayNightlyV2Node(node('ON'), [
-    observation('2026-08-13T11:00:00.000Z', { power_w: 5, irms: 0.01 }),
-    observation('2026-08-13T11:01:00.000Z', { power_w: 5, irms: 0.01 }),
+    observation('2026-08-13T11:00:00.000Z', { power_w: 10, irms: 0.14 }),
+    observation('2026-08-13T11:01:00.000Z', { power_w: 10, irms: 0.14 }),
     observation('2026-08-13T11:02:00.000Z'),
   ], THREE_READINGS);
   const record = nightlyReplayRecord(replay);

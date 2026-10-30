@@ -220,10 +220,11 @@ function latestSeenFor({ heartbeat, otbr, device }) {
   return null;
 }
 
-function makeDeviceRow({ pole = null, asset = null, device, heartbeat }) {
+function makeDeviceRow({ pole = null, asset = null, device, heartbeat, gateway = null }) {
   const loc = bestLocation({ pole, device, heartbeat });
   const health = ftdHealth(device, heartbeat);
-  const parlimen = pole?.parlimen || device.parlimen || null;
+  // The device's own parliament, else its gateway's (models/Device.js).
+  const parlimen = pole?.parlimen || device.parlimen || gateway?.parlimen || null;
   return {
     row_id: `device:${device.eui64}`,
     source: pole ? 'inventory' : 'device',
@@ -711,6 +712,7 @@ export async function getInventoryDashboard(req, res, next) {
     const deviceByLantern = new Map(devices.filter((d) => d.lantern_id).map((d) => [normUpper(d.lantern_id), d]));
     const otbrByEui = new Map(nodeOtbrs.filter((o) => o.eui64).map((o) => [normHex(o.eui64), o]));
     const otbrByLantern = new Map(nodeOtbrs.filter((o) => o.lantern_id).map((o) => [normUpper(o.lantern_id), o]));
+    const otbrById = new Map(otbrs.map((o) => [o.otbr_id, o]));
     const usedDevices = new Set();
     const usedOtbrs = new Set();
     const rows = [];
@@ -722,7 +724,9 @@ export async function getInventoryDashboard(req, res, next) {
         null;
       if (device) {
         usedDevices.add(normHex(device.eui64));
-        rows.push(makeDeviceRow({ pole, asset, device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null }));
+        rows.push(makeDeviceRow({
+          pole, asset, device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null, gateway: otbrById.get(device.otbr_id),
+        }));
         return;
       }
 
@@ -741,7 +745,9 @@ export async function getInventoryDashboard(req, res, next) {
     devices.forEach((device) => {
       const key = normHex(device.eui64);
       if (usedDevices.has(key)) return;
-      rows.push(makeDeviceRow({ device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null }));
+      rows.push(makeDeviceRow({
+        device, heartbeat: hbByNode.get(normUpper(device.node_id)) || null, gateway: otbrById.get(device.otbr_id),
+      }));
     });
 
     nodeOtbrs.forEach((otbr) => {

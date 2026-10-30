@@ -10,6 +10,7 @@ import { normalizeTsMs } from '../utils/time.js';
 import { queryStatusSummaryForAliases } from './heartbeatStatusSummaryService.js';
 import { evaluateAndPersistStreetlightHeartbeat } from './streetlightLiveEvaluationService.js';
 import { evaluateAndPersistPowerLoss } from './blackoutService.js';
+import { isLitByPower } from './engineLampBand.js';
 
 dotenv.config();
 
@@ -84,7 +85,8 @@ function evaluateLanternHealth(data) {
   const expectedLampOn = expectedLampOnFromCommand(data, ackCode);
   const mainsAvailable = explicitMainsAvailable(data);
   const hasPowerReading = Number.isFinite(pwr);
-  const isLampOn = hasPowerReading && pwr > 10;
+  // The engine's lamp band (engineLampBand.js), not a line of its own.
+  const isLampOn = hasPowerReading && isLitByPower(pwr);
   const measurementValidForFault =
     expectedLampOn === true &&
     mainsAvailable === true &&

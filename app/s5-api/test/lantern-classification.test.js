@@ -99,7 +99,9 @@ test('null expected PWM at night keeps a powered lantern out of day-burning', ()
   assert.equal(state.dayBurning, false);
 });
 
-test('null expected PWM at midday allows a 191 W day burner', () => {
+// Until 23 Oct the overview re-judged a day burner from the raw reading on a
+// copy of the R04 row. A day burner is now the rule engine's R04 alone.
+test('a row the engine has not judged is never a day burner, even lit at midday', () => {
   const referenceDate = new Date('2026-07-22T04:00:00.000Z');
   const state = classifyLanternVisualizationRow({
     has_lantern_data: true,
@@ -114,7 +116,7 @@ test('null expected PWM at midday allows a 191 W day burner', () => {
   }, referenceDate);
   assert.equal(state.expectedOn, false);
   assert.equal(state.actualOn, true);
-  assert.equal(state.dayBurning, true);
+  assert.equal(state.dayBurning, false);
 });
 
 test('an OFF timetable does not mark a powered lantern as day-burning outside the R04 window', () => {
@@ -330,7 +332,7 @@ test('live overview corrects stale NORMAL rules from the latest direct power', (
     off_ctrl: 0,
     reported_time: '2026-08-13T02:00:01.000Z',
     is_online: true,
-  }), 'day_burning');
+  }), 'on', 'lit by its reading; a day burner is the engine\'s R04 alone (23 Oct)');
 });
 
 test('a committed live update changes the overview cache namespace immediately', () => {
@@ -399,37 +401,28 @@ test('SELMOS OFF at full dim and low power is a lantern fault', () => {
   assert.equal(hasLanternLoadFault({ final_status: 'off', dim: 100, active_power: 35 }), false);
 });
 
-test('SELMOS fault lifecycle activates after two distinct readings', () => {
+// Every detector raises on 1 reading and clears on 1 (2026-10-02).
+test('SELMOS fault lifecycle activates on the first reading and ignores a duplicate', () => {
   const first = nextSelmosFaultTransition({}, {
     status: 'faulty',
     refresh_time: '2026-07-22T14:00:00.000Z',
   });
-  assert.equal(first.active_code, null);
-  assert.equal(first.candidate_count, 1);
+  assert.equal(first.active_code, 'LF-SELMOS');
+  assert.equal(first.action, 'activated');
 
   const withTimestamp = { ...first, last_heartbeat_ts_ms: Date.parse('2026-07-22T14:00:00.000Z') };
   const duplicate = nextSelmosFaultTransition(withTimestamp, {
     status: 'faulty',
     refresh_time: '2026-07-22T14:00:00.000Z',
   });
-  assert.equal(duplicate.candidate_count, 1);
-
-  const second = nextSelmosFaultTransition(withTimestamp, {
-    status: 'faulty',
-    refresh_time: '2026-07-22T14:15:00.000Z',
-  });
-  assert.equal(second.active_code, 'LF-SELMOS');
-  assert.equal(second.action, 'activated');
+  assert.equal(duplicate.action, 'held');
 });
 
-test('SELMOS fault lifecycle resolves after three normal readings', () => {
-  let state = { active_code: 'LF-SELMOS', status: 'ACTIVE', normal_count: 0 };
-  for (let index = 1; index <= 3; index += 1) {
-    state = nextSelmosFaultTransition(state, {
-      status: 'on',
-      refresh_time: `2026-07-22T14:${String(index * 15).padStart(2, '0')}:00.000Z`,
-    });
-  }
+test('SELMOS fault lifecycle resolves on the first normal reading', () => {
+  const state = nextSelmosFaultTransition({ active_code: 'LF-SELMOS', status: 'ACTIVE', normal_count: 0 }, {
+    status: 'on',
+    refresh_time: '2026-07-22T14:15:00.000Z',
+  });
   assert.equal(state.active_code, null);
   assert.equal(state.action, 'resolved');
 });
@@ -457,15 +450,16 @@ test('blackout activity uses the configured one-hour telemetry window', () => {
   );
 });
 
-test('a qualifying SELMOS bulk snapshot activates its blackout group immediately', () => {
-  const transition = nextSelmosBlackoutTransition(
-    { status: 'RESOLVED', activation_count: 0 },
-    { total: 11, affected: 9 }
-  );
+test('a qualifying SELMOS bulk snapshot activates its blackout group immediately, one clear snapshot resolves it', () => {
+  let transition = { status: 'RESOLVED', activation_count: 0 };
+  transition = nextSelmosBlackoutTransition(transition, { total: 11, affected: 9 });
   assert.equal(transition.status, 'ACTIVE');
   assert.equal(transition.action, 'activated');
   assert.equal(transition.affected_count, 9);
   assert.equal(transition.denominator_count, 11);
+  const cleared = nextSelmosBlackoutTransition(transition, { total: 11, affected: 1 });
+  assert.equal(cleared.status, 'RESOLVED');
+  assert.equal(cleared.action, 'resolved');
 });
 
 test('a SELMOS group below the 75 percent threshold is not activated', () => {
@@ -626,7 +620,7 @@ test('the morning reset drops last night\'s retained lit state', () => {
   // standing faults, which is the behaviour the state/freshness split exists
   // to stop.
   for (const [ruleId, expected] of [
-    ['R17', 'faulty'], ['R08', 'faulty'], ['R11', 'supply_fault'],
+    ['R18', 'node_fault'], ['R08', 'faulty'], ['R11', 'supply_fault'],
     ['R15', 'supply_fault'], ['R06', 'node_fault'], ['R05', 'sensor_fault'],
   ]) {
     assert.equal(
@@ -793,18 +787,19 @@ test('data freshness is reported separately from lantern state', () => {
 test('the issue-scoped point payload carries exactly what the issue counters count', () => {
   // The full map requests points_scope=issues and the drill-in reads the full
   // scoped snapshot. When the two disagreed about what an issue is, the same
-  // area reported a different issue count at each zoom level. R17
+  // area reported a different issue count at each zoom level. R18
   // (RELAY_STUCK_CLOSED) was the concrete case: counted in status_counts,
   // filtered out of the payload by a rule-id allowlist that stopped at R16.
   const relayStuckClosed = {
     status: overviewStatusForFeature({
       classification_authority: 'streetlight_rule_engine_v2',
       lifecycle_status: 'ACTIVE',
-      active_rule_id: 'R17',
+      active_rule_id: 'R18',
     }),
   };
-  assert.equal(relayStuckClosed.status, 'faulty');
-  assert.equal(overviewStatusCountBucket(relayStuckClosed.status), 'lantern_fault');
+  // One meaning per rule (user, 22 Oct): R18 is the controller's, Node Degraded.
+  assert.equal(relayStuckClosed.status, 'node_fault');
+  assert.equal(overviewStatusCountBucket(relayStuckClosed.status), 'node_fault');
   assert.equal(isOverviewIssuePoint(relayStuckClosed), true);
 
   // Every status the counters bucket as an issue must be transferred, and
@@ -823,7 +818,7 @@ test('the issue-scoped point payload carries exactly what the issue counters cou
     status: resolveOverviewLanternStatus({
       classification_authority: 'streetlight_rule_engine_v2',
       lifecycle_status: 'ACTIVE',
-      active_rule_id: 'R17',
+      active_rule_id: 'R18',
       latest_update_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
     }, 'stale'),
   }), true);

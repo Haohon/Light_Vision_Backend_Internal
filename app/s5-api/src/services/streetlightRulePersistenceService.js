@@ -4,10 +4,13 @@ import CanonicalNodeObservation from '../models/CanonicalNodeObservation.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
 import {
+  LANTERN_FAULT_RULE_IDS,
   RULE_CATALOG,
-  classifyStreetlightV2,
-  reduceRuleLifecycle,
-} from './streetlightRuleEngineV2.js';
+  classifyStreetlight,
+  isCurrentRuleset,
+  reduceStreetlightLifecycle,
+} from './streetlightRuleEngine.js';
+import { holdsFault, rebuildRuleState } from './rulesetReconciliationService.js';
 
 const identityFor = (observation = {}, context = {}) => String(
   context.identity_key || context.lantern_id || observation.node_id || ''
@@ -63,7 +66,7 @@ async function findExistingObservation(identityKey, observation, transaction) {
   return CanonicalNodeObservation.findOne({ where, transaction });
 }
 
-function activeDecision(decision, transition) {
+export function activeDecision(decision, transition) {
   const activeRuleId = transition.active_rule_id || null;
   const activeRule = activeRuleId ? RULE_CATALOG[activeRuleId] : null;
   return {
@@ -72,8 +75,12 @@ function activeDecision(decision, transition) {
     lifecycle_action: transition.action,
     active_rule_id: activeRuleId,
     confirmed: activeRuleId !== null,
-    lantern_faulty: ['R08', 'R09', 'R17'].includes(activeRuleId),
+    lantern_faulty: LANTERN_FAULT_RULE_IDS.includes(activeRuleId),
     active_rule: activeRule ? { rule_id: activeRuleId, ...activeRule } : null,
+    // The workbook's coexisting faults and per-rule latches: the next reading
+    // of this lantern resumes from them (streetlightRuleEngine).
+    secondary_rule_ids: transition.secondary_rule_ids ?? [],
+    workbook_lifecycle: transition.workbook_lifecycle ?? null,
   };
 }
 
@@ -114,7 +121,9 @@ export function describeStreetlightClassificationChange(previous = {}, transitio
 }
 
 async function appendTransitionEvents({ identityKey, observation, observationId, decision, previous, transition, transaction }) {
-  const occurredAt = decision.evaluated_at || new Date();
+  // When the reading reached us, so a fault worked through from a backlog is
+  // filed in the hour it happened (rule engine's evaluationClock).
+  const occurredAt = decision.as_of || decision.evaluated_at || new Date();
   const common = {
     identity_key: identityKey,
     node_id: observation.node_id || null,
@@ -171,13 +180,23 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
       );
     }
 
-    const decision = classifyStreetlightV2(observation, context, config);
-    const [state] = await StreetlightRuleState.findOrCreate({
+    const decision = classifyStreetlight(observation, context, config);
+    const [state, ruleStateCreated] = await StreetlightRuleState.findOrCreate({
       where: { identity_key: identityKey },
       defaults: { identity_key: identityKey, node_id: observation.node_id, data_source: observation.data_source },
       transaction,
     });
     await state.reload({ transaction, lock: transaction.LOCK.UPDATE });
+    // Never resume from latches an older ruleset raised (user, 22 Oct: the
+    // new engine always on top). A lantern still holding faults from another
+    // ruleset is first rebuilt by the current one from its stored readings --
+    // the same rebuild the start-up reconciliation runs -- and this reading is
+    // applied on top of that.
+    if (!reevaluateStored && !ruleStateCreated && !isCurrentRuleset(state.rule_version)
+      && holdsFault(state.get({ plain: true }))) {
+      await rebuildRuleState(state, { transaction, now: new Date() });
+      await state.reload({ transaction });
+    }
     const previous = state.get({ plain: true });
     const engineChanged = duplicateObservation && (
       reevaluateStored
@@ -194,7 +213,7 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
       : previous;
     const transition = duplicateHeld
       ? { ...previous, action: 'duplicate_held' }
-      : reduceRuleLifecycle(lifecycleInput, decision, config);
+      : reduceStreetlightLifecycle(lifecycleInput, decision, config);
     const classificationChange = describeStreetlightClassificationChange(
       previous,
       transition,
@@ -222,7 +241,7 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
         candidate_count: Number(transition.candidate_count || 0),
         clear_count: Number(transition.clear_count || 0),
         first_active_at: ['activated', 'replaced'].includes(transition.action)
-          ? new Date(decision.evaluated_at) : transition.action === 'resolved' ? null : state.first_active_at,
+          ? new Date(decision.as_of || decision.evaluated_at) : transition.action === 'resolved' ? null : state.first_active_at,
         last_source_timestamp: transition.last_source_timestamp || state.last_source_timestamp,
         last_evaluated_at: transition.last_evaluated_at || decision.evaluated_at,
         rule_version: transition.rule_version || decision.engine_version,
@@ -233,6 +252,9 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
 
     return {
       observation_id: storedObservation.id,
+      // The engine had never seen this identity: its first reading ever,
+      // which is when a new node was first heard (lanternStateService).
+      rule_state_created: ruleStateCreated === true,
       duplicate_observation: duplicateObservation,
       reclassified_for_ruleset_change: engineChanged,
       classification_changed: Boolean(classificationChange),

@@ -1,3 +1,5 @@
+import { DEVICE_CLOCK_AHEAD_TOLERANCE_MS } from '../utils/deviceClock.js';
+
 const finite = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
@@ -33,15 +35,40 @@ export const NORMALIZER_VERSION = 'SL_CANONICAL_V2_1';
 export const DEFAULT_V2_CONFIG = Object.freeze({
   version: RULE_ENGINE_VERSION,
   voltageLossMaxExclusive: 120,
+  // Below this a voltage reading with current flowing is the sensor, not the
+  // supply: no lamp draws 0.1 A from under 10 V (isVoltageSensorBlind).
+  voltageSensorBlindMaxExclusive: envNumber('SL_V2_VOLTAGE_SENSOR_BLIND_MAX', 10),
   voltageLowMaxExclusive: 206,
   voltageHighMaxInclusive: 260,
   powerOffMaxInclusive: 10,
-  // R08 row: "Pwr < 12 W" — a dedicated cutoff, distinct from R01's 10 W
-  // OFF-state threshold, so an ON-commanded lantern drawing 10-12 W still
-  // trips the lantern fault instead of silently passing as R02.
-  r08PowerMaxExclusive: envNumber('SL_V2_R08_POWER_MAX_EXCLUSIVE', 12),
+  // Lamp fault with a dead band, the operators' rule since 2026-10-02:
+  //   below 15 W  -> R08 (or R18), raised on the first such reading
+  //   15-20 W     -> no change: raises nothing and clears nothing
+  //   above 20 W  -> the only reading that clears an active R08/R18
+  // The workbook's "Pwr < 12 W" raised and cleared on one boundary, so a lamp
+  // drawing about 12 W flipped between fault and normal from one reading to
+  // the next. Power alone decides: the old "or Irms < 0.1 A" term was a second,
+  // higher cutoff in disguise (0.1 A at 230 V is about 21 W), which would have
+  // raised faults inside the 15-20 W band.
+  r08PowerMaxExclusive: envNumber('SL_V2_R08_POWER_MAX_EXCLUSIVE', 15),
+  lanternClearPowerMinExclusive: envNumber('SL_V2_LANTERN_CLEAR_POWER_MIN_EXCLUSIVE', 20),
   currentOffMaxInclusive: 0.010,
   currentOnMinInclusive: 0.100,
+  /*
+   * Node Fault Matrix (user, 19 Oct): the current sensor tells a relay that
+   * did not close from a lamp that does not light. Measured 19 Oct, commanded
+   * ON at a healthy voltage: lit lanterns 0.23-0.92 A (p1-p99, median 0.75 A);
+   * dark ones whose driver is powered 0.08-0.22 A; nothing connected at all
+   * (relay open, or the sensor dead) under 0.02 A.
+   */
+  currentNoLoadMaxExclusive: envNumber('SL_V2_CURRENT_NO_LOAD_MAX', 0.02),
+  // How long a current sensor may go without reading a lit lamp before one
+  // reading nothing is "cannot be verified" rather than a relay failed OFF.
+  currentSensorAliveWindowMs: envNumber('SL_V2_CURRENT_SENSOR_ALIVE_DAYS', 7) * 24 * 60 * 60 * 1000,
+  // Power from the current when the voltage sensor is faulty (matrix 4 and 5):
+  // a supply voltage injected for it, and a lit LED driver's power factor.
+  nominalSupplyVolts: envNumber('SL_V2_NOMINAL_SUPPLY_VOLTS', 240),
+  derivedPowerFactor: envNumber('SL_V2_DERIVED_POWER_FACTOR', 0.97),
   // V_LOW_CLEAR / V_HIGH_CLEAR from the parameter registry. These add 5 V of
   // hysteresis so R10/R11 cannot clear the instant Vrms touches the assert
   // boundary again, which the registry calls out as chatter prevention.
@@ -50,10 +77,33 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   malaysiaUtcOffsetMinutes: 480,
   dayBurnerDetectionStartHour: 9,
   operationWindowStartHour: 18,
+  /*
+   * How many CONSECUTIVE valid heartbeats must name a rule before it is
+   * accepted; one normal heartbeat clears it (clearCount, lanternClearCount).
+   * 1: the first fault reading raises the fault. It was 3 for a few hours on
+   * 2026-10-02, then the operators chose 1 again and widened the lamp-fault
+   * threshold instead (15 W to raise, above 20 W to clear -- see
+   * r08PowerMaxExclusive). Every detector follows this one setting: the
+   * power-cut alarm and group blackout (blackoutClassifier.js), the nightly
+   * E2 override, and the SELMOS lifecycles.
+   *
+   * Above 1, "consecutive" is what reduceRuleLifecycle enforces: a normal or
+   * unmatched reading, or a reading naming a different fault, restarts the
+   * count; an unusable one (stale, unparseable, incomplete) neither counts nor
+   * restarts it.
+   */
   confirmCount: Math.max(1, envNumber('SL_V2_CONFIRM_COUNT', 1)),
   clearCount: Math.max(1, envNumber('SL_V2_CLEAR_COUNT', 1)),
   lanternClearCount: Math.max(1, envNumber('SL_V2_LANTERN_CLEAR_COUNT', 1)),
   staleSeconds: Math.max(1, envNumber('SL_V2_STALE_SECONDS', 300)),
+  /*
+   * How far ahead of our clock a reading's own stamp may be and still be
+   * judged: the shared device-clock figure (src/utils/deviceClock.js), the
+   * same one the normalizer below uses to decide whether to trust a device
+   * clock at all. Not configurable on purpose -- the gate and the normalizer
+   * disagreeing is what held D1A8's 19:27:30 power-up on 21 Oct.
+   */
+  clockAheadToleranceSeconds: DEVICE_CLOCK_AHEAD_TOLERANCE_MS / 1000,
   /*
    * SELMOS is POLLED, so a reading is already minutes old when it reaches us
    * and this ceiling decides how old is too old to classify at all. It was one
@@ -78,7 +128,11 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   r13MinAffected: Math.max(1, envNumber('SL_V2_R13_MIN_AFFECTED', 3)),
   r13MinRatio: Math.max(0, Math.min(1, envNumber('SL_V2_R13_MIN_RATIO', 0.70))),
   r13CorrelationSeconds: Math.max(1, envNumber('SL_V2_R13_CORRELATION_SECONDS', 30)),
-  r13RecoverySeconds: Math.max(1, envNumber('SL_V2_R13_RECOVERY_SECONDS', 120)),
+  // 0: an area blackout clears on the first evaluation that no longer
+  // qualifies, as every fault clears on one normal reading (was 120 s). R13
+  // has no confirmation count of its own because it is built only from
+  // CONFIRMED R12s, each already confirmCount readings in a row.
+  r13RecoverySeconds: Math.max(0, envNumber('SL_V2_R13_RECOVERY_SECONDS', 0)),
   r13RequireFeederEvidence: process.env.SL_V2_R13_REQUIRE_FEEDER_EVIDENCE === 'true',
   gpsFaultEnabled: process.env.SL_V2_R06_ENABLED !== 'false',
   gpsFaultRequiresDim: process.env.SL_V2_R06_REQUIRES_DIM !== 'false',
@@ -128,13 +182,18 @@ export function isExplicitPowerCutAck(value) {
 }
 
 export const RULE_CATALOG = Object.freeze({
+  // Severity follows the Node Fault Matrix (user, 19 Oct): critical = the node
+  // needs urgent replacement (R18: control failed OFF, or lighting that cannot
+  // be verified); warning = the lantern still works (R04/R17 day burner, R05
+  // voltage sensor, R07 zero-cross). R05/R07 rank below the lamp and relay
+  // faults (35), so a sensor fault no longer hides one.
   R01: { label: 'NORMAL_OFF', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
   R02: { label: 'NORMAL_ON', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
   R03: { label: 'NORMAL_DIM', category: 'NORMAL', health: 'NORMAL', domain: null, severity: 'info', priority: 100 },
-  R04: { label: 'DAY_BURNER', category: 'LANTERN_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'major', priority: 30 },
-  R05: { label: 'AC_VOLTAGE_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'critical', priority: 10 },
+  R04: { label: 'DAY_BURNER', category: 'LANTERN_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'warning', priority: 30 },
+  R05: { label: 'AC_VOLTAGE_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'warning', priority: 35 },
   R06: { label: 'GPS_TIME_FAILED', category: 'NODE_FAULT', health: 'NODE_FAULT', domain: 'timing', severity: 'minor', priority: 40 },
-  R07: { label: 'ZCD_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'critical', priority: 10 },
+  R07: { label: 'ZCD_SENSOR_FAULT', category: 'NODE_FAULT', health: 'SENSOR_FAULT', domain: 'sensor', severity: 'warning', priority: 35 },
   R08: { label: 'LANTERN_FAULT_ON', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_controller', severity: 'major', priority: 20 },
   R09: { label: 'LANTERN_FAULT_DIM', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_driver', severity: 'major', priority: 20 },
   // Under-voltage is a WARNING, not a fault: a lantern on a sagging supply is
@@ -156,10 +215,10 @@ export const RULE_CATALOG = Object.freeze({
   R13: { label: 'BLACKOUT', category: 'AREA_FAULT', health: 'CRITICAL', domain: 'supply', severity: 'critical', priority: 1 },
   R14: { label: 'POLE_LEANING_IMPACT', category: 'ASSET_FAULT', health: 'ASSET_FAULT', domain: 'asset', severity: 'major', priority: 20 },
   R15: { label: 'AC_UNSTABLE_FLICKER', category: 'POWER_FAULT', health: 'SUPPLY_FAULT', domain: 'power_quality', severity: 'major', priority: 20 },
-  R17: { label: 'RELAY_STUCK_CLOSED', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_controller', severity: 'major', priority: 20 },
+  R17: { label: 'RELAY_STUCK_CLOSED', category: 'LANTERN_FAULT', health: 'FAULTY', domain: 'lantern_or_controller', severity: 'warning', priority: 20 },
   // R08's symptom with the controller's own output bits saying it never
   // switched the lamp on -- see the R08 branch in classifyStreetlightV2.
-  R18: { label: 'NODE_NOT_SWITCHING_ON', category: 'NODE_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'major', priority: 20 },
+  R18: { label: 'NODE_NOT_SWITCHING_ON', category: 'NODE_FAULT', health: 'NODE_FAULT', domain: 'node_controller', severity: 'critical', priority: 20 },
 });
 
 function parseHexByte(value) {
@@ -494,6 +553,12 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
 
   const receivedAt = options.receivedAt ?? new Date();
   const transportMs = finite(options.kafkaTimestampMs) ?? new Date(receivedAt).getTime();
+  // Received = when the reading reached our Kafka broker, not when our consumer
+  // got round to it. Behind a backlog those were hours apart (19 Oct: 6AE8's
+  // 07:14:28 reading stored as received 10:36:41), and every reader of this
+  // field -- Last Seen, ONLINE, Fresh telemetry, history -- took the lantern
+  // for one heard minutes ago. Both clocks are ours, so this trusts no device.
+  const arrivedAt = Math.min(transportMs, new Date(receivedAt).getTime());
   const deviceTimestampRaw = raw.device_timestamp ?? null;
   const reconstructed = reconstructDeviceTimestamp(deviceTimestampRaw, transportMs);
 
@@ -504,7 +569,7 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
   // outright, so a fast clock would silently mute the node entirely.
   const deviceClockUsable = reconstructed !== null
     && reconstructed.distance <= 36 * 60 * 60 * 1000
-    && reconstructed.ahead <= 120_000;
+    && reconstructed.ahead <= DEVICE_CLOCK_AHEAD_TOLERANCE_MS;
   const sourceTimestamp = iso(deviceClockUsable ? reconstructed.ms : transportMs);
   const timestampSource = deviceClockUsable ? 'device' : 'transport';
 
@@ -550,7 +615,7 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
       source: 'CANONICAL_HEARTBEAT_V1',
       raw: { ...raw },
       sourceTimestamp,
-      receivedAt,
+      receivedAt: Number.isFinite(arrivedAt) ? new Date(arrivedAt) : receivedAt,
       parseOk: errors.length === 0,
       parseErrors: errors,
     }),
@@ -629,6 +694,71 @@ function isExplicitPowerCutObservation(observation = {}) {
     || isExplicitPowerCutAck(observation.ack_code_raw);
 }
 
+/*
+ * The moment a reading is judged at: when it reached our Kafka broker
+ * (`transport_timestamp`, the message's CreateTime), never later than `now`.
+ * Only canonical readings carry one; every other source is judged at `now`,
+ * as before.
+ *
+ * The time our own consumer then takes to get to the message says nothing
+ * about the lantern. From 18 Oct the consumer ran hours behind at night
+ * (median lag 3.5 h by 04:00), so judged at processing time almost every
+ * reading was held `heartbeat_stale` and never classified: 6A33's 19:02:30 E2
+ * reached Kafka at 19:02:35 and us at 19:14:42, raised no R12, and the lantern
+ * never showed as a supply loss. Judged at processing time, a backlog would
+ * also be read against the wrong timetable (a 06:50 lit reading handled at
+ * 09:00 is not a day burner) and stamped in the wrong hour.
+ */
+export function evaluationClock(observation = {}, now = new Date()) {
+  const nowMs = new Date(now).getTime();
+  const deliveredMs = new Date(observation?.transport_timestamp || NaN).getTime();
+  if (Number.isFinite(deliveredMs) && Number.isFinite(nowMs) && deliveredMs <= nowMs) {
+    return new Date(deliveredMs);
+  }
+  return new Date(now);
+}
+
+/*
+ * E1 (power up) and E2 (power cut) are sent while the supply comes or goes:
+ * their registers are a moment's, and latched (an E2 reads 0 V with ZCD still
+ * 1). They say nothing about the node's sensors, so no sensor or relay verdict
+ * is drawn from them. On 19 Oct 155 of 162 active R05 voltage-sensor faults
+ * were E2 messages.
+ */
+export function isSupplyTransientAck(observation = {}) {
+  const ack = String(observation.ack_code_label ?? observation.ack_code_raw ?? '').trim().toUpperCase();
+  return ack === 'E1' || ack === 'E2';
+}
+
+// The node's own AC detection says there is no mains. Measured 19 Oct: never
+// 0 at a healthy voltage (2,038 readings, 60 lanterns, 30 h).
+export function nodeSeesNoMains(observation = {}) {
+  return finite(observation.ac_status) === 0 || finite(observation.ac_present) === 0;
+}
+
+/*
+ * Whether this lantern's current sensor is known to work: it read a lit lamp
+ * within the window, or there is not yet a full window of history to say it
+ * has not ('ALIVE'). 'UNVERIFIED' only after a full window with none: a sensor
+ * that always reads 0 and a relay that never closes look the same reading by
+ * reading, and only that history tells them apart (matrix 2 against 7/8).
+ */
+export function currentSensorVerdict(history = null, atMs = Date.now(), suppliedConfig = {}) {
+  const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
+  if (!history) return 'ALIVE';
+  const window = config.currentSensorAliveWindowMs;
+  const watchMs = new Date(history.watch_since || NaN).getTime();
+  if (!Number.isFinite(watchMs) || !Number.isFinite(atMs) || atMs - watchMs < window) return 'ALIVE';
+  const aliveMs = new Date(history.alive_at || NaN).getTime();
+  return Number.isFinite(aliveMs) && atMs - aliveMs <= window ? 'ALIVE' : 'UNVERIFIED';
+}
+
+// Power from the current alone, for a node whose voltage sensor is faulty.
+function derivedPowerFor(irms, config) {
+  if (irms === null) return null;
+  return Math.round(irms * config.nominalSupplyVolts * config.derivedPowerFactor * 10) / 10;
+}
+
 function qualityFor(observation, config, now) {
   const parseErrors = Array.isArray(observation?.parse_errors) ? observation.parse_errors : [];
   const missingZcdOnly = parseErrors.length > 0 && parseErrors.every((error) => error === 'missing_or_invalid:zcd');
@@ -641,7 +771,12 @@ function qualityFor(observation, config, now) {
   }
   const observedMs = new Date(observation.source_timestamp || 0).getTime();
   const nowMs = new Date(now).getTime();
-  if (!Number.isFinite(observedMs) || observedMs > nowMs || nowMs - observedMs > config.staleSeconds * 1000) {
+  // Stale = already old when it reached us, not old by the time we got to it.
+  // A future stamp is still measured against the real clock, allowing for a
+  // node clock that runs a little ahead of ours.
+  const deliveredMs = evaluationClock(observation, now).getTime();
+  const aheadMs = config.clockAheadToleranceSeconds * 1000;
+  if (!Number.isFinite(observedMs) || observedMs > nowMs + aheadMs || deliveredMs - observedMs > config.staleSeconds * 1000) {
     return { status: 'STALE', reason: 'heartbeat_stale', classifiable: false };
   }
   return { status: 'VALID', reason: 'valid', classifiable: true };
@@ -734,6 +869,7 @@ function isOperationWindow(value, config) {
 export function classifyStreetlightV2(observation = {}, context = {}, suppliedConfig = {}) {
   const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
   const now = context.now ?? new Date();
+  const asOf = evaluationClock(observation, now);
   const quality = qualityFor(observation, config, now);
   const commandResult = context.command_result ?? resolveEffectiveCommand(context.command_evidence);
   const effectiveCommand = commandResult.effective_command;
@@ -742,6 +878,9 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     config_version: config.version,
     normalizer_version: observation.schema_version ?? null,
     evaluated_at: iso(now),
+    // When the reading reached us (see evaluationClock): the time windows are
+    // judged at it, and a fault it raises is stamped with it.
+    as_of: iso(asOf),
     source_timestamp: observation.source_timestamp ?? null,
     // Distinct from source_timestamp (the device-reported clock, which two
     // separate heartbeats can legitimately share). Lets the lifecycle
@@ -756,12 +895,24 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     quality,
     effective_command: effectiveCommand,
     command_evidence: commandResult,
+    // Reported, not used by any rule: the map's OFF breakdown needs it to
+    // tell a lamp held off by hand (ctrl_mode 1) from one switched off by its
+    // schedule, and the rule state is where a new reading reaches the map.
+    ctrl_mode: finite(observation.ctrl_mode),
+    // Reported, not used by any rule: the map copies a newer reading onto its
+    // cached point from here, and without it the point kept the power factor
+    // of an older reading (applyNewerReadingTelemetry).
+    pf: finite(observation.pf),
+    // Reported, not used by any rule: the 19:00 carry-over recognises an S3
+    // node's evening E1/H1/H2 by it (powerUpCarryOverService.js).
+    ack_code: observation.ack_code_label ?? null,
     thresholds: {
       voltage_loss_max_exclusive: config.voltageLossMaxExclusive,
       voltage_low_max_exclusive: config.voltageLowMaxExclusive,
       voltage_high_max_inclusive: config.voltageHighMaxInclusive,
       power_off_max_inclusive: config.powerOffMaxInclusive,
       r08_power_max_exclusive: config.r08PowerMaxExclusive,
+      lantern_clear_power_min_exclusive: config.lanternClearPowerMinExclusive,
       current_off_max_inclusive: config.currentOffMaxInclusive,
       current_on_min_inclusive: config.currentOnMinInclusive,
     },
@@ -783,16 +934,40 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   const electricalEvidence = { vrms, irms, power_w: power, zcd, effective_command: effectiveCommand };
 
   const isPowerCut = isExplicitPowerCutObservation(observation);
+  // Node Fault Matrix: no sensor verdict from a supply transient, nor against
+  // the node's own "no mains".
+  const sensorsJudgeable = !isSupplyTransientAck(observation) && !nodeSeesNoMains(observation);
+  // A lamp drawing current proves the supply is there, whatever the voltage
+  // and zero-cross registers say (matrix 5).
+  const loadProvesMains = sensorsJudgeable && irms !== null && irms >= config.currentOnMinInclusive;
 
-  if (vrms >= 0 && vrms < config.voltageLossMaxExclusive && zcd === 1
+  if (sensorsJudgeable && vrms >= 0 && vrms < config.voltageLossMaxExclusive && zcd === 1
     && irms < config.currentOffMaxInclusive && effectiveCommand === 'OFF') {
     candidates.push(candidate('R05', electricalEvidence));
+  } else if (!isPowerCut && sensorsJudgeable && isVoltageSensorBlind(observation, config)) {
+    /*
+     * The voltage sensor is wrong while the lamp draws current
+     * (isVoltageSensorBlind), whatever the lamp was commanded. 6B80 on 14 Oct:
+     * 0 V, 0.93 A, ZCD 1, vsensor 0, commanded ON, then 245 V / 191 W from
+     * 19:30. Before, this matched no rule, and an unmatched reading counts
+     * towards clearing: it cleared 6B80's open R05 and left its rule state
+     * UNKNOWN. With no current the lamp may be dark, so the vsensor flag alone
+     * does not raise R05 (priority 10) over a real lamp fault.
+     */
+    // Matrix 4: the current carries on; power is derived from it with an
+    // injected supply voltage.
+    candidates.push(candidate('R05', {
+      ...electricalEvidence,
+      vsensor: bit(observation.vsensor),
+      derived_power_w: derivedPowerFor(irms, config),
+      nominal_supply_v: config.nominalSupplyVolts,
+    }));
   }
   // Spec section 4 assigns 206 V and 260 V to the normal-voltage region, so R07
   // must own both boundaries inclusively. Using strict inequalities left a
   // lantern at exactly 206.0 V or 260.0 V with ZCD=0 unclassified, because the
   // lamp-state branch below also excludes zcd === 0.
-  if (vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive && zcd === 0) {
+  if (sensorsJudgeable && vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive && zcd === 0) {
     candidates.push(candidate('R07', electricalEvidence));
   }
   // Workbook R12 / acceptance case T01: Vrms < 120 V AND ZCD = 0. The only
@@ -803,7 +978,17 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   // the lantern is also drawing no current) or, as with node 6426, telemetry
   // that matches no rule and must stay unclassified rather than be promoted to
   // CRITICAL.
-  if ((vrms < config.voltageLossMaxExclusive && zcd === 0) || isPowerCut) {
+  if (!isPowerCut && vrms !== null && vrms < config.voltageLossMaxExclusive && zcd === 0 && loadProvesMains) {
+    // Matrix 5: voltage sensor and zero-cross both degraded, the lamp still
+    // drawing current. Not a power loss (the supply is there) -- the R12 below
+    // used to take it as one.
+    candidates.push(candidate('R05', {
+      ...electricalEvidence,
+      zcd_degraded: true,
+      derived_power_w: derivedPowerFor(irms, config),
+      nominal_supply_v: config.nominalSupplyVolts,
+    }));
+  } else if ((vrms < config.voltageLossMaxExclusive && zcd === 0) || isPowerCut) {
     // Outside the lit window the feeder is de-energised on schedule, so this
     // exact reading -- no volts, no zero-cross, often an explicit E2 ack -- is
     // the switch-off, not an outage. Measured over 7 days, 126 of 187 R12
@@ -862,6 +1047,13 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   }
   if (!isPowerCut && vrms >= config.voltageLossMaxExclusive && vrms < config.voltageLowMaxExclusive) {
     candidates.push(candidate('R10', electricalEvidence));
+  } else if (!isPowerCut && vrms >= 0 && vrms < config.voltageLossMaxExclusive && zcd === 1
+    && irms >= config.currentOnMinInclusive && !isVoltageSensorBlind(observation, config)) {
+    // A real supply below 120 V: the zero-cross sees mains, the lamp draws
+    // current and the sensor agrees with the power (C81E, 108 V / 30.9 W).
+    // Under-voltage, not a power cut (the supply is there) and not the sensor.
+    // It used to match no rule, which counts towards clearing a fault.
+    candidates.push(candidate('R10', { ...electricalEvidence, below_loss_band: true }));
   }
   if (!isPowerCut && vrms > config.voltageHighMaxInclusive) {
     candidates.push(candidate('R11', electricalEvidence));
@@ -898,7 +1090,10 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     candidates.push(candidate('R15', context.flicker_evidence));
   }
 
-  const healthyVoltage = vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive && (zcd === 1 || zcd === null);
+  // The lamp is judged on voltage and current. A zero-cross reading 0 at a
+  // healthy voltage is R07 above, but the lamp is still lit or not (matrix 6:
+  // normal lighting maintained), so it no longer hides the lamp's state.
+  const healthyVoltage = vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
   if (healthyVoltage && effectiveCommand === 'OFF') {
     const r04Voltage = vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
     // Workbook rules table, R04 row: 206 <= Vrms <= 260, Pwr > 10 W,
@@ -927,7 +1122,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // on 2026-09-03 at 245.45 V / 0.727 A / 172.8 W, commanded OFF, displaying
     // as a plain healthy ON lantern because zcd was null rather than exactly 1.
     const relayFailureConfirmed = offCtrl === 0;
-    if (isDayBurnerDetectionWindow(now, config)
+    if (isDayBurnerDetectionWindow(asOf, config)
       && r04Voltage
       && (zcd === 1 || zcd === null)
       && power > config.powerOffMaxInclusive
@@ -959,7 +1154,8 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
   }
   if (healthyVoltage && effectiveCommand === 'ON') {
     const envelope = insideEnvelope(observation, context.on_envelope);
-    const drawsNoLampLoad = power < config.r08PowerMaxExclusive || irms < config.currentOnMinInclusive;
+    // Power alone, below r08PowerMaxExclusive (15 W): see DEFAULT_V2_CONFIG.
+    const drawsNoLampLoad = power < config.r08PowerMaxExclusive;
     // R18: commanded ON and dark, but the node's own status byte says it is
     // holding the lamp OFF -- OFF output asserted, neither the ON nor the DIM
     // output. The lamp was never switched, so nothing about it has been tested
@@ -981,12 +1177,31 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
       && finite(observation.off_ctrl) === 1;
     const nodeOutputsReported = ['on_ctrl', 'dim_ctrl', 'off_ctrl']
       .every((key) => finite(observation[key]) !== null);
+    // Nothing connected at all: under 0.02 A the driver is not powered, so the
+    // relay did not close (matrix 2) -- or the current sensor is dead and
+    // nothing can be told (7/8). Its history decides which.
+    const noLoad = irms !== null && irms < config.currentNoLoadMaxExclusive;
     if (drawsNoLampLoad && nodeHoldsLampOff) {
       candidates.push(candidate('R18', {
         ...electricalEvidence,
         on_ctrl: 0,
         dim_ctrl: 0,
         off_ctrl: 1,
+        // The driver is powered: the relay closed, and the output holds the
+        // lamp dark (58 of 112 on 19 Oct).
+        relay_closed: irms !== null && irms >= config.currentNoLoadMaxExclusive,
+      }));
+    } else if (drawsNoLampLoad && noLoad && nodeOutputsReported && !isSupplyTransientAck(observation)) {
+      const readingMs = new Date(observation.source_timestamp || now).getTime();
+      const sensor = currentSensorVerdict(context.current_sensor, readingMs, config);
+      candidates.push(candidate('R18', {
+        ...electricalEvidence,
+        on_ctrl: finite(observation.on_ctrl),
+        dim_ctrl: finite(observation.dim_ctrl),
+        off_ctrl: finite(observation.off_ctrl),
+        no_load: true,
+        relay_failed_off: sensor === 'ALIVE',
+        current_unverified: sensor === 'UNVERIFIED',
       }));
     } else if (drawsNoLampLoad || envelope === false) {
       // Recorded so an R08 that could not see the node's outputs can be told
@@ -995,8 +1210,10 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
         ...electricalEvidence,
         node_outputs_reported: nodeOutputsReported,
       }));
-    } else if (envelope === true || (envelope === null
-      && power >= config.r08PowerMaxExclusive && irms >= config.currentOnMinInclusive)) {
+    } else if (envelope === true || (envelope === null && power >= config.r08PowerMaxExclusive)) {
+      // From 15 W the lamp is lit as far as raising a fault goes. Whether this
+      // reading also CLEARS an active R08/R18 is the lifecycle's call, which
+      // needs more than 20 W (lanternClearPowerMinExclusive).
       candidates.push(candidate('R02', electricalEvidence));
     }
   }
@@ -1047,6 +1264,46 @@ export function isUninformedR08Decision(decision = {}) {
     && decision.evidence?.node_outputs_reported === false;
 }
 
+// The same pair seen from the confirmation count: one symptom, two possible
+// causes, so a run of "commanded ON, dark" readings is one run whichever of the
+// two each reading names. With confirmCount above 1, counting R08 and R18
+// separately would restart the confirmation every time a SELMOS lantern
+// alternated bulk and full rows, and would make an already-confirmed dark
+// lantern wait for more readings just to be relabelled.
+const SAME_SYMPTOM_RULES = new Set(['R08', 'R18']);
+const sameSymptom = (left, right) => Boolean(left) && (
+  left === right || (SAME_SYMPTOM_RULES.has(left) && SAME_SYMPTOM_RULES.has(right))
+);
+
+/*
+ * A low voltage reading (under 120 V) while mains is seen (zero-cross 1) and
+ * the lamp draws current is one of two things:
+ *
+ *   the voltage sensor is wrong -- the node flags its own sensor (vsensor 0),
+ *     the reading is near 0 V (6B80: 0 V, 0.93 A), or the power the meter
+ *     measured needs far more voltage than the sensor reads (node 6426:
+ *     48.3 W at 0.362 A, pf 0.754, means ~177 V; the sensor read 17 V);
+ *   the supply really is low -- the sensor works and the power agrees with it
+ *     (C81E on 14 Oct: 108 V, 0.471 A, 30.9 W, vsensor 1, a brown-out all
+ *     evening at 101-125 V).
+ *
+ * The first is R05, the controller's sensor (a node fault); the second R10,
+ * under-voltage (a site issue). Shared with lanternStateService, so the map's
+ * ON/OFF and the fault rules read the same reading the same way.
+ */
+export function isVoltageSensorBlind(reading = {}, suppliedConfig = {}) {
+  const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
+  const vrms = finite(reading.vrms);
+  const irms = finite(reading.irms);
+  if (vrms === null || irms === null || vrms < 0 || vrms >= config.voltageLossMaxExclusive) return false;
+  if (bit(reading.zcd) !== 1 || irms < config.currentOnMinInclusive) return false;
+  if (bit(reading.vsensor) === 0 || vrms < config.voltageSensorBlindMaxExclusive) return true;
+  const power = finite(reading.power_w ?? reading.power);
+  const pf = finite(reading.pf);
+  const impliedVoltage = power !== null && power > 5 ? power / (irms * (pf !== null && pf > 0.2 && pf <= 1 ? pf : 1)) : null;
+  return impliedVoltage !== null && impliedVoltage >= config.voltageLossMaxExclusive && vrms < impliedVoltage / 2;
+}
+
 export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig = {}) {
   const config = { ...DEFAULT_V2_CONFIG, ...suppliedConfig };
   const observedMs = new Date(decision.source_timestamp || 0).getTime();
@@ -1089,7 +1346,8 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
 
   const ruleId = decision.primary_rule_id;
   const activeRuleId = current.active_rule_id ?? null;
-  const requiredLanternRecoveryRule = activeRuleId === 'R08'
+  // R18 is R08's symptom (commanded ON, dark), so it needs the same proof.
+  const requiredLanternRecoveryRule = ['R08', 'R18'].includes(activeRuleId)
     ? 'R02'
     : activeRuleId === 'R09'
       ? 'R03'
@@ -1108,12 +1366,25 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
       candidateCount = 0;
       status = 'ACTIVE';
       action = 'updated';
+    } else if (activeRuleId && sameSymptom(ruleId, activeRuleId)) {
+      // The symptom is already confirmed; this reading only names its cause
+      // more precisely, so it relabels the fault at once.
+      nextActive = ruleId;
+      candidateRuleId = null;
+      candidateCount = 0;
+      status = 'ACTIVE';
+      action = 'replaced';
     } else {
-      candidateCount = candidateRuleId === ruleId ? candidateCount + 1 : 1;
-      candidateRuleId = ruleId;
+      const continuesRun = sameSymptom(candidateRuleId, ruleId);
+      candidateCount = continuesRun ? candidateCount + 1 : 1;
+      // An R08 that could not see the node's outputs continues an R18 run
+      // without relabelling it, as it would not displace an active R18.
+      candidateRuleId = continuesRun && candidateRuleId === 'R18' && isUninformedR08Decision(decision)
+        ? 'R18'
+        : ruleId;
       status = activeRuleId ? 'ACTIVE' : 'CANDIDATE';
       if (candidateCount >= config.confirmCount) {
-        nextActive = ruleId;
+        nextActive = candidateRuleId;
         candidateRuleId = null;
         candidateCount = 0;
         status = 'ACTIVE';
@@ -1124,13 +1395,22 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     candidateRuleId = null;
     candidateCount = 0;
     status = 'ACTIVE';
-    // R01 (properly OFF, no fault symptom) is also acceptable recovery
-    // evidence for an R08/R09 lantern fault, not only the exact matching
-    // R02/R03. Without this, a lantern that was faulty while commanded ON
-    // and is later legitimately scheduled OFF stays latched at "ACTIVE"
-    // until it next happens to be commanded ON again and passes cleanly --
-    // which can be hours away -- even though R01 already shows no anomaly.
-    if (requiredLanternRecoveryRule && ruleId !== requiredLanternRecoveryRule && ruleId !== 'R01') {
+    // A lamp fault clears only on a reading that shows the lamp lit: R02
+    // drawing more than lanternClearPowerMinExclusive (20 W) for R08/R18, R03
+    // for R09. Operators' rule, 2026-10-02. A reading at 15-20 W is R02 for
+    // raising purposes but proves nothing about the repair, so it holds.
+    //
+    // A scheduled OFF (R01) no longer clears either. It used to, so that a
+    // lantern found dark at night was not left latched until the next
+    // evening -- which in practice wiped nearly every lamp fault at the 07:00
+    // switch-off, before a day crew could see it. The fault now stands until
+    // the lamp is seen lit.
+    const recoveryPower = finite(decision.evidence?.power_w);
+    const lampSeenLit = ruleId === requiredLanternRecoveryRule && (
+      requiredLanternRecoveryRule !== 'R02'
+      || (recoveryPower !== null && recoveryPower > config.lanternClearPowerMinExclusive)
+    );
+    if (requiredLanternRecoveryRule && !lampSeenLit) {
       clearCount = 0;
       action = 'recovery_mismatch_held';
     } else {
@@ -1170,7 +1450,7 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
       clearCount += 1;
       const clearThreshold = requiredLanternRecoveryRule
         ? config.lanternClearCount
-        : activeRuleId === 'R04' && isOperationWindow(decision.evaluated_at, config)
+        : activeRuleId === 'R04' && isOperationWindow(decision.as_of ?? decision.evaluated_at, config)
           ? 1
           : config.clearCount;
       if (clearCount >= clearThreshold) {

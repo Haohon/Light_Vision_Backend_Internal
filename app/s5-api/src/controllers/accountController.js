@@ -5,11 +5,14 @@ import {
   createSessionToken,
   hashPassword,
   normalizeUsername,
+  readSessionToken,
+  sessionTokenFromRequest,
   setSessionCookie,
   validatePassword,
   validateUsername,
   verifyPassword,
 } from '../utils/accountAuth.js';
+import { revokeSession } from '../services/accountSessionRevocation.js';
 import {
   ACCOUNT_PERMISSION_GROUPS,
   ACCOUNT_ROLES,
@@ -140,7 +143,17 @@ export async function login(req, res, next) {
   }
 }
 
-export function logout(req, res) {
+// Ends this session for good, not just in this browser: the token's id is
+// revoked, so a copy of the cookie stops working too.
+export async function logout(req, res) {
+  const session = readSessionToken(sessionTokenFromRequest(req));
+  if (session) {
+    try {
+      await revokeSession({ jti: session.jti, exp: session.exp, accountUserId: session.sub });
+    } catch (error) {
+      console.warn('[account] could not record a sign-out:', error?.message);
+    }
+  }
   clearSessionCookie(req, res);
   return res.status(204).end();
 }
@@ -156,6 +169,9 @@ export async function getSession(req, res) {
     console.warn('[account] last_active_at update failed:', error?.message);
   }
   if (req.accountUser.role === 'control_room') {
+    // Renewed on every check. The replaced token is NOT revoked: requests
+    // already in flight still carry it, and failing them would surface as
+    // sign-in errors on a 24/7 display. It simply runs to its own expiry.
     setSessionCookie(
       req,
       res,

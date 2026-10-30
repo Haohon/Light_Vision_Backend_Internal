@@ -6,7 +6,7 @@ import DeviceAlert from '../models/DeviceAlert.js';
 import LanternPowerLossState from '../models/LanternPowerLossState.js';
 import LatestHeartbeat from '../models/LatestHeartbeat.js';
 import Otbr from '../models/OTBR.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
+import { deviceAlertToNotification, unlinkFromEndedGroup } from './deviceAlertService.js';
 import { canonicalLanternIdentity, resolveExpectedLanternState } from './lanternFaultService.js';
 import {
   BLACKOUT_CONFIG,
@@ -57,6 +57,12 @@ const scopePart = (value, fallback = 'UNKNOWN') => String(value || fallback)
 
 const blackoutScopeKey = (parlimen, groupId) => `native:${scopePart(parlimen)}:${scopePart(groupId)}`;
 
+// A column condition matching rows whose value is not `value`, NULL included
+// (SQL's IS DISTINCT FROM): `col <> 'x'` alone never matches a NULL column.
+export const differsFrom = (value) => (value === null || value === undefined
+  ? { [Op.ne]: null }
+  : { [Op.or]: [{ [Op.ne]: value }, { [Op.is]: null }] });
+
 async function upsertAlert({ alertKey, payload, active, now, io, transaction = null, scopeKey = null }) {
   let alert = scopeKey && active
     ? await DeviceAlert.findOne({
@@ -94,6 +100,7 @@ async function upsertAlert({ alertKey, payload, active, now, io, transaction = n
     const reopening = alert.status === 'resolved';
     await alert.update({
       ...effectivePayload,
+      ...(reopening ? await unlinkFromEndedGroup(alert) : {}),
       status: reopening ? 'active' : alert.status,
       first_seen_at: reopening ? now : alert.first_seen_at,
       resolved_at: null,
@@ -111,13 +118,22 @@ async function upsertAlert({ alertKey, payload, active, now, io, transaction = n
 
 export async function evaluateGroupBlackout(groupId, now = new Date(), io = null) {
   if (!groupId) return null;
-  const groupOtbr = await Otbr.findOne({
-    where: { group_id: groupId },
-    attributes: ['parlimen'],
-    order: [['updatedAt', 'DESC']],
-    raw: true,
-  });
-  const parlimen = groupOtbr?.parlimen || null;
+  // The street's own parliament, from its lanterns' devices rows, before the
+  // gateway registered on the street (models/Device.js).
+  const [streetDevice, groupOtbr] = await Promise.all([
+    Device.findOne({
+      where: { group_id: groupId, parlimen: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } },
+      attributes: ['parlimen'],
+      raw: true,
+    }),
+    Otbr.findOne({
+      where: { group_id: groupId },
+      attributes: ['parlimen'],
+      order: [['updatedAt', 'DESC']],
+      raw: true,
+    }),
+  ]);
+  const parlimen = streetDevice?.parlimen || groupOtbr?.parlimen || null;
   const members = await LanternPowerLossState.findAll({
     where: { group_id: groupId },
     raw: true,
@@ -251,11 +267,20 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
     ...nodeOtbrs.flatMap((otbr) => [otbr.eui64, otbr.otbr_id]),
   ].filter(Boolean);
   if (nodeIds.length) {
-    await LatestHeartbeat.update({
+    const blackout = {
       blackout_status: stateResult.status,
       blackout_group_id: groupId,
       blackout_incident_id: stateResult.status === 'ACTIVE' ? stateResult.incident_id : null,
-    }, { where: { node_id: { [Op.in]: nodeIds } } });
+    };
+    // Only the rows that do not already hold these values. This runs on every
+    // heartbeat and rewrote the whole street each time (~170 rows a message,
+    // ~45% of the database's write log on 19 Oct) to the values it already had.
+    await LatestHeartbeat.update(blackout, {
+      where: {
+        node_id: { [Op.in]: nodeIds },
+        [Op.or]: Object.entries(blackout).map(([column, value]) => ({ [column]: differsFrom(value) })),
+      },
+    });
   }
   return stateResult;
 }

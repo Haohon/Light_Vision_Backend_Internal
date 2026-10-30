@@ -4,6 +4,7 @@ import BlackoutState from '../models/BlackoutState.js';
 import DeviceAlert from '../models/DeviceAlert.js';
 import LanternFaultState from '../models/LanternFaultState.js';
 import { deviceAlertToNotification } from './deviceAlertService.js';
+import { isDarkByPower } from './engineLampBand.js';
 import { nextFaultLifecycle } from './lanternFaultClassifier.js';
 import {
   BLACKOUT_CONFIG,
@@ -13,6 +14,8 @@ import {
 
 const MIN_RATIO = Math.max(0, Math.min(1, Number(process.env.SELMOS_BLACKOUT_MIN_RATIO || 0.75)));
 const MIN_AFFECTED = Math.max(1, Number(process.env.SELMOS_BLACKOUT_MIN_AFFECTED || 1));
+// 1 bulk snapshot raises a SELMOS group blackout and 1 clears it (the
+// resolution count comes from BLACKOUT_CONFIG), like every other detector.
 const ACTIVATION_EVALUATIONS = Math.max(
   1,
   Number(process.env.SELMOS_BLACKOUT_ACTIVATION_EVALUATIONS || 1)
@@ -279,7 +282,7 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
     }
     if (String(row.final_status || '').trim().toLowerCase() === 'off'
       && row.active_power !== null && row.active_power !== undefined
-      && Number(row.dim) >= 100 && Number(row.active_power) < 10) {
+      && Number(row.dim) >= 100 && isDarkByPower(row.active_power)) {
       faultSuppressedOff += 1;
     }
 

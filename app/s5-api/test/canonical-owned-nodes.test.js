@@ -22,7 +22,8 @@ const catalog = require('../src/config/canonical_owned_nodes.json');
  */
 
 test('the commissioning list is loaded in full', () => {
-  const expected = { 's3-gw-01': 267, 's3-gw-55': 302 };
+  // s3-gw-48 and s3-gw-46 added 2026-10-06 from their Kafka traffic.
+  const expected = { 's3-gw-01': 267, 's3-gw-55': 302, 's3-gw-48': 98, 's3-gw-46': 8 };
   assert.deepEqual(catalog.gateways.map((gateway) => gateway.gateway_id), Object.keys(expected));
   for (const gateway of catalog.gateways) {
     const count = expected[gateway.gateway_id];
@@ -30,7 +31,7 @@ test('the commissioning list is loaded in full', () => {
     assert.equal(gateway.nodes.length, count, `${gateway.gateway_id} nodes`);
     assert.equal(new Set(gateway.nodes).size, count, `${gateway.gateway_id} should hold no duplicates`);
   }
-  assert.equal(canonicalOwnedNodeCount(), 267 + 302);
+  assert.equal(canonicalOwnedNodeCount(), 267 + 302 + 98 + 8);
 });
 
 test('no node is listed under two gateways', () => {

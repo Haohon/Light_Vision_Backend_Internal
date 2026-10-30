@@ -603,6 +603,9 @@ export async function listDeviceAlerts(req, res, next) {
       ? clampInt(req.query.offset, 0, 0, 1000000)
       : (page - 1) * limit;
     const where = buildWhere(req.query);
+    // An alert merged into another (a lantern's No power inside a blackout
+    // group, or a duplicate) is listed through the one it was merged into.
+    where.merged_into_id = null;
 
     if (!req.query.status) {
       where.status = { [Op.in]: ['active', 'acknowledged'] };
@@ -637,6 +640,8 @@ export async function listActiveDeviceAlerts(req, res, next) {
     const where = applyLiveBlackoutFreshness({
         ...buildWhere(req.query),
         status: { [Op.in]: ['active', 'acknowledged'] },
+        // Listed through the alert it was merged into (see listDeviceAlerts).
+        merged_into_id: null,
       });
     const { rows, count } = await DeviceAlert.findAndCountAll({
       where,

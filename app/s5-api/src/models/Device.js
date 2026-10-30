@@ -42,6 +42,16 @@ const Device = sequelize.define('Device', {
     type: DataTypes.STRING,
     allowNull: true,
     unique: true
+  },
+  // The parliament the lantern itself stands in. Empty means the gateway's
+  // (otbrs.parlimen), which is right for a natively commissioned node; a node
+  // adopted from the Kafka stream carries the one SELMOS files it under, since
+  // a gateway can serve lanterns across a parliament boundary (s3-gw-53 and
+  // s3-gw-56 are Seputeh rows carrying 107 Lembah Pantai lanterns). Every
+  // query reads coalesce(nullif(btrim(d.parlimen), ''), o.parlimen).
+  parlimen: {
+    type: DataTypes.STRING,
+    allowNull: true
   }
 }, {
   tableName: 'devices',

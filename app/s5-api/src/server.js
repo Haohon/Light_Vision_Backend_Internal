@@ -13,19 +13,23 @@ import cron from 'node-cron';
 
 import log from './config/logger.js';
 import errorHandler from './middleware/error.js';
+import { guardWrites } from './middleware/writeGuard.js';
+import { startCacheSnapshots } from './services/cacheSnapshotService.js';
 import { connectDB } from './config/db.js';
 import sequelize from './config/db.js';
+import { QueryTypes } from 'sequelize';
+import { startupDdl } from './config/startupDdl.js';
 
 import { startCanonicalHeartbeatConsumer } from './services/canonicalHeartbeatConsumer.js';
 import { initKafka } from './services/kafka_handler.js';
 import * as mqttHandler from './services/mqttHandler.js';
 import { startScheduleCron } from './services/scheduleCron.js';
-import { generateNightOperationDaily } from './services/nightOperationDailyService.js';
+import { generateNightOperationDaily, resolveOperationDate } from './services/nightOperationDailyService.js';
 import {
   syncSelmosRawTelemetryBatch,
   syncSelmosStatuses,
 } from './services/selmosSyncService.js';
-import { isSelmosConfigured } from './services/selmosService.js';
+import { isSelmosConfigured, isSelmosIngestEnabled } from './services/selmosService.js';
 import { prewarmBasemapTiles } from './services/basemapTileService.js';
 import { startStreetlightV2MqttObserver } from './services/streetlightV2MqttObserver.js';
 import { startStreetlightV2KafkaObserver } from './services/streetlightV2KafkaObserver.js';
@@ -34,15 +38,19 @@ import {
   expireStaleBlackoutIncidents,
   reconcileFreshNativeBlackoutGroups,
 } from './services/blackoutService.js';
+import { tickBlackoutClusters } from './services/blackoutClusterService.js';
 import { resetActiveDayBurnersForOperationWindow } from './services/streetlightDayBurnerResetService.js';
 import { startOverviewWarmCron } from './services/overviewWarmCron.js';
+import { loadAdoptedCanonicalNodes, startCanonicalNodeAdoptionCron } from './services/canonicalNodeAdoptionService.js';
+import { startMaintenanceTicketCron } from './services/maintenanceTicketService.js';
+import { startLanternStateScheduler } from './services/lanternStateService.js';
 
 // Routes
 import deviceRoutes from './routes/deviceRoutes.js';
 import otbrRoutes from './routes/otbrRoutes.js';
 import profileRoutes from './routes/profileRoutes.js';
 import kwhRoutes from './routes/kwhRoutes.js';
-import analyticsRoutes from './routes/analyticsRoutes.js';
+import analyticsRoutes, { startNightSummaryWarmup, startNightTrendWarmup } from './routes/analyticsRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
 import eventRoutes from './routes/eventRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
@@ -60,6 +68,8 @@ import basemapRoutes from './routes/basemapRoutes.js';
 import accountRoutes from './routes/accountRoutes.js';
 import streetlightHealthRoutes from './routes/streetlightHealthRoutes.js';
 import fieldReportRoutes from './routes/fieldReportRoutes.js';
+import settingsRoutes from './routes/settingsRoutes.js';
+import heartbeatSimulationRoutes from './routes/heartbeatSimulationRoutes.js';
 import AccountUser from './models/AccountUser.js';
 import { hashPassword, normalizeUsername } from './utils/accountAuth.js';
 
@@ -69,7 +79,15 @@ import { hashPassword, normalizeUsername } from './utils/accountAuth.js';
 import commissionRoutes from './routes/commissioningRoutes.js';
 import commissioningRoutes from './routes/commissioningRoutes.js';
 
-import { lanternOverview } from './controllers/analyticsController.js';
+import {
+  lanternOverview,
+  restoreOverviewSnapshotsAtStartup,
+  startHistoricalWarmup,
+  startOverviewSnapshotStore,
+} from './controllers/analyticsController.js';
+import { ruleEngineGateStatus, startRuleEngineGateWatchdog } from './services/ruleEngineGateWatchdog.js';
+import { cachedRulesetStatus, startRulesetReconciliation } from './services/rulesetReconciliationService.js';
+import { heavyAnalyticsLane } from './utils/requestLane.js';
 
 // Models
 // Explicit model imports ensure Sequelize registers them before sync().
@@ -84,7 +102,18 @@ import './models/StreetlightRuleState.js';
 import './models/StreetlightRuleEvent.js';
 import './models/StreetlightAreaRuleState.js';
 import './models/LanternFieldReport.js';
+import './models/LanternState.js';
+import './models/LanternStateTransition.js';
+import './models/SystemSetting.js';
 import './models/LanternFieldReportPhoto.js';
+import './models/MaintenanceCrew.js';
+import './models/MaintenanceCrewMember.js';
+import './models/MaintenanceTicket.js';
+import './models/MaintenanceTicketEvent.js';
+import './models/HeartbeatSimulation.js';
+import './models/HeartbeatSimulationSnapshot.js';
+import './models/AccountRevokedToken.js';
+import './models/CanonicalNodeAdoption.js';
 
 // Initialize Express
 const app = express();
@@ -121,15 +150,77 @@ const NIGHT_DAILY_CONSOLIDATION_CRON = String(
   process.env.NIGHT_DAILY_CONSOLIDATION_CRON || '20 9 * * *'
 ).trim();
 
+/*
+ * A pass is a ~50 min job (base upsert, then the rule replay), and the API is
+ * redeployed during the morning: on 23 and 26 Oct a restart killed the 09:20
+ * pass mid-replay and nothing re-ran it, so that night stayed half-written.
+ * A minute after boot this asks whether today's night is complete -- rows
+ * exist, every row was replayed after its last base write, and the replay is
+ * newer than the consolidation time once that has passed -- and re-runs it
+ * if not.
+ */
+const NIGHT_DAILY_CATCH_UP_DELAY_MS = 60 * 1000;
+
+function malaysiaTimeOn(operationDate, cronExpression) {
+  const [minute, hour] = String(cronExpression).split(/\s+/).map(Number);
+  if (!Number.isInteger(minute) || !Number.isInteger(hour)) return null;
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  return new Date(`${operationDate}T${hh}:${mm}:00.000+08:00`);
+}
+
+async function nightDailyCatchUpReason(operationDate, now = new Date()) {
+  const firstPassAt = malaysiaTimeOn(operationDate, NIGHT_DAILY_FIRST_PASS_CRON);
+  if (!firstPassAt || now < firstPassAt) return null;
+  const [night] = await sequelize.query(`
+    SELECT
+      count(*)::int AS rows,
+      count(*) FILTER (
+        WHERE classification_replayed_at IS NULL
+           OR updated_at > classification_replayed_at + interval '10 minutes'
+      )::int AS unreplayed,
+      max(classification_replayed_at) AS replayed_at
+    FROM night_operation_lantern_daily
+    WHERE operation_date = :operationDate::date
+  `, { replacements: { operationDate }, type: QueryTypes.SELECT });
+  if (!night?.rows) return 'no rows stored';
+  if (night.unreplayed) return `${night.unreplayed} rows not replayed after their last write`;
+  const consolidationAt = malaysiaTimeOn(operationDate, NIGHT_DAILY_CONSOLIDATION_CRON);
+  if (consolidationAt && now >= consolidationAt && new Date(night.replayed_at) < consolidationAt) {
+    return 'consolidation pass did not run';
+  }
+  return null;
+}
+
 function startNightOperationDailyCron() {
+  let runningPass = null;
   const run = async (pass) => {
+    if (runningPass) {
+      console.log(`[night-daily] ${pass} skipped: the ${runningPass} is still running`);
+      return;
+    }
+    runningPass = pass;
     try {
       const result = await generateNightOperationDaily();
       console.log(`[night-daily] ${pass} generated:`, result);
     } catch (err) {
       console.error(`[night-daily] ${pass} failed:`, err);
+    } finally {
+      runningPass = null;
     }
   };
+
+  setTimeout(async () => {
+    const operationDate = resolveOperationDate();
+    try {
+      const reason = await nightDailyCatchUpReason(operationDate);
+      if (!reason) return;
+      console.log(`[night-daily] ${operationDate} incomplete (${reason}); re-running`);
+      await run('catch-up pass');
+    } catch (err) {
+      console.error('[night-daily] catch-up check failed:', err);
+    }
+  }, NIGHT_DAILY_CATCH_UP_DELAY_MS).unref();
 
   cron.schedule(NIGHT_DAILY_FIRST_PASS_CRON, () => run('first pass'), {
     timezone: 'Asia/Kuala_Lumpur',
@@ -160,6 +251,10 @@ function isSelmosSyncEnabled() {
 function startSelmosSyncCron(io) {
   if (!isSelmosSyncEnabled()) {
     console.log('[selmos-sync] disabled by SELMOS_SYNC_ENABLED');
+    return;
+  }
+  if (!isSelmosIngestEnabled()) {
+    console.log('[selmos-sync] disabled by SELMOS_INGEST_ENABLED -- no SELMOS heartbeats are pulled');
     return;
   }
 
@@ -219,6 +314,10 @@ function startSelmosRawTelemetryCron(io) {
     console.log('[selmos-raw-sweep] disabled by SELMOS_RAW_SWEEP_ENABLED');
     return;
   }
+  if (!isSelmosIngestEnabled()) {
+    console.log('[selmos-raw-sweep] disabled by SELMOS_INGEST_ENABLED');
+    return;
+  }
   if (!isSelmosConfigured()) return;
 
   const expression = String(process.env.SELMOS_RAW_SWEEP_CRON || '* * * * *').trim();
@@ -252,6 +351,14 @@ function startSelmosRawTelemetryCron(io) {
 function startBlackoutFreshnessCron(io) {
   const runExpiry = async () => {
     try {
+      // Blackout groups first: closing one at its scheduled switch-off, and
+      // keeping the open ones current, must happen before the one-hour expiry
+      // below looks at them (blackoutClusterService).
+      try {
+        await tickBlackoutClusters({ io });
+      } catch (clusterError) {
+        console.error('[blackout-cluster] minute check failed:', clusterError.message);
+      }
       const result = await expireStaleBlackoutIncidents({ io });
       await reconcileFreshNativeBlackoutGroups({ io });
       if (result.resolved) {
@@ -371,6 +478,14 @@ app.get('/api/health', async (req, res) => {
       ok: true,
       service: 's5-api',
       db: true,
+      // Readings the rule engine held back although they arrived on time
+      // (ruleEngineGateWatchdog); held_on_time should be 0.
+      rule_engine_gate: ruleEngineGateStatus(),
+      // The current ruleset, and how many lanterns still hold a fault from an
+      // older one (rulesetReconciliationService); should be 0.
+      rule_engine_ruleset: cachedRulesetStatus(),
+      // Heavy report requests running and waiting (utils/requestLane.js).
+      heavy_reports: heavyAnalyticsLane.stats(),
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
@@ -387,14 +502,13 @@ app.get('/api/health', async (req, res) => {
 /**
  * API routes
  */
-app.use(
-  '/api/devices',
-  (req, res, next) => {
-    console.log('[DEBUG] Request body:', req.body);
-    next();
-  },
-  deviceRoutes
-);
+// Every write needs a signed-in account; writes that reach the field need
+// assets.manage or schedules.manage (middleware/writeGuard.js, 27 Oct).
+app.use('/api', guardWrites());
+
+// Until 27 Oct a debug hook here logged every device request body, lantern
+// commands included.
+app.use('/api/devices', deviceRoutes);
 
 app.use('/api/otbrs', otbrRoutes); // Compatibility alias for older frontend views
 app.use('/api/otbr', otbrRoutes);
@@ -420,6 +534,8 @@ app.use('/api/basemap', basemapRoutes);
 app.use('/api/account', accountRoutes);
 app.use('/api/streetlight-health', streetlightHealthRoutes);
 app.use('/api/field-reports', fieldReportRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/simulation', heartbeatSimulationRoutes);
 
 /**
  * Commissioning routes
@@ -477,7 +593,7 @@ app.use(errorHandler);
  * on a completely fresh database.
  */
 async function ensurePreSyncCompatibilitySchema() {
-  await sequelize.query(`
+  await startupDdl(`
     ALTER TABLE IF EXISTS device_alerts
       ADD COLUMN IF NOT EXISTS scope_key VARCHAR(255),
       ADD COLUMN IF NOT EXISTS source VARCHAR(64),
@@ -485,6 +601,20 @@ async function ensurePreSyncCompatibilitySchema() {
       ADD COLUMN IF NOT EXISTS archived_reason VARCHAR(255),
       ADD COLUMN IF NOT EXISTS merged_into_id INTEGER
   `);
+  // A lantern's own parliament (models/Device.js). Checked first because the
+  // ALTER takes an exclusive lock even when the column exists, and an overview
+  // query left running by the previous container would hold it up.
+  const [devicesParlimen] = await sequelize.query(`
+    SELECT
+      to_regclass('public.devices') IS NOT NULL AS has_table,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'parlimen'
+      ) AS has_column
+  `, { type: QueryTypes.SELECT });
+  if (devicesParlimen?.has_table && !devicesParlimen.has_column) {
+    await startupDdl('ALTER TABLE devices ADD COLUMN IF NOT EXISTS parlimen VARCHAR(255)');
+  }
 }
 
 /**
@@ -502,7 +632,7 @@ async function startServer() {
       await sequelize.sync({});
       // Persist every field returned by SELMOS raw status-history in both the
       // latest snapshot and append-only history, matching native S5 telemetry.
-      await sequelize.query(`
+      await startupDdl(`
         ALTER TABLE selmos_node_statuses
           ADD COLUMN IF NOT EXISTS ack_code VARCHAR(255),
           ADD COLUMN IF NOT EXISTS raw_reported_at TIMESTAMPTZ,
@@ -531,7 +661,7 @@ async function startServer() {
           ADD COLUMN IF NOT EXISTS raw_attempted_at TIMESTAMPTZ,
           ADD COLUMN IF NOT EXISTS raw_error TEXT
       `);
-      await sequelize.query(`
+      await startupDdl(`
         ALTER TABLE selmos_heartbeats
           ADD COLUMN IF NOT EXISTS ack_code VARCHAR(255),
           ADD COLUMN IF NOT EXISTS raw_reported_at TIMESTAMPTZ,
@@ -561,9 +691,10 @@ async function startServer() {
       // sequelize.sync() does not alter an existing table unless alter mode is
       // enabled. Keep the stored night-operation schema compatible with the
       // analytics queries and daily generator after rolling deployments.
-      await sequelize.query(`
+      await startupDdl(`
         ALTER TABLE night_operation_lantern_daily
           ADD COLUMN IF NOT EXISTS first_on_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS expected_on_at TIMESTAMPTZ,
           ADD COLUMN IF NOT EXISTS turn_on_status VARCHAR(255) NOT NULL DEFAULT 'no_data',
           ADD COLUMN IF NOT EXISTS turn_on_delay_minutes DOUBLE PRECISION,
           ADD COLUMN IF NOT EXISTS early_off_at TIMESTAMPTZ,
@@ -589,7 +720,7 @@ async function startServer() {
           ADD COLUMN IF NOT EXISTS lifecycle_counts JSONB NOT NULL DEFAULT '{}'::jsonb,
           ADD COLUMN IF NOT EXISTS classification_replayed_at TIMESTAMPTZ
       `);
-      await sequelize.query(`
+      await startupDdl(`
         CREATE INDEX IF NOT EXISTS night_operation_daily_v2_rule_idx
           ON night_operation_lantern_daily (
             operation_date,
@@ -597,11 +728,22 @@ async function startServer() {
             active_rule_id
           )
       `);
-      await sequelize.query(`
+      await startupDdl(`
         CREATE INDEX IF NOT EXISTS heartbeats_node_time_replay_idx
           ON heartbeats (node_id, created_at)
       `);
-      await sequelize.query(`
+      // queryStatusSummaryForAliases (heartbeatStatusSummaryService) runs for
+      // every canonical heartbeat of a lantern with a devices row, inside the
+      // Kafka consumer, to put status_counts_24h on the socket payload. It
+      // matches node ids by this normalised expression, which no other index
+      // covers: it scanned the whole 24-hour window per heartbeat (76 ms, ~23.7k
+      // pages on 7 Oct). With this index it is a lookup (1.5 ms, 48 pages).
+      // Created CONCURRENTLY by hand on staging; this makes a fresh database.
+      await startupDdl(`
+        CREATE INDEX IF NOT EXISTS heartbeats_norm_node_created_idx
+          ON heartbeats ((upper(regexp_replace(btrim(node_id::text), '^0x', '', 'i'))), created_at)
+      `);
+      await startupDdl(`
         ALTER TABLE device_alerts
           ADD COLUMN IF NOT EXISTS scope_key VARCHAR(255),
           ADD COLUMN IF NOT EXISTS source VARCHAR(64),
@@ -609,11 +751,11 @@ async function startServer() {
           ADD COLUMN IF NOT EXISTS archived_reason VARCHAR(255),
           ADD COLUMN IF NOT EXISTS merged_into_id INTEGER
       `);
-      await sequelize.query(`
+      await startupDdl(`
         CREATE INDEX IF NOT EXISTS device_alerts_scope_key_idx
           ON device_alerts (scope_key)
       `);
-      await sequelize.query(`
+      await startupDdl(`
         CREATE UNIQUE INDEX IF NOT EXISTS device_alerts_one_open_blackout_scope
           ON device_alerts (scope_key)
           WHERE type = 'blackout'
@@ -621,8 +763,47 @@ async function startServer() {
             AND merged_into_id IS NULL
             AND scope_key IS NOT NULL
       `);
-      await sequelize.query('ALTER TABLE account_users ADD COLUMN IF NOT EXISTS username VARCHAR(32)');
-      await sequelize.query('ALTER TABLE account_users ADD COLUMN IF NOT EXISTS password_hash TEXT');
+      // Heartbeat simulator history: test runs are logged beside live sends.
+      // Tiny table, touched only by the simulator, so this ALTER cannot wait
+      // on the long overview queries the way selmos_node_statuses' can.
+      await startupDdl(`
+        ALTER TABLE heartbeat_simulations
+          ADD COLUMN IF NOT EXISTS mode VARCHAR(8) NOT NULL DEFAULT 'live'
+      `);
+      await startupDdl(`
+        CREATE INDEX IF NOT EXISTS heartbeat_simulations_node_id_created_at
+          ON heartbeat_simulations (node_id, created_at)
+      `);
+      // The fault freshness fields (models/LanternState.js). A small table
+      // only the lantern state service touches.
+      await startupDdl(`
+        ALTER TABLE lantern_states
+          ADD COLUMN IF NOT EXISTS fault_since TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS fault_checked_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS fault_checked_cycle VARCHAR(32),
+          ADD COLUMN IF NOT EXISTS first_heard_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS first_heard_source VARCHAR(16)
+      `);
+      // The lifecycle period of a project / construction / accident report
+      // (models/LanternFieldReport.js). A handful of rows.
+      await startupDdl(`
+        ALTER TABLE lantern_field_reports
+          ADD COLUMN IF NOT EXISTS lifecycle_days INTEGER,
+          ADD COLUMN IF NOT EXISTS lifecycle_ends_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS extended_count INTEGER NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS lifecycle_action VARCHAR(16),
+          ADD COLUMN IF NOT EXISTS lifecycle_action_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS lifecycle_action_by_id VARCHAR(255),
+          ADD COLUMN IF NOT EXISTS lifecycle_action_by_name VARCHAR(120),
+          ADD COLUMN IF NOT EXISTS lifecycle_note TEXT,
+          ADD COLUMN IF NOT EXISTS previous_problem_type VARCHAR(32),
+          ADD COLUMN IF NOT EXISTS replacement_node_id VARCHAR(64),
+          ADD COLUMN IF NOT EXISTS hidden_from_map BOOLEAN NOT NULL DEFAULT false,
+          ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS hidden_by_name VARCHAR(120)
+      `);
+      await startupDdl('ALTER TABLE account_users ADD COLUMN IF NOT EXISTS username VARCHAR(32)');
+      await startupDdl('ALTER TABLE account_users ADD COLUMN IF NOT EXISTS password_hash TEXT');
       const adminUsername = normalizeUsername(process.env.ACCOUNT_ADMIN_USERNAME || 'admin');
       const adminPassword = String(process.env.ACCOUNT_ADMIN_PASSWORD || '');
       const [adminUser] = await AccountUser.findOrCreate({
@@ -643,7 +824,7 @@ async function startServer() {
       if (!adminUser.username) adminChanges.username = adminUsername;
       if (!adminUser.password_hash && adminPassword) adminChanges.password_hash = hashPassword(adminPassword);
       if (Object.keys(adminChanges).length) await adminUser.update(adminChanges);
-      await sequelize.query(
+      await startupDdl(
         'CREATE UNIQUE INDEX IF NOT EXISTS account_users_username_unique ON account_users (username)'
       );
       if (!adminUser.password_hash && !adminPassword) {
@@ -652,6 +833,18 @@ async function startServer() {
         );
       }
       console.log('✅ Database synced');
+      // The live map's snapshots from before the stop, read while the rest
+      // starts (analyticsController, overviewSnapshotStore).
+      void restoreOverviewSnapshotsAtStartup();
+      startOverviewSnapshotStore();
+      // Before the first overview is built: an adopted node's SELMOS row must
+      // already be left out of the merge (canonicalNodeAdoptionService).
+      try {
+        const adopted = await loadAdoptedCanonicalNodes();
+        console.log(`[canonical-adopt] ${adopted} node(s) adopted from the Kafka stream`);
+      } catch (adoptErr) {
+        console.warn('[canonical-adopt] could not load adopted nodes:', adoptErr.message);
+      }
     } catch (dbErr) {
       console.error(
         '[startup] Database initialization failed; API will still listen and /api/health will report DB status:',
@@ -715,6 +908,24 @@ async function startServer() {
       startBlackoutFreshnessCron(io);
       startDayBurnerResetCron(io);
       startOverviewWarmCron();
+      startCanonicalNodeAdoptionCron();
+      startMaintenanceTicketCron();
+      // Schedule-triggered lantern state transitions (lanternStateService).
+      startLanternStateScheduler({ io });
+      // Caches saved before the last stop, back before the warm-ups below
+      // read through them (cacheSnapshotService, 27 Oct).
+      await startCacheSnapshots();
+      // The Historical tab's latest night and the one before, built ahead of
+      // the first visit (analyticsController.warmHistoricalNights).
+      startHistoricalWarmup();
+      // Statistics' Last Night summary, kept warm (analyticsRoutes).
+      startNightSummaryWarmup();
+      // Statistics' 7/30-day charts, each night kept once built (analyticsRoutes).
+      startNightTrendWarmup();
+      // Flags on-time readings the rule engine's quality gate held back.
+      startRuleEngineGateWatchdog();
+      // Rebuilds any fault an older ruleset raised, at start-up and every 30 min.
+      startRulesetReconciliation({ io });
     }
   } catch (err) {
     console.error('❌ Server startup failed:', err);

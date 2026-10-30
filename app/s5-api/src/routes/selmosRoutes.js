@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getNodeStatus,
   getNodeStatusHistory,
+  isSelmosIngestEnabled,
   listNodes,
   listParliamentNodes,
   listParliamentNodeStatuses,
@@ -42,6 +43,9 @@ let liveOverviewRefresh = null;
 let liveOverviewRefreshedAt = 0;
 
 async function refreshLiveOverview(io) {
+  // Switched off: the stored snapshot is all there is, and saying so beats
+  // a failed sync attempt on every poll.
+  if (!isSelmosIngestEnabled()) return { ok: false, reused: false, disabled: true };
   const now = Date.now();
   if (now - liveOverviewRefreshedAt < SELMOS_LIVE_OVERVIEW_MIN_INTERVAL_MS) {
     return { ok: true, reused: true };
@@ -196,13 +200,15 @@ r.get('/overview-points', async (req, res) => {
     // returned immediately while one shared background refresh prepares the
     // next 30-second poll. Diagnostics can explicitly request a blocking read.
     const waitForRefresh = String(req.query.wait_for_refresh || '').toLowerCase() === 'true';
-    const refresh = waitForRefresh
+    const refresh = !isSelmosIngestEnabled()
       ? await refreshPromise
-      : {
-          ok: true,
-          reused: refreshWasRecent || refreshWasRunning,
-          pending: !refreshWasRecent,
-        };
+      : waitForRefresh
+        ? await refreshPromise
+        : {
+            ok: true,
+            reused: refreshWasRecent || refreshWasRunning,
+            pending: !refreshWasRecent,
+          };
     const points = await getStoredSelmosOverviewPoints(req.query || {});
     const compactMode = String(req.query.compact || '').toLowerCase();
     if (compactMode === 'packed') {
@@ -215,6 +221,7 @@ r.get('/overview-points', async (req, res) => {
           ok: refresh.ok,
           reused: refresh.reused,
           pending: Boolean(refresh.pending),
+          ...(refresh.disabled ? { disabled: true } : {}),
         },
       });
     }
@@ -227,6 +234,7 @@ r.get('/overview-points', async (req, res) => {
         ok: refresh.ok,
         reused: refresh.reused,
         pending: Boolean(refresh.pending),
+        ...(refresh.disabled ? { disabled: true } : {}),
       },
     });
   } catch (err) {

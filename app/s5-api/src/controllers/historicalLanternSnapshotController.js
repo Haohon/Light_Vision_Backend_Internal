@@ -1,5 +1,9 @@
 import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
+import { controllerOutputsAt, controllerOutputsKey, isControllerHoldingLampOff } from '../services/lampFaultNodeOutputs.js';
+import { operatingStatesAt } from '../services/lanternStateService.js';
+import { isLitByPower } from '../services/engineLampBand.js';
+import { historicalWindowOf } from '../utils/historicalWindow.js';
 
 /*
 |--------------------------------------------------------------------------
@@ -22,7 +26,7 @@ const MAX_LANTERNS = 4000;
 
 const FAULT_RULE_IDS = Object.freeze([
   'R04', 'R05', 'R06', 'R07', 'R08', 'R09',
-  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18',
+  'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20', 'R21', 'R22',
 ]);
 
 // Same mapping the historical issue map uses, so a lantern keeps one colour
@@ -41,8 +45,14 @@ const RULE_STATES = Object.freeze({
   R14: 'ASSET_FAULT',
   R15: 'SUPPLY_FAULT',
   R16: 'INCOMPLETE_TELEMETRY',
-  R17: 'LANTERN_FAULT',
+  // The node's relay (user rule 2026-10-13: a fault judged the node's is
+  // never called a lantern fault). R08 is the node's too while the
+  // controller holds the lamp off: see withControllerOutputs.
   R18: 'NODE_FAULT',
+  R17: 'NODE_FAULT',
+  // Node Degraded (27 Oct): the node reports a failed command, the lamp obeyed.
+  R21: 'NODE_FAULT',
+  R22: 'NODE_FAULT',
 });
 
 const RULE_LABELS = Object.freeze({
@@ -59,13 +69,11 @@ const RULE_LABELS = Object.freeze({
   R14: 'Pole leaning / impact',
   R15: 'Unstable supply / flicker',
   R16: 'Incomplete telemetry',
-  R17: 'Relay stuck closed (commanded OFF, still drawing load)',
-  R18: 'Controller not switching on (commanded ON, output held OFF)',
+  R18: 'Relay stuck closed (commanded OFF, still drawing load)',
+  R17: 'Controller not switching on (commanded ON, output held OFF)',
+  R21: 'Node degraded (ON reported failed, lamp lit)',
+  R22: 'Node degraded (OFF reported failed, lamp off)',
 });
-
-const LANTERN_ON_WATTS = Number(process.env.LANTERN_POWER_ON_WATTS || 10);
-const LOW_VOLTAGE = Number(process.env.LOW_VOLTAGE_THRESHOLD || 180);
-const HIGH_VOLTAGE = Number(process.env.HIGH_VOLTAGE_THRESHOLD || 260);
 
 const isIsoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').trim());
 
@@ -99,22 +107,27 @@ const iso = (value) => {
  * The hour the operator scrubbed to, clamped to "now" so the newest hour shows
  * data up to the present instead of an empty future window.
  */
-function hourWindow(dateText, hour, now = new Date()) {
+// A whole hour, or a 15- or 30-minute window inside it (utils/historicalWindow.js).
+function hourWindow(dateText, hour, now = new Date(), { minute = 0, span = 60 } = {}) {
   const hourInt = Math.trunc(Number(hour));
   if (!Number.isFinite(hourInt) || hourInt < 0 || hourInt > 23) return null;
   // Hours 00:00-06:59 belong to the operation night that started the day before.
   const hourDate = hourInt >= 7 ? dateText : shiftIsoDate(dateText, 1);
-  const from = new Date(`${hourDate}T${String(hourInt).padStart(2, '0')}:00:00.000+08:00`);
-  const to = new Date(`${hourDate}T${String(hourInt).padStart(2, '0')}:59:59.999+08:00`);
+  const from = new Date(`${hourDate}T${String(hourInt).padStart(2, '0')}:${String(span < 60 ? minute : 0).padStart(2, '0')}:00.000+08:00`);
+  const to = new Date(from.getTime() + span * 60_000 - 1);
   if (!Number.isFinite(from.getTime())) return null;
   if (from > now) return { from, to, isFuture: true };
   return { from, to: to < now ? to : now, isFuture: false };
 }
 
 /**
- * Derive the display state from the last reading of the window. A confirmed V2
- * fault always wins; otherwise the reading itself says ON / DIM / OFF, and a
- * lantern that never reported in the window is OFFLINE for that hour.
+ * Derive the display state from the last reading of the window. A fault is the
+ * rule engine's, stored with the reading; otherwise the reading says ON / DIM /
+ * OFF by the engine's lamp band (engineLampBand.js), and a lantern that never
+ * reported in the window is OFFLINE for that hour. Until 23 Oct this judged a
+ * supply fault from the raw voltage on lines of its own (180 / 260 V; the
+ * engine's are 206 / 260 V), called a lamp lit from 10 W and any reading above
+ * 0 W "DIM".
  */
 function deriveState(row) {
   const raw = String(row.raw_status || '').trim().toLowerCase();
@@ -126,17 +139,11 @@ function deriveState(row) {
   if (raw === 'faulty' || final === 'fault') return 'LANTERN_FAULT';
 
   const power = number(row.pwr);
-  const voltage = number(row.vrms);
-  if (voltage !== null && voltage > 0 && (voltage < LOW_VOLTAGE || voltage > HIGH_VOLTAGE)) {
-    return 'SUPPLY_FAULT';
-  }
-
   const dim = number(row.dim);
   if (raw === 'off') return 'OFF';
   if (power !== null) {
-    if (power >= LANTERN_ON_WATTS) return (dim !== null && dim > 0 && dim < 100) ? 'DIM' : 'ON';
-    if (power > 0) return 'DIM';
-    return raw === 'on' ? 'ON' : 'OFF';
+    if (isLitByPower(power)) return (dim !== null && dim > 0 && dim < 100) ? 'DIM' : 'ON';
+    return 'OFF';
   }
   if (raw === 'on') return (dim !== null && dim > 0 && dim < 100) ? 'DIM' : 'ON';
   return 'UNKNOWN';
@@ -172,7 +179,7 @@ async function loadViewportLanterns({ south, north, west, east, parlimen }) {
         coalesce(d.node_id, '') AS node_id,
         coalesce(d.eui64, '') AS eui64,
         coalesce(nullif(btrim(d.group_id), ''), '') AS group_id,
-        coalesce(nullif(btrim(o.parlimen), ''), '') AS parlimen,
+        coalesce(nullif(btrim(d.parlimen), ''), nullif(btrim(o.parlimen), ''), '') AS parlimen,
         '' AS pole_id,
         d.lat,
         d.lon,
@@ -288,6 +295,7 @@ async function loadWindowFaults(from, to) {
     // Only a rule still open at the end of the window describes this hour.
     if (String(row.transition).toUpperCase() !== 'ACTIVATED') continue;
     faults.set(row.identity_key, {
+      identity_key: row.identity_key,
       rule_id: row.rule_id,
       state: RULE_STATES[row.rule_id] || 'LANTERN_FAULT',
       label: RULE_LABELS[row.rule_id] || row.rule_id,
@@ -297,6 +305,42 @@ async function loadWindowFaults(from, to) {
   }
   return faults;
 }
+
+/*
+ * The R08 faults among `lanterns`, re-judged with the controller's outputs as
+ * of `at` (lampFaultNodeOutputs.controllerOutputsAt), the same judgement the
+ * historical map makes for the hour: with its ON output clear and DIM or OFF
+ * set, the controller was holding the lamp off and the fault is the node's.
+ * Returns identity -> fault, copied where changed.
+ */
+async function withControllerOutputs(faults, lanterns, at) {
+  const r08 = [];
+  for (const lantern of lanterns) {
+    const fault = faultOf(faults, lantern);
+    if (fault?.rule_id === 'R08') r08.push({ lantern, fault });
+  }
+  if (!r08.length) return (lantern) => faultOf(faults, lantern);
+  const atMs = at.getTime();
+  let outputs = new Map();
+  try {
+    outputs = await controllerOutputsAt(r08.map(({ fault }) => ({ identity: fault.identity_key, atMs })));
+  } catch (error) {
+    console.warn('[historical-snapshot] controller outputs unavailable:', error.message);
+  }
+  const judged = new Map();
+  for (const { lantern, fault } of r08) {
+    const nodeOutputs = outputs.get(controllerOutputsKey(fault.identity_key, atMs)) ?? null;
+    judged.set(lantern, isControllerHoldingLampOff(nodeOutputs)
+      ? { ...fault, node_outputs: nodeOutputs, state: 'NODE_FAULT', label: RULE_LABELS.R17 }
+      : { ...fault, node_outputs: nodeOutputs });
+  }
+  return (lantern) => judged.get(lantern) || faultOf(faults, lantern);
+}
+
+const faultOf = (faults, lantern) => faults.get(lantern.identity_key)
+  || faults.get(lantern.lantern_id)
+  || faults.get(lantern.node_id)
+  || null;
 
 /**
  * GET /api/analytics/historical-lantern-snapshot
@@ -326,12 +370,15 @@ export async function historicalLanternSnapshot(req, res, next) {
       return res.status(400).json({ error: 'north, south, east and west viewport bounds are required' });
     }
 
-    const window = hourWindow(dateText, hour);
+    const { minute, span } = historicalWindowOf(query);
+    const window = hourWindow(dateText, hour, new Date(), { minute, span });
     if (!window) return res.status(400).json({ error: 'Invalid date/hour combination' });
 
     const empty = (reason) => res.json({
       date: dateText,
       hour,
+      minute,
+      span,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },
       snapshot_at: window.to.toISOString(),
       reason,
@@ -364,15 +411,25 @@ export async function historicalLanternSnapshot(req, res, next) {
 
     const heartbeats = new Map();
     for (const row of [...nativeRows, ...selmosRows]) heartbeats.set(row.node_id, row);
+    const judgedAt = new Date(Math.min(window.to.getTime(), Date.now()));
+    const faultFor = await withControllerOutputs(faults, visible, judgedAt);
+    // The stored operating state as of the hour's end, from the transitions
+    // (lanternStateService), for lanterns that have them -- the heartbeat or
+    // lit-cycle change that set it, not a guess from the hour's last reading.
+    let operatingAt = new Map();
+    try {
+      operatingAt = await operatingStatesAt(visible.map((lantern) => lantern.identity_key), judgedAt.getTime());
+    } catch (error) {
+      console.warn('[historical-snapshot] operating states unavailable:', error.message);
+    }
 
     const features = visible.map((lantern) => {
       const heartbeat = heartbeats.get(lantern.node_id) || {};
-      const fault = faults.get(lantern.identity_key)
-        || faults.get(lantern.lantern_id)
-        || faults.get(lantern.node_id)
-        || null;
+      const fault = faultFor(lantern);
+      const stored = operatingAt.get(String(lantern.identity_key || '').toUpperCase()) || null;
       const derived = deriveState(heartbeat);
-      const state = fault ? fault.state : derived;
+      const storedState = stored && ['ON', 'OFF'].includes(stored.state) ? stored.state : null;
+      const state = fault ? fault.state : (storedState || derived);
 
       return {
         type: 'Feature',
@@ -390,9 +447,15 @@ export async function historicalLanternSnapshot(req, res, next) {
           lon: Number(lantern.lon),
           state,
           reported_state: derived,
+          ...(stored ? {
+            operating_state: stored.state,
+            state_source: stored.source === 'SCHEDULE' ? 'schedule' : 'telemetry',
+            state_confirmed: stored.confirmed !== false,
+          } : {}),
           is_fault: Boolean(fault),
           rule_id: fault?.rule_id || null,
           fault_label: fault?.label || null,
+          ...(fault?.node_outputs !== undefined ? { node_outputs: fault.node_outputs } : {}),
           fault_since: fault?.since || null,
           fault_started_in_window: fault?.started_in_window ?? null,
           has_heartbeat: Boolean(heartbeat.reported_at),
@@ -432,6 +495,8 @@ export async function historicalLanternSnapshot(req, res, next) {
     return res.json({
       date: dateText,
       hour,
+      minute,
+      span,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },
       snapshot_at: window.to.toISOString(),
       classification_authority: 'streetlight_rule_engine_v2',

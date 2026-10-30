@@ -1,6 +1,5 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import sequelize from '../src/config/db.js';
 import { DEFAULT_V2_CONFIG } from '../src/services/streetlightRuleEngineV2.js';
 import {
@@ -8,6 +7,7 @@ import {
   evaluateLanternRecoveryObservation,
   planLanternRecoveryObservations,
 } from '../src/services/streetlightLanternRecoveryService.js';
+import { analyticsSource } from './helpers/analyticsSource.js';
 
 after(async () => {
   await sequelize.close();
@@ -30,10 +30,27 @@ const healthyOnObservation = (overrides = {}) => ({
     irms: 0.737,
     power_w: 171.7,
     zcd: 1,
+    // The node's applied command and control bits (workbook engine, 21 Oct).
+    lamp_ctrl: 1,
+    on_ctrl: 1,
+    dim_ctrl: 1,
+    off_ctrl: 1,
   },
   ...overrides,
 });
+// A healthy lit reading at 14:mm (UTC), received half a minute later.
+const healthyAt = (minute, id) => healthyOnObservation({
+  id,
+  source_timestamp: `2026-08-19T14:${minute}:00.000Z`,
+  received_at: `2026-08-19T14:${minute}:30.000Z`,
+  canonical_payload: {
+    ...healthyOnObservation().canonical_payload,
+    source_timestamp: `2026-08-19T14:${minute}:00.000Z`,
+    received_at: `2026-08-19T14:${minute}:30.000Z`,
+  },
+});
 
+// One lit reading above 20 W clears a lamp fault (user, 21 Oct).
 test('a delayed healthy SELMOS heartbeat globally resolves active R08', () => {
   const result = evaluateLanternRecoveryObservation({
     identity_key: 'D12B',
@@ -44,6 +61,17 @@ test('a delayed healthy SELMOS heartbeat globally resolves active R08', () => {
   assert.equal(result.eligible, true);
   assert.equal(result.decision.primary_rule_id, 'R02');
   assert.equal(result.transition.action, 'resolved');
+});
+
+test('three delayed healthy heartbeats resolve active R08', () => {
+  const result = planLanternRecoveryObservations({
+    identity_key: 'D12B',
+    active_rule_id: 'R08',
+    status: 'ACTIVE',
+    last_source_timestamp: '2026-08-19T11:47:35.000Z',
+  }, [healthyAt(10, 41), healthyAt(20, 42), healthyAt(26, 43)]);
+  assert.equal(result.reason, 'eligible');
+  assert.equal(result.proposal.recovery.decision.primary_rule_id, 'R02');
 });
 
 test('stored SELMOS raw snapshot is eligible for global recovery repair', () => {
@@ -66,6 +94,10 @@ test('stored SELMOS raw snapshot is eligible for global recovery repair', () => 
       pwr: 166.2,
       zcd: 1,
       msg_id: '1001',
+      lamp_ctrl: 1,
+      on_ctrl: 1,
+      dim_ctrl: 1,
+      off_ctrl: 1,
     },
   }, state);
   const result = evaluateLanternRecoveryObservation(state, observation);
@@ -102,31 +134,37 @@ test('recovery rejects duplicate and out-of-order observations', () => {
   assert.equal(result.reason, 'not_newer_than_state');
 });
 
-test('reconciliation does not clear when a later heartbeat reactivates R08', () => {
-  const state = {
-    active_rule_id: 'R08',
-    status: 'ACTIVE',
-    last_source_timestamp: '2026-08-19T11:47:35.000Z',
-  };
-  const laterFault = healthyOnObservation({
-    id: 43,
-    source_timestamp: '2026-08-19T14:30:00.000Z',
-    received_at: '2026-08-19T14:31:00.000Z',
-    canonical_payload: {
-      ...healthyOnObservation().canonical_payload,
-      source_timestamp: '2026-08-19T14:30:00.000Z',
-      received_at: '2026-08-19T14:31:00.000Z',
-      irms: 0.01,
-      power_w: 3.2,
-    },
-  });
-  const result = planLanternRecoveryObservations(state, [healthyOnObservation(), laterFault]);
+const laterFaultAt = (minute, id) => healthyOnObservation({
+  id,
+  source_timestamp: `2026-08-19T14:${minute}:00.000Z`,
+  received_at: `2026-08-19T14:${minute}:30.000Z`,
+  canonical_payload: {
+    ...healthyOnObservation().canonical_payload,
+    source_timestamp: `2026-08-19T14:${minute}:00.000Z`,
+    received_at: `2026-08-19T14:${minute}:30.000Z`,
+    // A lantern fault by device fault layer 1 (user, 29 Oct).
+    irms: 0.14,
+    power_w: 10,
+  },
+});
+const r08Latched = {
+  active_rule_id: 'R08',
+  status: 'ACTIVE',
+  last_source_timestamp: '2026-08-19T11:47:35.000Z',
+};
+
+test('reconciliation does not clear when later heartbeats reactivate R08', () => {
+  // A lit reading clears R08 and a later fault reading raises it again.
+  const result = planLanternRecoveryObservations(r08Latched, [
+    healthyAt(10, 41), healthyAt(20, 42), healthyAt(26, 43),
+    laterFaultAt(30, 44), laterFaultAt(31, 45), laterFaultAt(32, 46),
+  ]);
   assert.equal(result.proposal, null);
   assert.equal(result.reason, 'later_active_rule_R08');
 });
 
 test('analytics controller has no rule classification or persistence writes', async () => {
-  const source = await readFile(new URL('../src/controllers/analyticsController.js', import.meta.url), 'utf8');
+  const source = analyticsSource();
   assert.doesNotMatch(source, /evaluateAndPersistStreetlightV2/);
   assert.doesNotMatch(source, /classifyStreetlightV2/);
   assert.doesNotMatch(source, /reduceRuleLifecycle/);

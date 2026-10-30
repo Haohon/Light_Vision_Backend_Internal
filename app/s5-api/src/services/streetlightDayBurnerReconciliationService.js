@@ -8,8 +8,8 @@ import { deviceAlertToNotification } from './deviceAlertService.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
 import {
   RULE_ENGINE_VERSION,
-  classifyStreetlightV2,
-} from './streetlightRuleEngineV2.js';
+  classifyStreetlight,
+} from './streetlightRuleEngine.js';
 
 function commandResultFor(decision = {}) {
   const effectiveCommand = String(decision.effective_command || '').toUpperCase();
@@ -110,7 +110,7 @@ export async function reconcileActiveDayBurners({ apply = false, identityKeys = 
       continue;
     }
     const observedAt = new Date(observation.source_timestamp || observation.received_at || now);
-    const decision = classifyStreetlightV2(canonical, {
+    const decision = classifyStreetlight(canonical, {
       now: new Date(observedAt.getTime() + 1),
       command_result: commandResult,
       rated_power_w: state.latest_decision?.evidence?.rated_power_w,

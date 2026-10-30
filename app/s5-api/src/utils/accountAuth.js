@@ -1,23 +1,35 @@
 import {
-  createHmac,
   randomBytes,
+  randomUUID,
   scryptSync,
   timingSafeEqual,
 } from 'crypto';
+import jwt from 'jsonwebtoken';
 
 const COOKIE_NAME = 's5_session';
 const SESSION_SECONDS = 12 * 60 * 60;
 const CONTROL_ROOM_SESSION_SECONDS = 30 * 24 * 60 * 60;
 const CONTROL_ROOM_ROLE = 'control_room';
 
-const sessionSecret = () => {
-  const secret = String(
-    process.env.ACCOUNT_SESSION_SECRET
-    || [process.env.DB_PASS, process.env.DB_NAME, process.env.DB_USER].filter(Boolean).join(':')
-    || ''
-  );
-  if (secret.length < 16) {
-    const error = new Error('ACCOUNT_SESSION_SECRET must contain at least 16 characters');
+/*
+ * Sessions are standard JWTs (RFC 7519): HS256, signed with
+ * ACCOUNT_JWT_SECRET, carried in the HttpOnly `s5_session` cookie.
+ *
+ * The secret has no fallback. The token this replaced (2026-10-01) fell back
+ * to the database name, user and password when no secret was set -- and none
+ * was -- so anyone holding the database password could mint a session for any
+ * account. A missing or short secret now refuses sign-in (503) rather than
+ * signing with something guessable.
+ */
+const JWT_ALGORITHM = 'HS256';
+const JWT_ISSUER = 's5-api';
+const JWT_AUDIENCE = 's5-web';
+const MIN_SECRET_LENGTH = 32;
+
+const jwtSecret = () => {
+  const secret = String(process.env.ACCOUNT_JWT_SECRET || '');
+  if (secret.length < MIN_SECRET_LENGTH) {
+    const error = new Error(`ACCOUNT_JWT_SECRET must contain at least ${MIN_SECRET_LENGTH} characters`);
     error.status = 503;
     throw error;
   }
@@ -56,34 +68,41 @@ export function verifyPassword(password, encoded) {
   }
 }
 
-const signatureFor = (payload) => (
-  createHmac('sha256', sessionSecret()).update(payload).digest('base64url')
-);
-
 export const isContinuousSessionRole = (role) => (
   String(role || '').toLowerCase() === CONTROL_ROOM_ROLE
 );
 
+// Claims: sub (account id), iat, exp, iss, aud, jti (unique per token, so a
+// single session can be revoked at sign-out), and `mode: 'continuous'` for
+// the control-room display's long session.
 export function createSessionToken(userId, role = 'viewer') {
   const continuous = isContinuousSessionRole(role);
   const sessionSeconds = continuous ? CONTROL_ROOM_SESSION_SECONDS : SESSION_SECONDS;
-  const payload = Buffer.from(JSON.stringify({
-    sub: userId,
-    exp: Math.floor(Date.now() / 1000) + sessionSeconds,
-    ...(continuous ? { mode: 'continuous' } : {}),
-  })).toString('base64url');
-  return `${payload}.${signatureFor(payload)}`;
+  return jwt.sign(
+    continuous ? { mode: 'continuous' } : {},
+    jwtSecret(),
+    {
+      algorithm: JWT_ALGORITHM,
+      subject: String(userId),
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      expiresIn: sessionSeconds,
+      jwtid: randomUUID(),
+    },
+  );
 }
 
+// The verified claims, or null for anything that is not a current token this
+// API issued: a bad signature, another algorithm (including `none`), the wrong
+// issuer or audience, an expired token, or the pre-JWT format.
 export function readSessionToken(token) {
   try {
-    const [payload, signature] = String(token || '').split('.');
-    if (!payload || !signature) return null;
-    const expected = Buffer.from(signatureFor(payload));
-    const actual = Buffer.from(signature);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
-    const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!value.sub || !value.exp || value.exp <= Math.floor(Date.now() / 1000)) return null;
+    const value = jwt.verify(String(token || ''), jwtSecret(), {
+      algorithms: [JWT_ALGORITHM],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+    if (!value || typeof value !== 'object' || !value.sub || !value.exp || !value.jti) return null;
     return value;
   } catch {
     return null;

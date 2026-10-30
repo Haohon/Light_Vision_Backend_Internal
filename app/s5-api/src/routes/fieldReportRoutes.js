@@ -6,6 +6,8 @@ import {
   getFieldReport,
   getFieldReportPhoto,
   listFieldReports,
+  setFieldReportMapVisibility,
+  updateFieldReportLifecycle,
 } from '../controllers/fieldReportController.js';
 import { requireAccountPermission, resolveAccountUser } from '../middleware/accountAccess.js';
 
@@ -22,6 +24,8 @@ r.get('/:id', requireAccountPermission('map.view'), getFieldReport);
 r.get('/:id/photos/:photoId', requireAccountPermission('map.view'), getFieldReportPhoto);
 r.post('/', requireAccountPermission('incidents.manage'), createFieldReport);
 r.patch('/:id/close', requireAccountPermission('incidents.manage'), closeFieldReport);
+r.patch('/:id/lifecycle', requireAccountPermission('incidents.manage'), updateFieldReportLifecycle);
+r.patch('/:id/visibility', requireAccountPermission('incidents.manage'), setFieldReportMapVisibility);
 r.post('/:id/photos', requireAccountPermission('incidents.manage'), addFieldReportPhoto);
 
 export default r;

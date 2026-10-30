@@ -9,11 +9,14 @@ import {
   listHeartbeats,
   listNodeHeartbeats,
 } from '../controllers/heartbeatController.js';
+import { sharedJsonResponse } from '../utils/sharedJsonResponse.js';
 
 const r = Router();
 
 r.get('/nodes_locations', getNodeLocations);
-r.get('/latest-heartbeats', getLatestHeartbeats);  
+// Every open map polls this list each minute and the socket keeps it current
+// in between: callers within 10 s of each other share one build.
+r.get('/latest-heartbeats', sharedJsonResponse(getLatestHeartbeats, { ttlMs: 10_000 }));
 r.get('/heatmap-replay', getNetworkHeatmapReplay);
 r.get('/ftd-search', searchFtd);
 r.get('/ftd-filter-options', getFtdFilterOptionsHandler);

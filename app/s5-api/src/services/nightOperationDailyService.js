@@ -1,11 +1,66 @@
 import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
 import { replayNightOperationV2ForDate } from './nightOperationV2ReplayService.js';
+import { DEFAULT_SWITCH_ON_MINUTE, resolveSwitchWindow } from './nodeSwitchWindowService.js';
+import { LAMP_DARK_BELOW_W } from './engineLampBand.js';
 
 const MY_TIMEZONE = 'Asia/Kuala_Lumpur';
-const LANTERN_POWER_ON_WATTS = Number(process.env.ANALYTICS_LANTERN_POWER_ON_WATTS || 10);
 const HEARTBEAT_SEGMENT_CAP_MINUTES = Number(process.env.NIGHT_DAILY_HEARTBEAT_SEGMENT_CAP_MINUTES || 30);
 const SWITCH_ON_GRACE_MINUTES = Math.max(0, Number(process.env.NIGHT_SWITCH_ON_GRACE_MINUTES || 120));
+// An S3 lamp counts as switched on from this reading power -- the engine's
+// lamp band (engineLampBand.js; below it the lamp is "not lighting"). S3 nodes
+// draw 2-14 W while dark and send the dim output as a 0/1 bit, so the generic
+// "any power, or a dim level" test below would call a dark S3 lantern lit.
+// Until 23 Oct this read the retired V2 engine's setting.
+const S3_LIT_WATTS = LAMP_DARK_BELOW_W;
+
+/*
+ * When each non-SELMOS (S3 / FTD) lantern was due to switch on this night: its
+ * own time profile's first lit stage (nodeSwitchWindowService, the lookup the
+ * rule engine and the switch-on carry-over use), on the evening that opens the
+ * night. A profile that never lights the lamp gives no time, and the lantern
+ * is not judged on switch-on. Until 2026-10-05 switch-on was computed for
+ * SELMOS lanterns only, so once SELMOS stopped every lantern read "No data".
+ */
+async function expectedSwitchOnTimes(operationDate, transaction) {
+  const nodes = await sequelize.query(`
+    SELECT DISTINCT ON (identity_key) identity_key, lantern_id, eui64, node_id, group_id
+    FROM (
+      SELECT coalesce(nullif(btrim(lantern_id), ''), nullif(btrim(eui64), ''), nullif(btrim(node_id), '')) AS identity_key,
+        lantern_id, eui64, node_id, group_id
+      FROM devices
+      UNION ALL
+      SELECT coalesce(nullif(btrim(lantern_id), ''), nullif(btrim(eui64), ''), nullif(btrim(otbr_id), '')) AS identity_key,
+        lantern_id, eui64, otbr_id AS node_id, group_id
+      FROM otbrs
+    ) catalog
+    WHERE identity_key IS NOT NULL
+  `, { type: QueryTypes.SELECT, transaction });
+  const evening = addDaysToMalaysiaDate(operationDate, -1);
+  const times = [];
+  for (const node of nodes) {
+    const window = await resolveSwitchWindow(String(node.identity_key).trim().toUpperCase(), {
+      eui64: node.eui64 || null,
+      lantern_id: node.lantern_id || null,
+      node_id: node.node_id || null,
+      group_id: node.group_id || null,
+    });
+    const onMinute = Number(window?.onMinute);
+    if (window?.onMinute === null || window?.onMinute === undefined || !Number.isFinite(onMinute)) continue;
+    // An evening switch-on falls on the evening's date, an after-midnight one
+    // on the morning's.
+    const date = onMinute >= 12 * 60 ? evening : operationDate;
+    const at = new Date(Date.parse(`${date}T00:00:00+08:00`) + onMinute * 60 * 1000);
+    // The morning switch-off bounds early off: a cut after it is the schedule.
+    const offMinute = Number(window?.offMinute);
+    const offAt = window?.offMinute !== null && window?.offMinute !== undefined
+      && Number.isFinite(offMinute) && offMinute < 12 * 60
+      ? new Date(Date.parse(`${operationDate}T00:00:00+08:00`) + offMinute * 60 * 1000).toISOString()
+      : null;
+    times.push({ identity_key: node.identity_key, expected_on_at: at.toISOString(), expected_off_at: offAt });
+  }
+  return times;
+}
 
 function malaysiaDateParts(date = new Date()) {
   return new Intl.DateTimeFormat('en-GB', {
@@ -81,9 +136,14 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
   const { from, to } = nightWindowForOperationDate(operationDate);
   const earlyOffFrom = new Date(`${operationDate}T05:00:00.000+08:00`);
   const earlyOffTo = new Date(`${operationDate}T07:00:00.000+08:00`);
+  const switchOnTimes = await expectedSwitchOnTimes(operationDate, transaction);
 
   const rows = await sequelize.query(`
-    WITH node_catalog AS (
+    WITH switch_on AS (
+      SELECT identity_key, expected_on_at, expected_off_at
+      FROM jsonb_to_recordset(CAST(:switchOn AS jsonb)) AS s(identity_key text, expected_on_at timestamptz, expected_off_at timestamptz)
+    ),
+    node_catalog AS (
       SELECT
         coalesce(nullif(btrim(d.lantern_id), ''), nullif(btrim(d.eui64), ''), nullif(btrim(d.node_id), '')) AS identity_key,
         d.lantern_id,
@@ -91,7 +151,7 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         d.node_id,
         d.otbr_id,
         d.group_id,
-        coalesce(o.parlimen, '') AS parlimen,
+        coalesce(nullif(btrim(d.parlimen), ''), o.parlimen, '') AS parlimen,
         'node-ftd' AS node_class,
         h.lantern_expected_state AS expected_state_snapshot,
         h.lantern_expected_pwm AS expected_pwm_snapshot
@@ -118,7 +178,13 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       LEFT JOIN latest_heartbeats h
         ON upper(h.node_id) = upper(coalesce(o.eui64, ''))
         OR upper(h.node_id) = upper(coalesce(o.otbr_id, ''))
+      -- A gateway is a lantern only when one is registered on it (otbr-876164
+      -- is RND TESTING 01). The S3 gateways are stored as NODE_OTBR too, by
+      -- the Kafka consumer and the node adoption service, with no lantern_id;
+      -- counted as lanterns, a site's own gateway went into early off with
+      -- the lanterns it lost power alongside (s3-gw-01 and s3-gw-48, 7 Oct).
       WHERE o.otbr_type = 'NODE_OTBR'
+        AND nullif(btrim(coalesce(o.lantern_id, '')), '') IS NOT NULL
 
       UNION ALL
 
@@ -152,7 +218,24 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       WHERE nullif(btrim(coalesce(identity_key, '')), '') IS NOT NULL
       ORDER BY upper(identity_key), node_class
     ),
-    heartbeat_source AS (
+    -- Node identity -> its alias keys (identity_key, node_id, eui64), to match
+    -- canonical rows and rule events by plain equality (a hash join).
+    node_keys AS (
+      SELECT DISTINCT ON (k.key)
+        k.key,
+        n.identity_key,
+        least(:earlyOffTo::timestamptz, coalesce(so.expected_off_at, :earlyOffTo::timestamptz)) AS cut_until
+      FROM nodes n
+      CROSS JOIN LATERAL (VALUES
+        (upper(nullif(btrim(coalesce(n.identity_key, '')), ''))),
+        (upper(nullif(btrim(coalesce(n.node_id, '')), ''))),
+        (upper(nullif(btrim(coalesce(n.eui64, '')), '')))
+      ) AS k(key)
+      LEFT JOIN switch_on so ON so.identity_key = n.identity_key
+      WHERE k.key IS NOT NULL
+      ORDER BY k.key, n.identity_key
+    ),
+    legacy_heartbeat_source AS (
       SELECT
         n.identity_key,
         n.node_class,
@@ -237,6 +320,68 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
        AND h.refresh_time <= :to
        AND h.node_id = n.node_id
     ),
+    /*
+     * Per-node fallback to the canonical (Kafka gateway) stream, mirroring
+     * the V2 replay's: a node whose readings never reached the legacy tables
+     * above is read from canonical_node_observations instead. The legacy
+     * heartbeats table gets a node's readings only once it owns a devices
+     * row, so on 6 Oct the 106 lanterns of s3-gw-48 / s3-gw-46 (moved to
+     * devices that morning) and 9D7F, 0148 and 7470 (never moved) were
+     * classified by the replay yet recorded with no readings at all: switch-on
+     * "No data", absent from reporting, coverage and every count. A node with
+     * legacy rows keeps them -- device-owned nodes are written to both from
+     * the same message, and counting both would double every reading.
+     */
+    canonical_heartbeat_window AS MATERIALIZED (
+      SELECT upper(identity_key) AS key, source_timestamp, canonical_payload AS p
+      FROM canonical_node_observations
+      WHERE data_source = 'CANONICAL_HEARTBEAT_V1'
+        AND source_timestamp >= :from
+        AND source_timestamp <= :to
+    ),
+    legacy_identities AS (
+      SELECT DISTINCT identity_key FROM legacy_heartbeat_source
+    ),
+    canonical_heartbeat_source AS (
+      SELECT
+        nk.identity_key,
+        n.node_class,
+        c.source_timestamp AS created_at,
+        upper(coalesce(c.p->>'ack_code_raw', '')) AS ack_code,
+        CASE WHEN pg_input_is_valid(c.p->>'vrms', 'float8') THEN (c.p->>'vrms')::float8 END AS vrms,
+        CASE WHEN pg_input_is_valid(c.p->>'irms', 'float8') THEN (c.p->>'irms')::float8 END AS irms,
+        CASE WHEN pg_input_is_valid(c.p->>'power_w', 'float8') THEN (c.p->>'power_w')::float8 END AS pwr,
+        CASE WHEN pg_input_is_valid(c.p->>'pf', 'float8') THEN (c.p->>'pf')::float8 END AS pf,
+        (CASE WHEN pg_input_is_valid(c.p->>'dim_ctrl', 'float8') THEN (c.p->>'dim_ctrl')::float8 END)::int AS brightness,
+        (CASE WHEN pg_input_is_valid(c.p->>'ac_status', 'float8') THEN (c.p->>'ac_status')::float8 END)::int AS ac_status,
+        CASE WHEN pg_input_is_valid(c.p->>'dc_v', 'float8') THEN (c.p->>'dc_v')::float8 END AS dc_status,
+        (CASE WHEN pg_input_is_valid(c.p->>'gps_timefix', 'float8') THEN (c.p->>'gps_timefix')::float8 END)::int AS gps_timefix,
+        (CASE WHEN pg_input_is_valid(c.p->>'zcd', 'float8') THEN (c.p->>'zcd')::float8 END)::int AS zcd,
+        CASE WHEN pg_input_is_valid(c.p->>'vsensor', 'float8') THEN (c.p->>'vsensor')::float8 END AS vsensor,
+        NULL::text AS selmos_final_status,
+        n.expected_state_snapshot,
+        n.expected_pwm_snapshot,
+        'canonical'::text AS data_origin
+      FROM canonical_heartbeat_window c
+      JOIN node_keys nk ON nk.key = c.key
+      JOIN nodes n ON n.identity_key = nk.identity_key
+      WHERE NOT EXISTS (SELECT 1 FROM legacy_identities li WHERE li.identity_key = nk.identity_key)
+    ),
+    heartbeat_source AS (
+      SELECT *, 'legacy'::text AS data_origin FROM legacy_heartbeat_source
+      UNION ALL
+      SELECT * FROM canonical_heartbeat_source
+    ),
+    -- Canonical-fallback nodes without a timetable of their own (no devices
+    -- row, so expectedSwitchOnTimes never saw them) are judged against the
+    -- default switch-on, like any S3 lantern without a profile.
+    switch_on_all AS (
+      SELECT identity_key, expected_on_at, expected_off_at FROM switch_on
+      UNION ALL
+      SELECT DISTINCT c.identity_key, :defaultSwitchOnAt::timestamptz, NULL::timestamptz
+      FROM canonical_heartbeat_source c
+      WHERE NOT EXISTS (SELECT 1 FROM switch_on so WHERE so.identity_key = c.identity_key)
+    ),
     heartbeat_evidence AS (
       SELECT
         *,
@@ -256,12 +401,29 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         *,
         CASE
           WHEN upper(coalesce(ack_code, '')) IN ('E2', 'POWER_CUT', 'POWERCUT', 'AC_LOSS', 'AC_MISSING') THEN 'critical'
-          WHEN coalesce(pwr, 0) > :powerOnWatts THEN 'on'
-          WHEN coalesce(pwr, 0) > 0 OR (coalesce(brightness, 0) > 0 AND coalesce(brightness, 0) < 100) THEN 'dim'
+          -- Lit from the engine's 15 W; DIM is a lit lamp at a reduced level.
+          -- Until 23 Oct any reading above 0 W under a 10 W line was 'dim': a
+          -- dark lamp's standby draw counted as lit.
+          WHEN coalesce(pwr, 0) >= :lampLitFromWatts AND coalesce(brightness, 0) > 0 AND coalesce(brightness, 0) < 100 THEN 'dim'
+          WHEN coalesce(pwr, 0) >= :lampLitFromWatts THEN 'on'
           ELSE 'off'
         END AS state,
         lead(created_at) OVER (PARTITION BY identity_key ORDER BY created_at) AS next_at
       FROM heartbeat_with_previous
+    ),
+    -- S3 / FTD: the first reading at less than lamp power after the switch-on
+    -- grace. "Late" needs this evidence: a lantern first HEARD lit after the
+    -- grace may simply not have been heard earlier -- on 1 Oct s3-gw-55
+    -- delivered a third of its usual readings 20:00-21:30, and 47 of the 50
+    -- lanterns that read "late" had sent nothing at all before their first lit
+    -- reading.
+    dark_after_grace AS (
+      SELECT hc.identity_key, min(hc.created_at) AS first_dark_after_grace_at
+      FROM heartbeat_classified hc
+      JOIN switch_on_all so ON so.identity_key = hc.identity_key
+      WHERE coalesce(hc.pwr, 0) < :litWatts
+        AND hc.created_at >= so.expected_on_at + (:switchOnGraceMinutes || ' minutes')::interval
+      GROUP BY hc.identity_key
     ),
     heartbeat_episode_flags AS (
       SELECT
@@ -300,10 +462,14 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       SELECT
         identity_key,
         count(*)::int AS heartbeat_count,
+        bool_or(data_origin = 'canonical') AS from_canonical,
         min(created_at) AS first_heartbeat_at,
         min(created_at) FILTER (WHERE state IN ('on', 'dim')) AS first_on_at,
+        min(created_at) FILTER (WHERE coalesce(pwr, 0) >= :litWatts) AS first_lit_at,
+        -- The onset, as the event count below: a lantern still reporting the
+        -- power loss it went into before 05:00 is not an early off.
         min(created_at) FILTER (
-          WHERE is_confirmed_critical
+          WHERE is_confirmed_critical_onset
             AND created_at >= :earlyOffFrom
             AND created_at < :earlyOffTo
         ) AS early_off_at,
@@ -337,6 +503,102 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         avg(pf)::float AS avg_pf,
         max(pwr)::float AS peak_pwr
       FROM heartbeat_segments
+      GROUP BY identity_key
+    ),
+    -- Early off: every lantern whose power cut BEGAN between 05:00 and its
+    -- switch-off (07:00 unless its own timetable says earlier), +1 per
+    -- lantern. A cut already standing at 05:00 is not an early off (user rule,
+    -- 7 Oct, replacing the 6 Oct "standing counts too"): BF1C, cut at 02:41
+    -- and still out, belongs to the night, not to the morning, which is also
+    -- how the historical 05:00 and 06:00 hours treat it. A new cut inside the
+    -- window still counts when an earlier one had cleared. It is read from the
+    -- power-cut faults the V2 engine raised
+    -- from the canonical heartbeats -- R12 power loss (an explicit E2, or
+    -- mains below 120 V with ZCD = 0, only while the timetable says ON) and
+    -- R13 area blackout -- which is exactly what the historical map shows.
+    -- An explicit E2 inside the window counts too: the engine's stale gate
+    -- can drop an E2 that arrives late (canonical-e2-dropped-as-stale).
+    --
+    -- It used to read only E2s in the legacy heartbeats table, which a node
+    -- has only once it owns a devices row. On 6 Oct the historical map showed
+    -- RND TESTING 01-03 cut since the 19:00 switch-on and 9D7F cut at 06:57,
+    -- and early off read 0. Device-owned nodes appear in both sources, so
+    -- final_rows combines them with least()/greatest(), never adds them.
+    -- Both sliced by time first, on (rule_id, occurred_at) and
+    -- (data_source, source_timestamp): joined to the node keys before that,
+    -- the planner probed per key and a trial was cancelled after 3 minutes.
+    -- Faults from 2 h before the window opens, so a timetable that switches
+    -- on before 19:00 is covered; an R12 is only ever raised while ON.
+    -- The 2 h lookback stays: it is what shows a lantern was already cut.
+    power_cut_transitions AS MATERIALIZED (
+      SELECT upper(identity_key) AS key, occurred_at AS at, id, transition
+      FROM streetlight_rule_events
+      WHERE rule_id IN ('R12', 'R13')
+        AND occurred_at >= :from::timestamptz - interval '2 hours'
+        AND occurred_at < :earlyOffTo
+    ),
+    explicit_power_cuts AS MATERIALIZED (
+      SELECT upper(identity_key) AS key, source_timestamp AS at
+      FROM canonical_node_observations
+      WHERE data_source = 'CANONICAL_HEARTBEAT_V1'
+        AND source_timestamp >= :earlyOffFrom
+        AND source_timestamp < :earlyOffTo
+        AND upper(coalesce(canonical_payload->>'ack_code_raw', '')) = 'E2'
+    ),
+    -- An activation begins a cut unless the lantern was already in one: the
+    -- previous power-cut transition was an activation, or an R12/R13 swap,
+    -- which the engine writes as RESOLVED_REPLACED then ACTIVATED at the same
+    -- instant (ordered by id, as the historical map orders them).
+    power_cut_onsets AS (
+      SELECT key, at
+      FROM (
+        SELECT key, at, transition,
+          lag(transition) OVER w AS previous_transition,
+          lag(at) OVER w AS previous_at
+        FROM power_cut_transitions
+        WINDOW w AS (PARTITION BY key ORDER BY at, id)
+      ) t
+      WHERE transition = 'ACTIVATED'
+        AND NOT coalesce(
+          previous_transition = 'ACTIVATED'
+            OR (previous_transition = 'RESOLVED_REPLACED' AND previous_at = at),
+          false
+        )
+    ),
+    -- An E2 begins a cut only on a lantern that was not already cut.
+    explicit_power_cut_onsets AS (
+      SELECT x.key, x.at
+      FROM explicit_power_cuts x
+      WHERE coalesce((
+        SELECT t.transition
+        FROM power_cut_transitions t
+        WHERE t.key = x.key AND t.at <= x.at
+        ORDER BY t.at DESC, t.id DESC
+        LIMIT 1
+      ), '') <> 'ACTIVATED'
+    ),
+    power_cut_evidence AS (
+      SELECT nk.identity_key, o.at, false AS is_e2, nk.cut_until
+      FROM power_cut_onsets o
+      JOIN node_keys nk ON nk.key = o.key
+      UNION ALL
+      SELECT nk.identity_key, x.at, true, nk.cut_until
+      FROM explicit_power_cut_onsets x
+      JOIN node_keys nk ON nk.key = x.key
+    ),
+    canonical_early_off AS (
+      SELECT
+        identity_key,
+        min(at) AS early_off_at,
+        -- One cut usually shows as both its E2 and the R12 it raised.
+        greatest(
+          count(*) FILTER (WHERE NOT is_e2),
+          CASE WHEN bool_or(is_e2) THEN 1 ELSE 0 END
+        )::int AS early_off_event_count
+      FROM power_cut_evidence
+      -- Inside the window, which ends at the lantern's own switch-off: one
+      -- whose switch-off is before 05:00 is off on schedule.
+      WHERE at >= :earlyOffFrom AND at < cut_until
       GROUP BY identity_key
     ),
     kwh_readings AS (
@@ -395,28 +657,52 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         coalesce(h.heartbeat_count, 0) AS heartbeat_count,
         h.first_heartbeat_at,
         h.last_heartbeat_at,
-        CASE WHEN n.node_class = 'selmos' THEN h.first_on_at ELSE NULL END AS first_on_at,
+        -- SELMOS: as before. S3 / FTD: the first reading at lamp power
+        -- (S3_LIT_WATTS) against the lantern's own switch-on time.
+        CASE WHEN sp.selmos_path THEN h.first_on_at ELSE h.first_lit_at END AS first_on_at,
         CASE
-          WHEN n.node_class <> 'selmos' THEN 'no_data'
+          WHEN sp.selmos_path THEN :from::timestamptz
+          ELSE so.expected_on_at
+        END AS expected_on_at,
+        CASE
+          WHEN sp.selmos_path THEN (CASE
+            WHEN coalesce(h.heartbeat_count, 0) = 0 THEN 'no_data'
+            WHEN upper(coalesce(n.expected_state_snapshot, '')) <> 'ON'
+              AND coalesce(n.expected_pwm_snapshot, 0) <= 0 THEN 'no_data'
+            WHEN h.first_on_at IS NULL THEN 'never_on'
+            WHEN h.first_on_at <= :from::timestamptz + (:switchOnGraceMinutes || ' minutes')::interval THEN 'on_time'
+            ELSE 'late_on'
+          END)
           WHEN coalesce(h.heartbeat_count, 0) = 0 THEN 'no_data'
-          WHEN upper(coalesce(n.expected_state_snapshot, '')) <> 'ON'
-            AND coalesce(n.expected_pwm_snapshot, 0) <= 0 THEN 'no_data'
-          WHEN h.first_on_at IS NULL THEN 'never_on'
-          WHEN h.first_on_at <= :from::timestamptz + (:switchOnGraceMinutes || ' minutes')::interval THEN 'on_time'
-          ELSE 'late_on'
+          WHEN so.expected_on_at IS NULL THEN 'no_data'
+          WHEN h.first_lit_at IS NULL THEN 'never_on'
+          WHEN h.first_lit_at <= so.expected_on_at + (:switchOnGraceMinutes || ' minutes')::interval THEN 'on_time'
+          -- Seen dark after the grace, then lit: late.
+          WHEN dg.first_dark_after_grace_at < h.first_lit_at THEN 'late_on'
+          -- First heard after the grace, and already lit: nothing shows it
+          -- was ever dark, so it is not called late.
+          ELSE 'on_time'
         END AS turn_on_status,
         CASE
-          WHEN n.node_class = 'selmos' AND h.first_on_at IS NOT NULL
+          WHEN sp.selmos_path AND h.first_on_at IS NOT NULL
           THEN greatest(0, extract(epoch from (h.first_on_at - :from::timestamptz)) / 60)::float
+          -- Only where the time is known: lit within the grace, or seen dark
+          -- after it. First heard late and already lit, the delay is unknown.
+          WHEN NOT sp.selmos_path AND h.first_lit_at IS NOT NULL AND so.expected_on_at IS NOT NULL
+            AND (h.first_lit_at <= so.expected_on_at + (:switchOnGraceMinutes || ' minutes')::interval
+              OR dg.first_dark_after_grace_at < h.first_lit_at)
+          THEN greatest(0, extract(epoch from (h.first_lit_at - so.expected_on_at)) / 60)::float
           ELSE NULL
         END AS turn_on_delay_minutes,
-        h.early_off_at,
+        least(h.early_off_at, ceo.early_off_at) AS early_off_at,
         CASE
+          -- A cut is evidence on its own, even from a node with no other
+          -- reading this pipeline can see (canonical_early_off).
+          WHEN least(h.early_off_at, ceo.early_off_at) IS NOT NULL THEN 'early_off'
           WHEN coalesce(h.heartbeat_count, 0) = 0 THEN 'no_data'
-          WHEN h.early_off_at IS NOT NULL THEN 'early_off'
           ELSE 'normal'
         END AS early_off_status,
-        coalesce(h.early_off_event_count, 0) AS early_off_event_count,
+        greatest(coalesce(h.early_off_event_count, 0), coalesce(ceo.early_off_event_count, 0)) AS early_off_event_count,
         coalesce(h.reporting_minutes, 0) AS reporting_minutes,
         round((least(coalesce(h.reporting_minutes, 0), 720) / 720 * 100)::numeric, 2)::float AS completeness_pct,
         coalesce(h.online_minutes, 0) AS online_minutes,
@@ -453,6 +739,14 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       FROM nodes n
       LEFT JOIN heartbeat_agg h ON h.identity_key = n.identity_key
       LEFT JOIN kwh_agg k ON k.identity_key = n.identity_key
+      LEFT JOIN switch_on_all so ON so.identity_key = n.identity_key
+      -- The SELMOS switch-on rule only for readings that came from SELMOS; a
+      -- selmos-class node read from the canonical stream is an S3 lantern.
+      CROSS JOIN LATERAL (
+        SELECT (n.node_class = 'selmos' AND NOT coalesce(h.from_canonical, false)) AS selmos_path
+      ) sp
+      LEFT JOIN dark_after_grace dg ON dg.identity_key = n.identity_key
+      LEFT JOIN canonical_early_off ceo ON ceo.identity_key = n.identity_key
     ),
     upserted AS (
       INSERT INTO night_operation_lantern_daily (
@@ -471,6 +765,7 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         first_heartbeat_at,
         last_heartbeat_at,
         first_on_at,
+        expected_on_at,
         turn_on_status,
         turn_on_delay_minutes,
         early_off_at,
@@ -516,6 +811,7 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         first_heartbeat_at,
         last_heartbeat_at,
         first_on_at,
+        expected_on_at,
         turn_on_status,
         turn_on_delay_minutes,
         early_off_at,
@@ -559,6 +855,7 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         first_heartbeat_at = EXCLUDED.first_heartbeat_at,
         last_heartbeat_at = EXCLUDED.last_heartbeat_at,
         first_on_at = EXCLUDED.first_on_at,
+        expected_on_at = EXCLUDED.expected_on_at,
         turn_on_status = EXCLUDED.turn_on_status,
         turn_on_delay_minutes = EXCLUDED.turn_on_delay_minutes,
         early_off_at = EXCLUDED.early_off_at,
@@ -576,7 +873,16 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
         fault_incident_count = EXCLUDED.fault_incident_count,
         power_loss_incident_count = EXCLUDED.power_loss_incident_count,
         blackout_incident_count = EXCLUDED.blackout_incident_count,
-        worst_state = EXCLUDED.worst_state,
+        -- Keep a replayed verdict until the replay below rewrites it. That
+        -- replay takes ~50 min; when a restart killed it, this line had
+        -- already put the pre-rule worst_state back while the rule columns
+        -- kept the earlier replay's, and the night read Lantern 0 / Node 0
+        -- (26 Oct: 6 R08 and 543 R17 stored as warning/normal).
+        worst_state = CASE
+          WHEN night_operation_lantern_daily.classification_replayed_at IS NULL
+            THEN EXCLUDED.worst_state
+          ELSE night_operation_lantern_daily.worst_state
+        END,
         avg_vrms = EXCLUDED.avg_vrms,
         avg_irms = EXCLUDED.avg_irms,
         avg_pwr = EXCLUDED.avg_pwr,
@@ -629,7 +935,11 @@ export async function generateNightOperationDailyForDate(operationDate, { transa
       operationDate,
       from,
       to,
-      powerOnWatts: LANTERN_POWER_ON_WATTS,
+      // Lit from the engine's 15 W (engineLampBand.js), not a line of its own.
+      lampLitFromWatts: LAMP_DARK_BELOW_W,
+      litWatts: S3_LIT_WATTS,
+      defaultSwitchOnAt: new Date(Date.parse(`${addDaysToMalaysiaDate(operationDate, -1)}T00:00:00+08:00`) + DEFAULT_SWITCH_ON_MINUTE * 60 * 1000),
+      switchOn: JSON.stringify(switchOnTimes),
       switchOnGraceMinutes: SWITCH_ON_GRACE_MINUTES,
       segmentCapMinutes: HEARTBEAT_SEGMENT_CAP_MINUTES,
       earlyOffFrom,

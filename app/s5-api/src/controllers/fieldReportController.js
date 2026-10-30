@@ -3,9 +3,20 @@ import sequelize from '../config/db.js';
 import LanternFieldReport from '../models/LanternFieldReport.js';
 import LanternFieldReportPhoto from '../models/LanternFieldReportPhoto.js';
 import {
+  chooseLifecyclePeriod,
+  extendedLifecycleEnd,
   invalidateFieldReportCache,
+  isFieldReportReviewDue,
+  lifecycleEndFor,
   normalizeFieldReportIdentity,
 } from '../services/lanternFieldReportService.js';
+import {
+  LIFECYCLE_PERIODS,
+  REVIEWED_REPORT_TYPES,
+  currentPeriodDays,
+  loadAssetLifecycleSettings,
+  validatePeriodDays,
+} from '../services/assetLifecycleSettingsService.js';
 
 /*
  * Field reports: a problem the field team found on site that the system did
@@ -13,15 +24,32 @@ import {
  * report does to the lantern on the map.
  */
 
-export const FIELD_REPORT_PROBLEM_TYPES = Object.freeze(['node_issue']);
+// What an open report says about the lantern: the right panel's Asset
+// lifecycle / exceptions rows (user rule 2026-10-13). node_issue -- a crew
+// found it broken -- is listed with Project, as before. Every type takes the
+// lantern out of service the same way (OFF, out of its fault and site-issue
+// counts); only the row it is listed under differs. Project / Construction
+// and Accident pole also run for a lifecycle period (REVIEWED_REPORT_TYPES).
+export const FIELD_REPORT_PROBLEM_TYPES = Object.freeze([
+  'project',
+  'accident',
+  'node_issue',
+  'decommissioned',
+]);
 const CLOSE_OUTCOMES = new Set(['repaired', 'cancelled']);
-const LIST_STATUSES = new Set(['open', 'repaired', 'cancelled']);
-const PHOTO_KINDS = new Set(['report', 'repair']);
+const LIST_STATUSES = new Set(['open', 'repaired', 'cancelled', 'restored', 'replaced']);
+// report: evidence of the problem. repair: taken when it was closed.
+// review: the latest state of the site at a lifecycle review (user, 21 Oct:
+// e.g. Project / Construction found converted, decommissioned with a photo).
+const PHOTO_KINDS = new Set(['report', 'repair', 'review']);
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 // The browser shrinks photos to well under this; the cap is for anything else
 // that posts here. Base64 of this size still fits express.json's 2 MB limit.
 const MAX_PHOTO_BYTES = 1_400_000;
 const MAX_PHOTOS_PER_KIND = 3;
+// A report can be reviewed more than once (extended, then decommissioned), each
+// review with its own few photos.
+const MAX_PHOTOS_FOR_KIND = { review: 9 };
 // A report's found time may be a little ahead of the server's clock (a phone
 // set a minute fast), but not by more.
 const FOUND_AT_FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
@@ -72,6 +100,19 @@ function serializeReport(report, photos = []) {
     closed_by_name: row.closed_by_name,
     close_note: row.close_note,
     updated_at: row.updated_at || row.updatedAt,
+    lifecycle_days: row.lifecycle_days ?? null,
+    lifecycle_ends_at: row.lifecycle_ends_at ?? null,
+    review_due: isFieldReportReviewDue(row),
+    extended_count: row.extended_count ?? 0,
+    lifecycle_action: row.lifecycle_action ?? null,
+    lifecycle_action_at: row.lifecycle_action_at ?? null,
+    lifecycle_action_by_name: row.lifecycle_action_by_name ?? null,
+    lifecycle_note: row.lifecycle_note ?? null,
+    previous_problem_type: row.previous_problem_type ?? null,
+    replacement_node_id: row.replacement_node_id ?? null,
+    hidden_from_map: row.problem_type === 'decommissioned' && row.hidden_from_map === true,
+    hidden_at: row.hidden_at ?? null,
+    hidden_by_name: row.hidden_by_name ?? null,
     photos: photos.map((photo) => ({
       id: photo.id,
       kind: photo.kind,
@@ -172,6 +213,23 @@ export async function createFieldReport(req, res, next) {
     }
 
     const selmos = await lookupSelmosContext(nodeId ? nodeId.toUpperCase() : null);
+    // A project / construction or accident report runs from its start date
+    // for the duration or to the expiry date the operator gave, else for the
+    // period set under Settings > Asset conditions.
+    let lifecycle = { days: null, endsAt: null };
+    if (REVIEWED_REPORT_TYPES.includes(problemType)) {
+      await loadAssetLifecycleSettings();
+      const period = LIFECYCLE_PERIODS[problemType];
+      lifecycle = chooseLifecyclePeriod({
+        foundAt,
+        days: body.lifecycle_days,
+        endsAt: body.lifecycle_ends_at,
+        defaultDays: currentPeriodDays(problemType),
+        min: period.min,
+        max: period.max,
+      });
+      if (lifecycle.error) throw httpError(400, lifecycle.error);
+    }
     try {
       const report = await LanternFieldReport.create({
         identity_key: identityKey,
@@ -187,6 +245,8 @@ export async function createFieldReport(req, res, next) {
         problem_type: problemType,
         note: text(body.note, 2000),
         found_at: foundAt,
+        lifecycle_days: lifecycle.days,
+        lifecycle_ends_at: lifecycle.endsAt,
         status: 'open',
         reported_by_id: req.accountUser?.id || null,
         reported_by_name: actorName(req.accountUser),
@@ -231,6 +291,133 @@ export async function closeFieldReport(req, res, next) {
   }
 }
 
+/*
+ * The operator's lifecycle review (user, 2026-10-15; the "Asset Lifecycle
+ * Review" card): at the end of a project / construction or accident period
+ * the marker and status stay as they are until the operator chooses one of
+ *   { action: 'restore', status: 'in_service', note } -- back in service:
+ *        the report is closed as restored
+ *   { action: 'restore', status: <type>, note }       -- update the status to
+ *        another condition; a project / accident starts a new period today
+ *   { action: 'extend', days, note }                  -- status unchanged,
+ *        for `days` more (project / construction and accident only)
+ *   { action: 'decommission', note }                  -- permanent, no expiry
+ *   { action: 'replace', replacement_node_id?, note } -- a new lantern or node
+ *        was fitted: closed as replaced, and Newly Installed from today
+ * Remarks are required for each. Allowed before the period ends too.
+ */
+export async function updateFieldReportLifecycle(req, res, next) {
+  try {
+    const action = String(req.body?.action || '').trim().toLowerCase();
+    const note = text(req.body?.note, 2000);
+    const report = await LanternFieldReport.findByPk(req.params.id);
+    if (!report) throw httpError(404, 'Report not found');
+    if (report.status !== 'open') throw httpError(409, 'This report is already closed');
+    if (!note) throw httpError(400, 'Operator remarks are required');
+    const now = new Date();
+    const by = {
+      lifecycle_action_at: now,
+      lifecycle_action_by_id: req.accountUser?.id || null,
+      lifecycle_action_by_name: actorName(req.accountUser),
+      lifecycle_note: note,
+    };
+    const closedBy = {
+      closed_at: now,
+      closed_by_id: req.accountUser?.id || null,
+      closed_by_name: actorName(req.accountUser),
+      close_note: note,
+    };
+    if (action === 'extend') {
+      if (!REVIEWED_REPORT_TYPES.includes(report.problem_type)) {
+        throw httpError(409, 'Only a project / construction or accident report has a lifecycle period');
+      }
+      const { days, error } = validatePeriodDays(report.problem_type, req.body?.days);
+      if (error) throw httpError(400, error);
+      await report.update({
+        ...by,
+        lifecycle_action: 'extended',
+        lifecycle_days: days,
+        lifecycle_ends_at: extendedLifecycleEnd(report, days, now.getTime()),
+        extended_count: Number(report.extended_count || 0) + 1,
+      });
+    } else if (action === 'decommission') {
+      if (report.problem_type === 'decommissioned') throw httpError(409, 'This lantern is already decommissioned');
+      await report.update({
+        ...by,
+        lifecycle_action: 'decommissioned',
+        previous_problem_type: report.problem_type,
+        problem_type: 'decommissioned',
+        lifecycle_days: null,
+        lifecycle_ends_at: null,
+      });
+    } else if (action === 'restore') {
+      const status = String(req.body?.status || 'in_service').trim().toLowerCase();
+      if (status === 'in_service') {
+        await report.update({ ...by, ...closedBy, lifecycle_action: 'restored', status: 'restored' });
+      } else {
+        if (!FIELD_REPORT_PROBLEM_TYPES.includes(status) || status === 'decommissioned') {
+          throw httpError(400, 'Choose back in service or another condition');
+        }
+        if (status === report.problem_type) throw httpError(400, 'The lantern is already in this condition');
+        let lifecycle = { days: null, endsAt: null };
+        if (REVIEWED_REPORT_TYPES.includes(status)) {
+          await loadAssetLifecycleSettings();
+          const days = currentPeriodDays(status);
+          lifecycle = { days, endsAt: lifecycleEndFor(now, days) };
+        }
+        await report.update({
+          ...by,
+          lifecycle_action: 'updated',
+          previous_problem_type: report.problem_type,
+          problem_type: status,
+          lifecycle_days: lifecycle.days,
+          lifecycle_ends_at: lifecycle.endsAt,
+          extended_count: 0,
+        });
+      }
+    } else if (action === 'replace') {
+      const replacement = normalizeFieldReportIdentity(text(req.body?.replacement_node_id, 64));
+      await report.update({
+        ...by,
+        ...closedBy,
+        lifecycle_action: 'replaced',
+        status: 'replaced',
+        replacement_node_id: replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null,
+      });
+    } else {
+      throw httpError(400, 'Choose restore, extend, decommission or replace');
+    }
+    invalidateFieldReportCache();
+    const photos = await photosByReport([report.id]);
+    return res.json(serializeReport(report, photos.get(report.id)));
+  } catch (error) {
+    return sendError(res, next, error);
+  }
+}
+
+/*
+ * Hide a decommissioned lantern from the live map, or show it again (user,
+ * 2026-10-16). { hidden: true | false }. Only an open decommissioned report.
+ */
+export async function setFieldReportMapVisibility(req, res, next) {
+  try {
+    if (typeof req.body?.hidden !== 'boolean') throw httpError(400, 'Say whether to hide or show the lantern');
+    const report = await LanternFieldReport.findByPk(req.params.id);
+    if (!report) throw httpError(404, 'Report not found');
+    if (report.status !== 'open' || report.problem_type !== 'decommissioned') {
+      throw httpError(409, 'Only a decommissioned lantern can be hidden from the map');
+    }
+    await report.update(req.body.hidden
+      ? { hidden_from_map: true, hidden_at: new Date(), hidden_by_name: actorName(req.accountUser) }
+      : { hidden_from_map: false, hidden_at: null, hidden_by_name: null });
+    invalidateFieldReportCache();
+    const photos = await photosByReport([report.id]);
+    return res.json(serializeReport(report, photos.get(report.id)));
+  } catch (error) {
+    return sendError(res, next, error);
+  }
+}
+
 // One photo per request, as a data URL or bare base64, so a report with three
 // photos never has to fit one JSON body.
 export async function addFieldReportPhoto(req, res, next) {
@@ -249,7 +436,8 @@ export async function addFieldReportPhoto(req, res, next) {
     if (data.length > MAX_PHOTO_BYTES) throw httpError(413, 'The photo is too large');
 
     const existing = await LanternFieldReportPhoto.count({ where: { report_id: report.id, kind } });
-    if (existing >= MAX_PHOTOS_PER_KIND) throw httpError(409, `At most ${MAX_PHOTOS_PER_KIND} photos can be attached`);
+    const cap = MAX_PHOTOS_FOR_KIND[kind] ?? MAX_PHOTOS_PER_KIND;
+    if (existing >= cap) throw httpError(409, `At most ${cap} photos can be attached`);
 
     const photo = await LanternFieldReportPhoto.create({
       report_id: report.id,

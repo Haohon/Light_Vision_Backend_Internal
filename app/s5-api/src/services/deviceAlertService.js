@@ -203,6 +203,21 @@ export function evaluateTiltAlertPolicy(event = {}) {
   };
 }
 
+/*
+ * For an alert about to be reopened: unlink it from a blackout group that has
+ * ended. A group merges its members' own No power alerts and, at switch-off,
+ * resolves them -- still linked. When the lantern lost power again on a later
+ * night the same row was reopened with the old link, so it stayed active but
+ * hidden from every alert list, and no new group could take it in (64 alerts
+ * on 19 Oct, linked to groups from 2 Oct on). A link to a group still open is
+ * kept: the alert is part of it.
+ */
+export async function unlinkFromEndedGroup(alert, { findGroup = (id) => DeviceAlert.findByPk(id, { attributes: ['status'], raw: true }) } = {}) {
+  if (!alert?.merged_into_id) return {};
+  const group = await findGroup(alert.merged_into_id);
+  return !group || group.status === 'resolved' ? { merged_into_id: null } : {};
+}
+
 export function deviceAlertToNotification(row) {
   const alert = typeof row?.get === 'function' ? row.get({ plain: true }) : row;
   if (!alert) return null;

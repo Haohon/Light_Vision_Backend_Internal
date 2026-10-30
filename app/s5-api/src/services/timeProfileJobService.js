@@ -788,10 +788,10 @@ async function findProfileBundleForTarget(target) {
   };
 }
 
-export async function getExpectedProfileState(input = {}) {
-  const at = input.at ? new Date(input.at) : new Date();
-  if (Number.isNaN(at.getTime())) throw new Error('at must be a valid date');
-
+// The profile a node is running at `at`: the last one sent to it, else its
+// lantern's or group's stored profile, else config. Shared by
+// getExpectedProfileState and getProfileSwitchOnWindow so both read the same one.
+async function resolveActiveProfile(input = {}, at = new Date()) {
   const target = await resolveExpectedTarget(input);
   const activeAttempt = target.eui64 ? await ActiveProfileAttempt.findOne({
     where: {
@@ -817,6 +817,52 @@ export async function getExpectedProfileState(input = {}) {
 
   const profile = profileAttempt?.payload_snapshot || bundle.profiles[activeIndex];
   if (!profile) throw new Error(`No profile ${activeIndex} found for target`);
+  return { target, profile, activeIndex, activeAttempt, profileAttempt, bundle };
+}
+
+/*
+ * The minute of the day (Malaysia time) at which a profile first lights the
+ * lamp: its t_on, or the first enabled stage after it with a level above 0.
+ * Null when the profile never lights it. Read by the 19:00 carry-over
+ * (powerUpCarryOverService), which starts at each node's own switch-on.
+ */
+export function profileSwitchOnMinute(profile) {
+  const normalized = assertNormalizedProfile(profile || {}, 'switch_on_profile');
+  const onMinute = stageMinute(normalized.t_on);
+  const offMinute = stageMinute(normalized.t_off);
+  const wrapsMidnight = onMinute > offMinute;
+  const lit = PROFILE_STAGE_KEYS
+    .filter((key) => key !== 't_off')
+    .map((key) => {
+      let minute = stageMinute(normalized[key]);
+      if (wrapsMidnight && minute < onMinute) minute += 1440;
+      return { key, minute, dim: Number(normalized[key]?.d || 0), enabled: isStageEnabled(key, normalized[key]) };
+    })
+    .filter((stage) => stage.enabled && stage.minute >= onMinute && stage.dim > 0)
+    .sort((a, b) => a.minute - b.minute)[0];
+  return lit ? lit.minute % 1440 : null;
+}
+
+// A node's switch-on and switch-off minutes from the profile it is running.
+export async function getProfileSwitchOnWindow(input = {}) {
+  const at = input.at ? new Date(input.at) : new Date();
+  if (Number.isNaN(at.getTime())) throw new Error('at must be a valid date');
+  const { profile, activeIndex, profileAttempt, bundle } = await resolveActiveProfile(input, at);
+  const normalized = assertNormalizedProfile(profile, 'switch_on_profile');
+  return {
+    on_minute: profileSwitchOnMinute(normalized),
+    off_minute: stageMinute(normalized.t_off),
+    active_profile: activeIndex,
+    profile_source: profileAttempt ? 'time_profile_attempt' : bundle.source,
+    profile_source_id: profileAttempt?.id || bundle.source_id,
+  };
+}
+
+export async function getExpectedProfileState(input = {}) {
+  const at = input.at ? new Date(input.at) : new Date();
+  if (Number.isNaN(at.getTime())) throw new Error('at must be a valid date');
+
+  const { target, profile, activeIndex, activeAttempt, profileAttempt, bundle } = await resolveActiveProfile(input, at);
 
   const expected = expectedBrightnessFromProfile(profile, at);
   return {

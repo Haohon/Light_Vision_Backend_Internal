@@ -9,7 +9,8 @@ export const STATUS_SUMMARY_CODES = Object.freeze([
 
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
-const CACHE_TTL_MS = 5000;
+// The counts span a 24-hour window and cost a 0.4 s scan; a minute behind is fine.
+const CACHE_TTL_MS = 60_000;
 
 let allNodeCache = {
   windowStartMs: null,
@@ -70,7 +71,21 @@ export function getActiveStatusWindow(nowValue = Date.now()) {
   };
 }
 
+// Every lantern row of the latest-heartbeats list carries this label; building
+// it (two zoned toLocaleDateString calls) per row was most of that list's time.
+const windowLabels = new Map();
+
 function formatWindowLabel(windowStartMs) {
+  let label = windowLabels.get(windowStartMs);
+  if (label === undefined) {
+    if (windowLabels.size > 16) windowLabels.clear();
+    label = buildWindowLabel(windowStartMs);
+    windowLabels.set(windowStartMs, label);
+  }
+  return label;
+}
+
+function buildWindowLabel(windowStartMs) {
   const formatDate = (date) => date.toLocaleDateString('en-GB', {
     timeZone: 'Asia/Kuala_Lumpur',
     day: '2-digit',

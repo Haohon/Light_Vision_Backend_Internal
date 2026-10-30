@@ -18,6 +18,9 @@ const NightOperationLanternDaily = sequelize.define('NightOperationLanternDaily'
   first_heartbeat_at: { type: DataTypes.DATE, allowNull: true },
   last_heartbeat_at: { type: DataTypes.DATE, allowNull: true },
   first_on_at: { type: DataTypes.DATE, allowNull: true },
+  // When the lantern was due to switch on: SELMOS the night's 19:00, S3/FTD
+  // its own time profile (nightOperationDailyService.expectedSwitchOnTimes).
+  expected_on_at: { type: DataTypes.DATE, allowNull: true },
   turn_on_status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'no_data' },
   turn_on_delay_minutes: { type: DataTypes.FLOAT, allowNull: true },
   early_off_at: { type: DataTypes.DATE, allowNull: true },

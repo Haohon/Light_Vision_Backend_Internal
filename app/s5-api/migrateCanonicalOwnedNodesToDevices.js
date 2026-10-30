@@ -62,6 +62,27 @@ async function loadSelmosRows(nodeIds) {
   `, { replacements: { nodeIds }, type: QueryTypes.SELECT });
 }
 
+// The newest reading the canonical stream already holds for each node, from
+// the last week. A node joins this list because Kafka carries it, so it
+// usually has one -- and it is days newer than its SELMOS row once SELMOS has
+// stopped (2026-09-29). Bounded by source_timestamp on the (identity_key,
+// source_timestamp) index: unbounded, a node Kafka never carried would walk
+// every SELMOS row it has, since data_source is not indexed.
+async function loadNewestCanonical(nodeIds) {
+  const rows = await sequelize.query(`
+    SELECT DISTINCT ON (identity_key) identity_key AS node_id, received_at, canonical_payload AS p
+    FROM canonical_node_observations
+    WHERE identity_key IN (:nodeIds)
+      AND data_source = 'CANONICAL_HEARTBEAT_V1'
+      AND source_timestamp > now() - interval '7 days'
+    ORDER BY identity_key, source_timestamp DESC
+  `, { replacements: { nodeIds }, type: QueryTypes.SELECT });
+  return new Map(rows.map((row) => [norm(row.node_id), row]));
+}
+
+const finiteOrNull = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
+// For latest_heartbeats' INTEGER columns (brightness, gps_timefix, auto_profile).
+const integerOrNull = (value) => (finiteOrNull(value) === null ? null : Math.round(Number(value)));
 
 function selectedGateways() {
   const gateways = canonicalOwnedGateways().filter((gateway) => gateway.gateway_id && gateway.nodes.length);
@@ -115,9 +136,11 @@ async function migrate(gateway) {
   const ids = gateway.nodes;
   const selmosRows = await loadSelmosRows(ids);
   const byNode = new Map(selmosRows.map((row) => [norm(row.node_id), row]));
+  const canonicalByNode = await loadNewestCanonical(ids);
 
   console.log(`[migrate] ${gatewayId} (${gateway.label || 'unlabelled'}): listed nodes: ${ids.length}`);
   console.log(`[migrate] ${gatewayId}: found in selmos_node_statuses: ${byNode.size}`);
+  console.log(`[migrate] ${gatewayId}: with a canonical reading in the last 7 days: ${canonicalByNode.size}`);
 
   const missing = ids.filter((id) => !byNode.has(id));
   if (missing.length) {
@@ -147,6 +170,7 @@ async function migrate(gateway) {
   let updated = 0;
   let skipped = 0;
   let seededHeartbeats = 0;
+  let seededFromCanonical = 0;
 
   for (const nodeId of ids) {
     const row = byNode.get(nodeId);
@@ -196,29 +220,55 @@ async function migrate(gateway) {
 
     // Seed the last known reading so the map shows last-known-and-stale rather
     // than blanking the lantern until its next Kafka heartbeat. The canonical
-    // consumer overwrites this row on first contact.
-    const tsMs = row.refresh_time ? new Date(row.refresh_time).getTime() : null;
+    // consumer overwrites this row on first contact. Its newest canonical
+    // reading wins over the SELMOS row when newer: the drawer's Telemetry tab
+    // reads this row for a native node, and seeding SELMOS's 29 Sep values
+    // would show those until the node next reported.
+    const canonical = canonicalByNode.get(nodeId);
+    const selmosMs = row.refresh_time ? new Date(row.refresh_time).getTime() : null;
+    const canonicalMs = canonical?.received_at ? new Date(canonical.received_at).getTime() : null;
+    const useCanonical = Number.isFinite(canonicalMs) && !(Number.isFinite(selmosMs) && selmosMs >= canonicalMs);
+    const reading = useCanonical
+      ? {
+        status: canonical.p?.ack_code_raw || null,
+        ack_code: canonical.p?.ack_code_raw || null,
+        brightness: integerOrNull(canonical.p?.brightness_percent),
+        vrms: finiteOrNull(canonical.p?.vrms),
+        irms: finiteOrNull(canonical.p?.irms),
+        pwr: finiteOrNull(canonical.p?.power_w),
+        pf: finiteOrNull(canonical.p?.pf),
+        reported_time: canonical.p?.device_timestamp_raw || null,
+        gps_timefix: integerOrNull(canonical.p?.gps_timefix),
+        auto_profile: integerOrNull(canonical.p?.auto_profile),
+        ts_ms: canonicalMs,
+      }
+      : {
+        status: row.status || null,
+        ack_code: null,
+        vrms: finiteOrNull(row.voltage),
+        irms: finiteOrNull(row.current),
+        pwr: finiteOrNull(row.active_power),
+        ts_ms: Number.isFinite(selmosMs) ? selmosMs : null,
+      };
     const [, heartbeatCreated] = await LatestHeartbeat.findOrCreate({
       where: { node_id: nodeId },
       defaults: {
         node_id: nodeId,
-        status: row.status || null,
-        ack_code: null,
-        vrms: Number.isFinite(Number(row.voltage)) ? Number(row.voltage) : null,
-        irms: Number.isFinite(Number(row.current)) ? Number(row.current) : null,
-        pwr: Number.isFinite(Number(row.active_power)) ? Number(row.active_power) : null,
+        ...reading,
         lat,
         lon,
-        ts_ms: Number.isFinite(tsMs) ? tsMs : null,
         availability_status: 'STALE',
       },
     });
-    if (heartbeatCreated) seededHeartbeats += 1;
+    if (heartbeatCreated) {
+      seededHeartbeats += 1;
+      if (useCanonical) seededFromCanonical += 1;
+    }
   }
 
   console.log(
     `[migrate] ${gatewayId}:${DRY_RUN ? ' DRY RUN —' : ''} created=${created} updated=${updated} `
-    + `skipped=${skipped} seeded_latest_heartbeats=${seededHeartbeats}`
+    + `skipped=${skipped} seeded_latest_heartbeats=${seededHeartbeats} (from canonical: ${seededFromCanonical})`
   );
   if (DRY_RUN) console.log('[migrate] nothing was written. Re-run without --dry-run to apply.');
 }

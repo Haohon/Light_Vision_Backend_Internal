@@ -5,18 +5,23 @@ import OTBR from '../models/OTBR.js';
 import StreetlightAreaRuleState from '../models/StreetlightAreaRuleState.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
+import { deviceAlertToNotification, unlinkFromEndedGroup } from './deviceAlertService.js';
 import { resolveExpectedLanternState, resolveRatedPower } from './lanternFaultService.js';
 import {
   DEFAULT_V2_CONFIG,
-  RULE_CATALOG,
   correlateAreaBlackoutV2,
+  evaluationClock,
   lampCtrlState,
   reduceAreaLifecycleV2,
   streetlightConfigForSource,
 } from './streetlightRuleEngineV2.js';
+import {
+  LANTERN_FAULT_RULE_IDS,
+  RULE_CATALOG,
+} from './streetlightRuleEngine.js';
 import { evaluateAndPersistStreetlightV2 } from './streetlightRulePersistenceService.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
+import { currentSensorHistory, recordHeartbeatState } from './lanternStateService.js';
 
 const finite = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -68,6 +73,7 @@ export function buildStreetlightClassificationUpdate(values = {}, persisted = {}
   };
 }
 
+export const v2AlertTypeFor = (rule = {}) => v2AlertType(rule);
 function v2AlertType(rule = {}) {
   if (rule.rule_id === 'R12') return 'power_loss';
   if (rule.rule_id === 'R13') return 'blackout';
@@ -78,7 +84,7 @@ function v2AlertType(rule = {}) {
   return 'node_fault';
 }
 
-async function syncNodeAlert(values, decision, now, io) {
+export async function syncNodeAlert(values, decision, now, io) {
   const identityKey = identityFor(values);
   const identityConditions = [
     values.eui64 ? { eui64: values.eui64 } : null,
@@ -132,6 +138,15 @@ async function syncNodeAlert(values, decision, now, io) {
   });
   const reopening = alert.status === 'resolved';
   await alert.update({
+    ...(reopening ? await unlinkFromEndedGroup(alert) : {}),
+    // The rule as it is now -- its type, name and severity -- not as it was
+    // when the alert row was first created (one meaning per rule, 22 Oct:
+    // 1,696 alerts still carried an older engine's lantern_fault type).
+    type: v2AlertType(catalog),
+    event: v2AlertType(catalog),
+    event_name: catalog.label,
+    severity: catalog.severity,
+    source: decision.data_source || alert.source,
     status: reopening ? 'active' : alert.status,
     state: 'active', alarm: true, resolved_at: null, resolved_by: null,
     first_seen_at: reopening ? now : alert.first_seen_at,
@@ -147,16 +162,21 @@ async function evaluateArea(groupId, now, io, context = {}) {
   const [states, topologyMembers] = await Promise.all([
     StreetlightRuleState.findAll({ where: { group_id: groupId }, raw: true }),
     Device.findAll({
-      where: { group_id: groupId }, attributes: ['node_id', 'eui64', 'otbr_id'], raw: true,
+      where: { group_id: groupId }, attributes: ['node_id', 'eui64', 'otbr_id', 'parlimen'], raw: true,
     }),
   ]);
   const otbrId = context.otbr_id
     || topologyMembers.map((member) => member.otbr_id).find(Boolean)
     || null;
-  const otbr = !context.parlimen && otbrId
+  // The street's own parliament (its lanterns' devices rows) before the
+  // gateway's: a gateway can serve streets across a parliament boundary.
+  const memberParlimen = topologyMembers
+    .map((member) => String(member.parlimen || '').trim())
+    .find(Boolean) || null;
+  const otbr = !context.parlimen && !memberParlimen && otbrId
     ? await OTBR.findOne({ where: { otbr_id: otbrId }, attributes: ['parlimen'], raw: true })
     : null;
-  const parlimen = context.parlimen || otbr?.parlimen || null;
+  const parlimen = context.parlimen || memberParlimen || otbr?.parlimen || null;
   const stateByIdentity = new Map();
   states.forEach((state) => {
     [state.identity_key, state.node_id].forEach((identity) => {
@@ -297,7 +317,7 @@ function canonicalFallback(values, now) {
 // Node 9B31 latched R08 (LANTERN_FAULT_ON) from a stale expected_pwm=100
 // while its own lamp_ctrl had already read back 0 (OFF) for days -- prefer
 // the raw telemetry whenever the device reports one.
-function commandFromRawLampCtrl(observation = {}) {
+export function commandFromRawLampCtrl(observation = {}) {
   const value = lampCtrlState(observation.lamp_ctrl);
   if (value === null) return null;
   const effectiveCommand = value === 0 ? 'OFF' : value === 1 ? 'ON' : 'DIM';
@@ -309,25 +329,24 @@ function commandFromRawLampCtrl(observation = {}) {
   };
 }
 
-// `reevaluateStored` re-classifies a reading already on file under the current
-// rules instead of holding it as a duplicate -- for one-off corrections after a
-// rule change, where `now` is the reading's own time. The area lifecycle is
-// left alone then: R13 correlates live states against the clock, and a past
-// `now` would replay it out of order.
-export async function evaluateAndPersistStreetlightHeartbeat(values = {}, {
-  io = null,
-  now = new Date(),
-  reevaluateStored = false,
-} = {}) {
+// Everything evaluateAndPersistStreetlightHeartbeat decides before it writes
+// anything: the timetable's expectation, the rated power, the command source
+// and the classifier context. Read-only. The heartbeat simulator's dry run
+// calls it too, so a test reading is judged on exactly the inputs a live one
+// would be.
+export async function prepareStreetlightEvaluation(values = {}, now = new Date()) {
   const identityKey = identityFor(values);
   if (!identityKey) throw new Error('Street-light identity is required');
-  const expected = await resolveExpectedLanternState(values, now);
+  const canonicalInput = values.canonical_v2 || canonicalFallback(values, now);
+  // The timetable as it stood when the reading reached us, not when our
+  // consumer got round to it (evaluationClock): behind a backlog those are
+  // hours apart.
+  const expected = await resolveExpectedLanternState(values, evaluationClock(canonicalInput, now));
   const suppliedRatedPower = finite(values.rated_power_w);
   const ratedPower = suppliedRatedPower ?? await resolveRatedPower({
     lantern_id: values.lantern_id || null,
     eui64: values.eui64 || null,
   });
-  const canonicalInput = values.canonical_v2 || canonicalFallback(values, now);
   const canonical = values.on_envelope || values.dim_envelope
     ? {
       ...canonicalInput,
@@ -342,8 +361,12 @@ export async function evaluateAndPersistStreetlightHeartbeat(values = {}, {
   const evaluationConfig = streetlightConfigForSource(
     canonical.data_source || values.data_source
   );
-  const persisted = await evaluateAndPersistStreetlightV2(canonical, {
+  // The current sensor's history (Node Fault Matrix 2 against 7/8). Never at
+  // the cost of the evaluation: without it the sensor counts as working.
+  const currentSensor = await currentSensorHistory(identityKey).catch(() => null);
+  const context = {
     identity_key: identityKey,
+    current_sensor: currentSensor,
     lantern_id: values.lantern_id || null,
     group_id: values.group_id || null,
     expected_on: expected.expected_on,
@@ -354,48 +377,67 @@ export async function evaluateAndPersistStreetlightHeartbeat(values = {}, {
     rated_power_w: ratedPower,
     asset_evidence: values.asset_evidence,
     now,
-    reevaluate_stored: reevaluateStored,
-  }, evaluationConfig);
-  const classificationUpdate = buildStreetlightClassificationUpdate(values, persisted);
-  if (classificationUpdate) {
-    invalidateLanternOverviewSnapshots();
-    io?.emit?.('streetlight:classification-update', classificationUpdate);
-  }
-  await syncNodeAlert(values, persisted.decision, now, io);
-  const area = reevaluateStored ? null : await evaluateArea(values.group_id, now, io, values);
-  const decision = persisted.decision;
+  };
+  return { identityKey, expected, canonical, commandResult, evaluationConfig, context };
+}
+
+// The flat lantern fields every caller reads off an evaluation. Pure; shared
+// by the live path below and the simulator's dry run.
+export function summarizeStreetlightEvaluation({
+  decision = {},
+  canonical = {},
+  expected = {},
+  commandResult = {},
+  area = null,
+  values = {},
+} = {}) {
   const activeRuleId = decision.active_rule_id;
   const activeRule = activeRuleId ? RULE_CATALOG[activeRuleId] : null;
   const candidateRule = decision.primary_rule_id ? RULE_CATALOG[decision.primary_rule_id] : null;
   const lifecycleHealth = activeRule?.health
     || (decision.lifecycle_status === 'CANDIDATE' ? 'SUSPECT'
       : candidateRule?.health === 'NORMAL' ? 'NORMAL' : 'UNKNOWN');
-  const power = finite(canonical.power_w);
-  const actualState = power === null ? 'UNKNOWN'
-    : power <= DEFAULT_V2_CONFIG.powerOffMaxInclusive ? 'OFF'
-      : commandResult.effective_command === 'DIM' ? 'DIM' : 'ON';
+  // The lamp as the engine read it on this reading (observedLampState: under
+  // 15 W dark, from 15 W lit; by the current when the power is not trusted;
+  // neither when it cannot tell). Until 23 Oct this label drew its own line
+  // at the retired V2 engine's 10 W, so 6AA9 at 13 W all night was stored
+  // "lamp ON" while the engine judged it dark.
+  const observed = String(decision.evidence?.observed_lamp_state || '').toUpperCase();
+  const actualState = observed === 'ON'
+    ? (commandResult.effective_command === 'DIM' ? 'DIM' : 'ON')
+    : observed === 'OFF' ? 'OFF' : 'UNKNOWN';
+  // The engine's own operating_state (the workbook's: what the lamp draws,
+  // R18 -> ON) is not the lantern's operating state. That is
+  // lanternStateService's alone -- switched by its command, an open fault
+  // overriding, nothing ON before its switch-on (user rules) -- and the map
+  // reads it from the overview. This summary is spread onto every live
+  // heartbeat, and the client spreads that onto its lantern rows: on 22 Oct
+  // the engine's 'ON' replaced the stored OFF and 24 Seputeh lanterns showed
+  // ON at 18:59 from their power-up flicker. Kept, renamed, for diagnosis.
+  const { operating_state: engineOperatingState = null, ...verdict } = decision;
   return {
-    ...decision,
+    ...verdict,
+    engine_operating_state: engineOperatingState,
     rule_id: activeRuleId || decision.primary_rule_id,
     rule_label: activeRule?.label || decision.rule_label,
     health_status: lifecycleHealth,
     fault_code: activeRule?.label || null,
     fault_domain: activeRule?.domain || null,
     severity: activeRule?.severity || 'normal',
-    lantern_faulty: ['R08', 'R09', 'R17'].includes(activeRuleId),
-    lantern_status: ['R08', 'R09', 'R17'].includes(activeRuleId) ? 'FAULTY' : 'HEALTHY',
-    lantern_fault: ['R08', 'R09', 'R17'].includes(activeRuleId) ? 1 : 0,
-    lantern_fault_code: ['R08', 'R09', 'R17'].includes(activeRuleId) ? activeRuleId : null,
-    lantern_fault_label: ['R08', 'R09', 'R17'].includes(activeRuleId) ? activeRule?.label || null : null,
-    lantern_fault_status: ['R08', 'R09', 'R17'].includes(activeRuleId) ? 'ACTIVE' : 'NORMAL',
+    lantern_faulty: LANTERN_FAULT_RULE_IDS.includes(activeRuleId),
+    lantern_status: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? 'FAULTY' : 'HEALTHY',
+    lantern_fault: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? 1 : 0,
+    lantern_fault_code: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? activeRuleId : null,
+    lantern_fault_label: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? activeRule?.label || null : null,
+    lantern_fault_status: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? 'ACTIVE' : 'NORMAL',
     lantern_expected_pwm: expected.expected_pwm,
     lantern_expected_state: commandResult.effective_command,
     lantern_actual_state: actualState,
     availability_status: canonical.parse_ok ? 'ONLINE' : 'INVALID',
-    lantern_fault_reason: ['R08', 'R09', 'R17'].includes(activeRuleId) ? activeRule?.label || null : null,
-    lantern_warning: activeRuleId && !['R08', 'R09', 'R17'].includes(activeRuleId) ? activeRule?.label || null : null,
+    lantern_fault_reason: LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? activeRule?.label || null : null,
+    lantern_warning: activeRuleId && !LANTERN_FAULT_RULE_IDS.includes(activeRuleId) ? activeRule?.label || null : null,
     lamp_state: actualState.toLowerCase(),
-    isFaultyLantern: ['R08', 'R09', 'R17'].includes(activeRuleId),
+    isFaultyLantern: LANTERN_FAULT_RULE_IDS.includes(activeRuleId),
     is_lamp_on: actualState === 'ON' || actualState === 'DIM',
     expected_lamp_on: expected.expected_on,
     mains_available: activeRuleId === 'R12' ? false : canonical.vrms >= 120,
@@ -408,6 +450,59 @@ export async function evaluateAndPersistStreetlightHeartbeat(values = {}, {
     blackout_group_id: area?.lifecycle_status === 'ACTIVE' ? values.group_id || null : null,
     blackout_incident_id: area?.lifecycle_status === 'ACTIVE' ? area.incident_id : null,
     expected_source: expected.source,
+  };
+}
+
+// `reevaluateStored` re-classifies a reading already on file under the current
+// rules instead of holding it as a duplicate -- for one-off corrections after a
+// rule change, where `now` is the reading's own time. The area lifecycle is
+// left alone then: R13 correlates live states against the clock, and a past
+// `now` would replay it out of order.
+export async function evaluateAndPersistStreetlightHeartbeat(values = {}, {
+  io = null,
+  now = new Date(),
+  reevaluateStored = false,
+} = {}) {
+  const {
+    expected,
+    canonical,
+    commandResult,
+    evaluationConfig,
+    context,
+  } = await prepareStreetlightEvaluation(values, now);
+  const persisted = await evaluateAndPersistStreetlightV2(canonical, {
+    ...context,
+    reevaluate_stored: reevaluateStored,
+  }, evaluationConfig);
+  // Heartbeat-driven state transition (lanternStateService): health from the
+  // verdict just persisted, operating state from the reading. Never at the
+  // cost of the evaluation itself.
+  if (!reevaluateStored) {
+    await recordHeartbeatState({
+      identityKey: persisted.state?.identity_key,
+      nodeId: canonical.node_id || values.node_id || null,
+      canonical,
+      decision: persisted.decision,
+      ruleState: persisted.state,
+      firstEverReading: persisted.rule_state_created === true,
+    }).catch((error) => console.warn('[lantern-state] heartbeat not recorded:', error.message));
+  }
+  const classificationUpdate = buildStreetlightClassificationUpdate(values, persisted);
+  if (classificationUpdate) {
+    invalidateLanternOverviewSnapshots();
+    io?.emit?.('streetlight:classification-update', classificationUpdate);
+  }
+  await syncNodeAlert(values, persisted.decision, now, io);
+  const area = reevaluateStored ? null : await evaluateArea(values.group_id, now, io, values);
+  return {
+    ...summarizeStreetlightEvaluation({
+      decision: persisted.decision,
+      canonical,
+      expected,
+      commandResult,
+      area,
+      values,
+    }),
     streetlight_v2: persisted,
   };
 }

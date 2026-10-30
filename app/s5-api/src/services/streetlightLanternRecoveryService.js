@@ -6,12 +6,14 @@ import SelmosNodeStatus from '../models/SelmosNodeStatus.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
 import {
-  RULE_CATALOG,
-  classifyStreetlightV2,
   normalizeSelmosObservation,
-  reduceRuleLifecycle,
   streetlightConfigForSource,
 } from './streetlightRuleEngineV2.js';
+import {
+  RULE_CATALOG,
+  classifyStreetlight,
+  reduceStreetlightLifecycle,
+} from './streetlightRuleEngine.js';
 import { SELMOS_SOURCE_TIMEZONE_OFFSET } from './selmosService.js';
 
 const ACTIVE_LANTERN_RULES = Object.freeze(['R08', 'R09']);
@@ -115,7 +117,7 @@ export function evaluateLanternRecoveryObservation(state = {}, observationRow = 
   }
 
   const config = streetlightConfigForSource(observation.data_source, options.config || {});
-  const decision = classifyStreetlightV2(
+  const decision = classifyStreetlight(
     observation,
     recoveryContext(activeRuleId, observation, options),
     config
@@ -133,7 +135,7 @@ export function evaluateLanternRecoveryObservation(state = {}, observationRow = 
     };
   }
 
-  const transition = reduceRuleLifecycle(state, decision, config);
+  const transition = reduceStreetlightLifecycle(state, decision, config);
   return {
     eligible: transition.action === 'resolved',
     reason: transition.action === 'resolved' ? 'eligible' : transition.action,
@@ -168,7 +170,7 @@ export function planLanternRecoveryObservations(state, observations = []) {
       continue;
     }
     const config = streetlightConfigForSource(payload.data_source);
-    const decision = classifyStreetlightV2(
+    const decision = classifyStreetlight(
       payload,
       recoveryContext(activeRuleId, payload),
       config
@@ -177,7 +179,7 @@ export function planLanternRecoveryObservations(state, observations = []) {
       lastReason = decision.quality?.reason || 'not_classifiable';
       continue;
     }
-    const transition = reduceRuleLifecycle(workingState, decision, config);
+    const transition = reduceStreetlightLifecycle(workingState, decision, config);
     finalEvaluation = { observation, decision, transition, config };
     if (!recovery
       && workingState.active_rule_id === activeRuleId

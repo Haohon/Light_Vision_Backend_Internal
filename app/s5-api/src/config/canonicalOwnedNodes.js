@@ -40,16 +40,30 @@ const ENABLED = !['0', 'false', 'no', 'off'].includes(
   String(process.env.CANONICAL_OWNED_NODES_ENABLED || 'true').trim().toLowerCase()
 );
 
+// Nodes adopted automatically from the Kafka stream since this list was last
+// edited (canonicalNodeAdoptionService). They are owned exactly like listed
+// nodes; the service loads them from canonical_node_adoptions at startup and
+// adds each node it adopts, so a new gateway needs no edit here.
+const ADOPTED = new Set();
+
+export function setAdoptedCanonicalNodes(nodeIds = []) {
+  ADOPTED.clear();
+  for (const node of nodeIds) {
+    const key = normalize(node);
+    if (key) ADOPTED.add(key);
+  }
+}
+
 export function isCanonicalOwnedNode(...identities) {
   if (!ENABLED) return false;
   return identities.some((identity) => {
     const key = normalize(identity);
-    return key !== '' && OWNED.has(key);
+    return key !== '' && (OWNED.has(key) || ADOPTED.has(key));
   });
 }
 
 export function canonicalOwnedNodeIds() {
-  return [...OWNED];
+  return [...new Set([...OWNED, ...ADOPTED])];
 }
 
 // Per gateway, for the position handover in migrateCanonicalOwnedNodesToDevices.js,
@@ -59,7 +73,11 @@ export function canonicalOwnedGateways() {
 }
 
 export function canonicalOwnedNodeCount() {
-  return ENABLED ? OWNED.size : 0;
+  return ENABLED ? canonicalOwnedNodeIds().length : 0;
+}
+
+export function isCanonicalOwnershipEnabled() {
+  return ENABLED;
 }
 
 console.log(

@@ -11,6 +11,7 @@ const LanternFieldReportPhoto = sequelize.define('LanternFieldReportPhoto', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   report_id: { type: DataTypes.INTEGER, allowNull: false },
   // report: evidence of the problem. repair: taken when it was closed.
+  // review: the site's latest state at a lifecycle review.
   kind: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'report' },
   content_type: { type: DataTypes.STRING(32), allowNull: false },
   byte_size: { type: DataTypes.INTEGER, allowNull: false },

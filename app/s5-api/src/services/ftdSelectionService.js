@@ -5,6 +5,9 @@ const UNKNOWN_VALUE = '__unknown__';
 const UNGROUPED_VALUE = '__ungrouped__';
 const MAX_PAGE_LIMIT = 100;
 const MAX_EXPORT_LIMIT = 100000;
+// A device's parliament: its own, else its gateway's (models/Device.js). Every
+// query here joins devices d and otbrs o.
+const DEVICE_PARLIMEN_SQL = "nullif(btrim(coalesce(nullif(btrim(d.parlimen), ''), o.parlimen)), '')";
 
 function normalizeString(value) {
   const text = String(value ?? '').trim();
@@ -28,9 +31,9 @@ function buildFilterWhere(filters = {}, replacements = {}) {
   const parlimen = normalizeString(filters.parlimen);
   if (parlimen) {
     if (parlimen === UNKNOWN_VALUE) {
-      clauses.push("(o.parlimen IS NULL OR btrim(o.parlimen) = '')");
+      clauses.push(`${DEVICE_PARLIMEN_SQL} IS NULL`);
     } else {
-      clauses.push('upper(btrim(o.parlimen)) = :parlimen');
+      clauses.push(`upper(${DEVICE_PARLIMEN_SQL}) = :parlimen`);
       replacements.parlimen = parlimen.toUpperCase();
     }
   }
@@ -81,7 +84,7 @@ function rowSelectSql() {
       d.status,
       d.lantern_id,
       d."updatedAt" AS "updatedAt",
-      o.parlimen,
+      ${DEVICE_PARLIMEN_SQL} AS parlimen,
       o.online AS parent_online
     FROM devices d
     LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
@@ -176,11 +179,11 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
 
   if (optionFilters.parlimen) {
     if (optionFilters.parlimen === UNKNOWN_VALUE) {
-      otbrWhere.push("(o.parlimen IS NULL OR btrim(o.parlimen) = '')");
-      groupWhere.push("(o.parlimen IS NULL OR btrim(o.parlimen) = '')");
+      otbrWhere.push(`${DEVICE_PARLIMEN_SQL} IS NULL`);
+      groupWhere.push(`${DEVICE_PARLIMEN_SQL} IS NULL`);
     } else {
-      otbrWhere.push('upper(btrim(o.parlimen)) = :optionParlimen');
-      groupWhere.push('upper(btrim(o.parlimen)) = :optionParlimen');
+      otbrWhere.push(`upper(${DEVICE_PARLIMEN_SQL}) = :optionParlimen`);
+      groupWhere.push(`upper(${DEVICE_PARLIMEN_SQL}) = :optionParlimen`);
       otbrReplacements.optionParlimen = optionFilters.parlimen.toUpperCase();
       groupReplacements.optionParlimen = optionFilters.parlimen.toUpperCase();
     }
@@ -198,11 +201,8 @@ export async function getFtdFilterOptionsFor(rawFilters = {}) {
     sequelize.query(
       `
         SELECT
-          coalesce(nullif(btrim(o.parlimen), ''), 'Unknown') AS value,
-          CASE
-            WHEN o.parlimen IS NULL OR btrim(o.parlimen) = '' THEN :unknownValue
-            ELSE o.parlimen
-          END AS key,
+          coalesce(${DEVICE_PARLIMEN_SQL}, 'Unknown') AS value,
+          coalesce(${DEVICE_PARLIMEN_SQL}, :unknownValue) AS key,
           count(d.id)::int AS count
         FROM devices d
         LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id

@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import {
   classifyStreetlightV2,
+  evaluationClock,
   normalizeCanonicalHeartbeatV1,
+  reduceRuleLifecycle,
   streetlightConfigForSource,
 } from '../src/services/streetlightRuleEngineV2.js';
 
@@ -324,4 +326,107 @@ test('a ready ingestion_state changes nothing', () => {
     { kafkaTimestampMs: ZIGBEE_KAFKA_MS },
   );
   assert.equal(observation.parse_ok, true);
+});
+
+// 6A33's E2, verbatim from the topic (msg 10204). Taken 19:02:30 MYT, in Kafka
+// at 19:02:35, handled by our consumer at 19:14:42 behind a backlog.
+const E2_6A33 = {
+  schema_version: 1,
+  event_type: 'node.heartbeat',
+  event_id: 's3-gw-47:6A33:10204',
+  gateway_id: 's3-gw-47',
+  device_identity: { type: 'node_id', value: '6A33' },
+  node_id: '6A33',
+  eui64: null,
+  node_class: 'node-zigbee',
+  transport: 'zigbee',
+  ack_code: 'E2',
+  msg_id: '10204',
+  device_timestamp: '18-11:02:30',
+  observed_at: '2026-10-18T11:02:35.468Z',
+  telemetry: {
+    voltage_v: 16.59, current_a: 0.042, power_w: 0.4,
+    power_factor: 0.781, dc_voltage_v: 3.339, brightness_pct: null,
+  },
+  status: {
+    siv: '10', hdop: '12', gps_timefix: 0, ac_status: 0, ac_present: 0,
+    zcd: 1, vsensor: 1, off_ctrl: 1, on_ctrl: 1, dim_ctrl: 1,
+    auto_profile: 1, ctrl_mode: 0, lamp_ctrl: 2, queue_msg: 0,
+  },
+  source: { topic_family: 'node_zigbee_relayed_heartbeat', legacy_topic: false, protocol_variant: 's3-zigbee-expanded' },
+};
+const E2_6A33_KAFKA_MS = Date.parse('2026-10-18T11:02:35.472Z');
+const E2_6A33_HANDLED = new Date('2026-10-18T11:14:42.659Z');
+
+test('a reading our consumer reaches late is judged as of its arrival in Kafka', () => {
+  const observation = normalizeCanonicalHeartbeatV1(E2_6A33, {
+    kafkaTimestampMs: E2_6A33_KAFKA_MS,
+    receivedAt: E2_6A33_HANDLED,
+  });
+  assert.equal(evaluationClock(observation, E2_6A33_HANDLED).toISOString(), '2026-10-18T11:02:35.472Z');
+  const decision = classifyStreetlightV2(
+    observation,
+    { now: E2_6A33_HANDLED, expected_on: true, command_result: { effective_command: 'DIM', deterministic: true } },
+    streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
+  );
+  assert.equal(decision.quality.status, 'VALID', '12 min in our own queue is not a stale reading');
+  assert.equal(decision.primary_rule_id, 'R12');
+  assert.equal(decision.as_of, '2026-10-18T11:02:35.472Z');
+  assert.equal(decision.evaluated_at, '2026-10-18T11:14:42.659Z');
+  // Received is its arrival in Kafka: every Last Seen is dated by it.
+  assert.equal(observation.received_at, '2026-10-18T11:02:35.472Z');
+  const raised = reduceRuleLifecycle({ status: 'RESOLVED', last_source_timestamp: '2026-10-18T10:49:20.000Z' }, decision);
+  assert.equal(raised.active_rule_id, 'R12');
+});
+
+test('a reading already old when it reached Kafka is still held as stale', () => {
+  const observation = normalizeCanonicalHeartbeatV1(E2_6A33, {
+    kafkaTimestampMs: E2_6A33_KAFKA_MS + 10 * 60 * 1000,
+    receivedAt: E2_6A33_HANDLED,
+  });
+  const decision = classifyStreetlightV2(
+    observation,
+    { now: E2_6A33_HANDLED, expected_on: true, command_result: { effective_command: 'DIM', deterministic: true } },
+    streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
+  );
+  assert.equal(decision.quality.reason, 'heartbeat_stale');
+  assert.equal(decision.primary_rule_id, null);
+});
+
+test('without a Kafka time, or with one past now, the clock is now', () => {
+  const now = new Date('2026-10-18T11:14:42.000Z');
+  assert.equal(evaluationClock({}, now).toISOString(), now.toISOString());
+  assert.equal(evaluationClock({ transport_timestamp: null }, now).toISOString(), now.toISOString());
+  assert.equal(evaluationClock({ transport_timestamp: '2026-10-18T11:20:00.000Z' }, now).toISOString(), now.toISOString());
+});
+
+test('the day-burner window is judged at the reading, not when a backlog reaches it', () => {
+  // Commanded OFF and drawing lamp load at 08:50 MYT (R17: R04 starts after
+  // 09:00), handled at 09:30 behind a backlog.
+  const lit = {
+    ...ZIGBEE_EVENT,
+    device_timestamp: '19-00:50:00',
+    status: { ...ZIGBEE_EVENT.status, lamp_ctrl: 0, on_ctrl: 0 },
+  };
+  const handledAt = new Date('2026-10-19T01:30:00.000Z');
+  const observation = normalizeCanonicalHeartbeatV1(lit, {
+    kafkaTimestampMs: Date.parse('2026-10-19T00:50:05.000Z'),
+    receivedAt: handledAt,
+  });
+  const decision = classifyStreetlightV2(
+    observation,
+    { now: handledAt, expected_on: false, command_result: { effective_command: 'OFF', deterministic: true } },
+    streetlightConfigForSource('CANONICAL_HEARTBEAT_V1'),
+  );
+  assert.equal(decision.quality.status, 'VALID');
+  assert.equal(decision.primary_rule_id, 'R17');
+});
+
+test('received is never later than our own clock, whatever Kafka stamped', () => {
+  const handled = new Date('2026-10-18T11:02:35.000Z');
+  const observation = normalizeCanonicalHeartbeatV1(E2_6A33, {
+    kafkaTimestampMs: Date.parse('2026-10-18T11:02:40.000Z'),
+    receivedAt: handled,
+  });
+  assert.equal(observation.received_at, handled.toISOString());
 });

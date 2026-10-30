@@ -35,7 +35,8 @@ const LanternFieldReport = sequelize.define('LanternFieldReport', {
   // When the crew found it, which is not when the operator entered it: the
   // first report was found at 23:40 and entered at 09:22 the next morning.
   found_at: { type: DataTypes.DATE, allowNull: false },
-  // open | repaired | cancelled
+  // open | repaired | cancelled, and from a lifecycle review restored (back
+  // in service) | replaced (a new lantern or node fitted: Newly Installed).
   status: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'open' },
   reported_by_id: { type: DataTypes.STRING, allowNull: true },
   reported_by_name: { type: DataTypes.STRING(120), allowNull: true },
@@ -43,6 +44,34 @@ const LanternFieldReport = sequelize.define('LanternFieldReport', {
   closed_by_id: { type: DataTypes.STRING, allowNull: true },
   closed_by_name: { type: DataTypes.STRING(120), allowNull: true },
   close_note: { type: DataTypes.TEXT, allowNull: true },
+  // Project / construction / accident run for a period (user, 2026-10-15;
+  // assetLifecycleSettingsService): copied from the setting when the report is
+  // made, from when the problem was found. At its end the lantern stays out of
+  // service exactly as it is and the operator is asked to extend the period
+  // or decommission the lantern. Null for the types without a period.
+  lifecycle_days: { type: DataTypes.INTEGER, allowNull: true },
+  lifecycle_ends_at: { type: DataTypes.DATE, allowNull: true },
+  extended_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  // The operator's last answer at the end of a period: 'extended' or
+  // 'decommissioned' / 'updated' (the report then becomes one of another
+  // type, and previous_problem_type keeps what it was) / 'restored' /
+  // 'replaced' (the report is closed).
+  lifecycle_action: { type: DataTypes.STRING(16), allowNull: true },
+  lifecycle_action_at: { type: DataTypes.DATE, allowNull: true },
+  lifecycle_action_by_id: { type: DataTypes.STRING, allowNull: true },
+  lifecycle_action_by_name: { type: DataTypes.STRING(120), allowNull: true },
+  lifecycle_note: { type: DataTypes.TEXT, allowNull: true },
+  previous_problem_type: { type: DataTypes.STRING(32), allowNull: true },
+  // Replace asset: the node fitted in its place, when it has a new id. The
+  // replaced lantern (and this node) is Newly Installed from closed_at.
+  replacement_node_id: { type: DataTypes.STRING(64), allowNull: true },
+  // A decommissioned lantern an operator chose to take off the live map
+  // (user, 2026-10-16): not drawn and not in the operating counts, still
+  // listed under Asset conditions > Decommissioned. Only a decommissioned
+  // report can be hidden.
+  hidden_from_map: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  hidden_at: { type: DataTypes.DATE, allowNull: true },
+  hidden_by_name: { type: DataTypes.STRING(120), allowNull: true },
 }, {
   tableName: 'lantern_field_reports',
   timestamps: true,

@@ -549,32 +549,49 @@ function normalizeTsMs(raw) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function findLatestStoredHeartbeatProfile(...ids) {
-  const aliases = Array.from(new Set(
-    ids
-      .map((id) => normalizeId(id))
-      .filter(Boolean)
-  ));
+// The newest stored heartbeat per id, in one round trip. This used to be one
+// query per lantern, awaited in turn (52 on 26 Oct), which was most of the
+// 2.3-3.4 s every map spent on this list.
+async function findLatestStoredHeartbeatProfiles(ids) {
+  const aliases = [...new Set(ids.map((id) => normalizeId(id)).filter(Boolean))];
+  if (!aliases.length) return new Map();
 
-  if (!aliases.length) return {};
+  const rows = await sequelize.query(
+    `SELECT a.id AS node_id, h.auto_profile, h.created_at
+       FROM unnest(ARRAY[:aliases]::text[]) AS a(id)
+       CROSS JOIN LATERAL (
+         SELECT auto_profile, created_at FROM heartbeats
+          WHERE node_id = a.id ORDER BY created_at DESC LIMIT 1
+       ) h`,
+    { replacements: { aliases }, type: QueryTypes.SELECT }
+  );
 
-  const row = await Heartbeat.findOne({
-    where: { node_id: { [Op.in]: aliases } },
-    order: [['created_at', 'DESC']],
-    attributes: ['auto_profile', 'created_at'],
-    raw: true,
-  });
+  return new Map(rows.map((row) => [row.node_id, row]));
+}
 
-  return row || {};
+// Of one lantern's aliases, the newest stored heartbeat any of them has.
+function newestStoredProfile(profiles, ...ids) {
+  let newest = null;
+  for (const id of new Set(ids.map((value) => normalizeId(value)).filter(Boolean))) {
+    const row = profiles.get(id);
+    if (row && (!newest || new Date(row.created_at) > new Date(newest.created_at))) newest = row;
+  }
+  return newest || {};
 }
 
 export async function getLatestHeartbeats(req, res) {
   try {
+    // ?status_counts=0 (the v2 map) leaves out each row's 24-hour status
+    // counts: nothing there reads them, they were 0.86 MB of the 4.9 MB list,
+    // and their scan of the night's heartbeats was the slow part of a cold call.
+    const withStatusCounts = String(req.query?.status_counts ?? '') !== '0';
     let statusSummaryAggregate = null;
-    try {
-      statusSummaryAggregate = await getAllNodeStatusSummaries();
-    } catch (error) {
-      console.error('[API] heartbeat status summary query failed:', error.message);
+    if (withStatusCounts) {
+      try {
+        statusSummaryAggregate = await getAllNodeStatusSummaries();
+      } catch (error) {
+        console.error('[API] heartbeat status summary query failed:', error.message);
+      }
     }
 
     // 1) Load minimal Device info into lookup maps for FTD/LTE nodes.
@@ -629,12 +646,16 @@ export async function getLatestHeartbeats(req, res) {
         'auto_profile',
         'control_profile',
       ],
+      raw: true,
     });
 
     const out = {};
+    // Rows with no auto_profile of their own, filled from their newest stored
+    // heartbeat after the loop in one query.
+    const profileFallbacks = [];
 
-    for (const r of rows) {
-      const j = r.toJSON();
+    for (const j of rows) {
+      if (j.ts_ms != null) j.ts_ms = Number(j.ts_ms);
       const hbKey = normalizeId(j.node_id);
 
       let dev = null;
@@ -683,18 +704,9 @@ export async function getLatestHeartbeats(req, res) {
       const statusCode = normalizeAckStatus(j.status || j.ack_code || 'H1', 'H1');
       const ackCode = normalizeAckStatus(j.ack_code || statusCode, statusCode);
 
-      const status_counts_24h = getStatusSummaryForAliases(
-        statusSummaryAggregate,
-        canonicalKey,
-        finalEui64,
-        finalNodeId,
-        hbKey
-      );
-
-      const storedHeartbeatProfile =
-        j.auto_profile == null
-          ? await findLatestStoredHeartbeatProfile(finalEui64, finalNodeId, hbKey)
-          : {};
+      const status_counts_24h = withStatusCounts
+        ? getStatusSummaryForAliases(statusSummaryAggregate, canonicalKey, finalEui64, finalNodeId, hbKey)
+        : undefined;
 
       out[canonicalKey] = {
         node_id: finalNodeId,
@@ -707,9 +719,7 @@ export async function getLatestHeartbeats(req, res) {
         pwr: j.pwr ?? null,
         pf: j.pf ?? null,
         gps_timefix: j.gps_timefix != null ? Number(j.gps_timefix) : null,
-        auto_profile: j.auto_profile != null
-          ? Number(j.auto_profile)
-          : (storedHeartbeatProfile.auto_profile != null ? Number(storedHeartbeatProfile.auto_profile) : null),
+        auto_profile: j.auto_profile != null ? Number(j.auto_profile) : null,
         control_profile: j.control_profile ?? null,
         lat: j.lat ?? null,
         lon: j.lon ?? null,
@@ -739,6 +749,17 @@ export async function getLatestHeartbeats(req, res) {
         aliases: [canonicalKey, finalEui64, finalNodeId, hbKey].filter(Boolean),
         status_counts_24h,
       };
+      if (j.auto_profile == null) profileFallbacks.push([canonicalKey, [finalEui64, finalNodeId, hbKey]]);
+    }
+
+    if (profileFallbacks.length) {
+      const profiles = await findLatestStoredHeartbeatProfiles(profileFallbacks.flatMap(([, ids]) => ids));
+      for (const [key, ids] of profileFallbacks) {
+        const stored = newestStoredProfile(profiles, ...ids);
+        if (out[key] && out[key].auto_profile == null && stored.auto_profile != null) {
+          out[key].auto_profile = Number(stored.auto_profile);
+        }
+      }
     }
 
     // 3) Add NODE_OTBR self heartbeat rows from the OTBR table.
@@ -798,11 +819,9 @@ export async function getLatestHeartbeats(req, res) {
 
       const brightness = selfHb.brightness != null ? toFiniteNumber(selfHb.brightness) : null;
 
-      const status_counts_24h = getStatusSummaryForAliases(
-        statusSummaryAggregate,
-        eui64,
-        otbrId
-      );
+      const status_counts_24h = withStatusCounts
+        ? getStatusSummaryForAliases(statusSummaryAggregate, eui64, otbrId)
+        : undefined;
 
       const locationPayload = safeJsonObject(dataset.last_location_register) || {};
       const lat = toFiniteNumber(otbr.lat ?? otbr.latitude ?? locationPayload.lat ?? locationPayload.latitude);
@@ -873,6 +892,19 @@ export async function getLatestHeartbeats(req, res) {
 
 const HEATMAP_REPLAY_STATUSES = new Set(['H1', 'H2', 'H3', 'H4', 'E1', 'E2', 'E3', 'E4']);
 const HEATMAP_REPLAY_MAX_WINDOW_MS = 24 * 60 * 60 * 1000;
+// A city-wide replay scans every heartbeat in its window (2-4 minutes on
+// 16 Oct). Identical requests share one build and its answer for a minute,
+// and at most this many different builds run at once: about 30 piled up that
+// afternoon (the lantern card re-sent one on every Kafka heartbeat), filled
+// the database pool, and sign-in timed out.
+const HEATMAP_REPLAY_MAX_CONCURRENT = 2;
+const HEATMAP_REPLAY_CACHE_MS = 60 * 1000;
+const heatmapReplayInFlight = new Map();
+const heatmapReplayCache = new Map();
+// One lantern asked for by its node id or EUI: only its own heartbeats.
+const replayNodeFilter = (query = {}) => [...new Set([query.node_id, query.eui64]
+  .map((value) => String(value ?? '').trim().replace(/^0x/i, '').toUpperCase())
+  .filter((value) => value && !['DEFAULT', 'NULL', '-'].includes(value)))];
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function getKualaLumpurDateParts(date = new Date()) {
@@ -961,124 +993,156 @@ export async function getNetworkHeatmapReplay(req, res) {
     }
 
     const { startMs, endMs, bucketMinutes } = parsed;
-    const bucketMs = bucketMinutes * 60 * 1000;
-    const frameCount = Math.max(1, Math.ceil((endMs - startMs) / bucketMs));
     const parlimen = String(req.query?.parlimen || '').trim();
+    const nodes = replayNodeFilter(req.query || {});
+    const key = JSON.stringify([startMs, endMs, bucketMinutes, parlimen.toUpperCase(), nodes]);
 
-    const whereParlimen = parlimen
-      ? "AND upper(coalesce(o.parlimen, '')) = upper(:parlimen)"
-      : '';
-
-    const rows = await sequelize.query(
-      `
-        SELECT
-          h.node_id AS heartbeat_node_id,
-          h.otbr_id AS heartbeat_otbr_id,
-          h.ack_code,
-          h.created_at,
-          d.eui64,
-          d.node_id AS device_node_id,
-          d.otbr_id AS device_otbr_id,
-          d.lat,
-          d.lon,
-          o.parlimen
-        FROM heartbeats h
-        LEFT JOIN devices d
-          ON upper(d.node_id) = upper(h.node_id)
-          OR upper(d.eui64) = upper(h.node_id)
-        LEFT JOIN otbrs o
-          ON o.otbr_id = coalesce(h.otbr_id, d.otbr_id)
-        WHERE h.created_at >= :start
-          AND h.created_at < :end
-          ${whereParlimen}
-        ORDER BY h.created_at ASC
-      `,
-      {
-        type: QueryTypes.SELECT,
-        replacements: {
-          start: new Date(startMs),
-          end: new Date(endMs),
-          parlimen,
-        },
+    const cached = heatmapReplayCache.get(key);
+    if (cached && Date.now() - cached.at < HEATMAP_REPLAY_CACHE_MS) return res.json(cached.body);
+    let build = heatmapReplayInFlight.get(key);
+    if (!build) {
+      if (!nodes.length && heatmapReplayInFlight.size >= HEATMAP_REPLAY_MAX_CONCURRENT) {
+        res.set('Retry-After', '30');
+        return res.status(503).json({ error: 'heatmap_replay_busy', message: 'The heatmap replay is busy. Try again shortly.' });
       }
-    );
-
-    const frames = Array.from({ length: frameCount }, (_, index) =>
-      makeEmptyReplayFrame(startMs + index * bucketMs, bucketMs)
-    );
-
-    let skippedNoLocation = 0;
-    let skippedStatus = 0;
-
-    for (const row of rows) {
-      const createdMs = new Date(row.created_at).getTime();
-      if (!Number.isFinite(createdMs) || createdMs < startMs || createdMs >= endMs) continue;
-
-      const lat = Number(row.lat);
-      const lon = Number(row.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        skippedNoLocation += 1;
-        continue;
-      }
-
-      const status = normalizeAckStatus(row.ack_code, null);
-      if (!status || !HEATMAP_REPLAY_STATUSES.has(status)) {
-        skippedStatus += 1;
-        continue;
-      }
-
-      const frameIndex = Math.min(
-        frames.length - 1,
-        Math.max(0, Math.floor((createdMs - startMs) / bucketMs))
-      );
-
-      const eui64 = normalizeId(row.eui64);
-      const nodeId = normalizeId(row.device_node_id || row.heartbeat_node_id);
-      const otbrId = String(row.heartbeat_otbr_id || row.device_otbr_id || '').trim();
-      const id = eui64 || nodeId || `${row.heartbeat_node_id || 'node'}-${createdMs}`;
-
-      frames[frameIndex].data.features.push({
-        type: 'Feature',
-        id: `${id}-${createdMs}`,
-        geometry: {
-          type: 'Point',
-          coordinates: [lon, lat],
-        },
-        properties: {
-          id,
-          eui64,
-          node_id: nodeId,
-          otbr_id: otbrId,
-          parlimen: row.parlimen || null,
-          ack_code: status,
-          status,
-          heatmap_status: status,
-          derived_status: status,
-          is_online: true,
-          replay_ts_ms: createdMs,
-          replay_time: new Date(createdMs).toISOString(),
-        },
-      });
-      frames[frameIndex].feature_count += 1;
+      build = buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlimen, nodes });
+      heatmapReplayInFlight.set(key, build);
+      build
+        .then((body) => {
+          heatmapReplayCache.set(key, { at: Date.now(), body });
+          for (const [cachedKey, entry] of heatmapReplayCache) {
+            if (Date.now() - entry.at >= HEATMAP_REPLAY_CACHE_MS) heatmapReplayCache.delete(cachedKey);
+          }
+        })
+        .catch(() => {})
+        .finally(() => heatmapReplayInFlight.delete(key));
     }
-
-    return res.json({
-      start: new Date(startMs).toISOString(),
-      end: new Date(endMs).toISOString(),
-      bucket_minutes: bucketMinutes,
-      parlimen: parlimen || null,
-      frame_count: frames.length,
-      total_features: frames.reduce((sum, frame) => sum + frame.feature_count, 0),
-      skipped: {
-        no_location: skippedNoLocation,
-        unsupported_status: skippedStatus,
-      },
-      frames,
-    });
+    return res.json(await build);
   } catch (err) {
     console.error('[API] getNetworkHeatmapReplay failed:', err);
     return res.status(500).json({ error: 'failed_to_fetch_heatmap_replay' });
   }
+}
+
+async function buildNetworkHeatmapReplay({ startMs, endMs, bucketMinutes, parlimen, nodes }) {
+  const bucketMs = bucketMinutes * 60 * 1000;
+  const frameCount = Math.max(1, Math.ceil((endMs - startMs) / bucketMs));
+
+  const whereParlimen = parlimen
+    ? "AND upper(coalesce(nullif(btrim(d.parlimen), ''), o.parlimen, '')) = upper(:parlimen)"
+    : '';
+  // heartbeats_upper_node_created_idx: one lantern is an index range.
+  const whereNodes = nodes.length ? 'AND upper(h.node_id::text) IN (:nodes)' : '';
+
+  const rows = await sequelize.query(
+    `
+      SELECT
+        h.node_id AS heartbeat_node_id,
+        h.otbr_id AS heartbeat_otbr_id,
+        h.ack_code,
+        h.created_at,
+        d.eui64,
+        d.node_id AS device_node_id,
+        d.otbr_id AS device_otbr_id,
+        d.lat,
+        d.lon,
+        coalesce(nullif(btrim(d.parlimen), ''), o.parlimen) AS parlimen
+      FROM heartbeats h
+      LEFT JOIN devices d
+        ON upper(d.node_id) = upper(h.node_id)
+        OR upper(d.eui64) = upper(h.node_id)
+      LEFT JOIN otbrs o
+        ON o.otbr_id = coalesce(h.otbr_id, d.otbr_id)
+      WHERE h.created_at >= :start
+        AND h.created_at < :end
+        ${whereParlimen}
+        ${whereNodes}
+      ORDER BY h.created_at ASC
+    `,
+    {
+      type: QueryTypes.SELECT,
+      replacements: {
+        start: new Date(startMs),
+        end: new Date(endMs),
+        parlimen,
+        nodes,
+      },
+    }
+  );
+
+  const frames = Array.from({ length: frameCount }, (_, index) =>
+    makeEmptyReplayFrame(startMs + index * bucketMs, bucketMs)
+  );
+
+  let skippedNoLocation = 0;
+  let skippedStatus = 0;
+
+  for (const row of rows) {
+    const createdMs = new Date(row.created_at).getTime();
+    if (!Number.isFinite(createdMs) || createdMs < startMs || createdMs >= endMs) continue;
+
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      skippedNoLocation += 1;
+      continue;
+    }
+
+    const status = normalizeAckStatus(row.ack_code, null);
+    if (!status || !HEATMAP_REPLAY_STATUSES.has(status)) {
+      skippedStatus += 1;
+      continue;
+    }
+
+    const frameIndex = Math.min(
+      frames.length - 1,
+      Math.max(0, Math.floor((createdMs - startMs) / bucketMs))
+    );
+
+    const eui64 = normalizeId(row.eui64);
+    const nodeId = normalizeId(row.device_node_id || row.heartbeat_node_id);
+    const otbrId = String(row.heartbeat_otbr_id || row.device_otbr_id || '').trim();
+    const id = eui64 || nodeId || `${row.heartbeat_node_id || 'node'}-${createdMs}`;
+
+    frames[frameIndex].data.features.push({
+      type: 'Feature',
+      id: `${id}-${createdMs}`,
+      geometry: {
+        type: 'Point',
+        coordinates: [lon, lat],
+      },
+      properties: {
+        id,
+        eui64,
+        node_id: nodeId,
+        otbr_id: otbrId,
+        parlimen: row.parlimen || null,
+        ack_code: status,
+        status,
+        heatmap_status: status,
+        derived_status: status,
+        is_online: true,
+        replay_ts_ms: createdMs,
+        replay_time: new Date(createdMs).toISOString(),
+      },
+    });
+    frames[frameIndex].feature_count += 1;
+  }
+
+  return {
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+    bucket_minutes: bucketMinutes,
+    parlimen: parlimen || null,
+    ...(nodes.length ? { nodes } : {}),
+    frame_count: frames.length,
+    total_features: frames.reduce((sum, frame) => sum + frame.feature_count, 0),
+    skipped: {
+      no_location: skippedNoLocation,
+      unsupported_status: skippedStatus,
+    },
+    frames,
+  };
 }
 
 

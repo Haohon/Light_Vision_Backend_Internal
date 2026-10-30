@@ -1,3 +1,6 @@
+import { isAheadOfClock } from '../utils/deviceClock.js';
+import { LAMP_DARK_BELOW_W, isDarkByPower, isLitByCurrent, isLitByPower } from './engineLampBand.js';
+
 const DEFAULT_SELMOS_BASE_URL = 'http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed';
 /*
  * How old a SELMOS reading may be before this module calls the controller
@@ -25,10 +28,8 @@ const SELMOS_STATUS_CACHE_TTL_MS = Math.min(
 const SELMOS_LOW_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_LOW_VOLTAGE_THRESHOLD || 180);
 const SELMOS_HIGH_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_HIGH_VOLTAGE_THRESHOLD || 260);
 const SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_POWER_LOSS_VOLTAGE_THRESHOLD || 50);
-const SELMOS_LAMP_ON_POWER_WATTS = Number(process.env.SELMOS_LAMP_ON_POWER_WATTS || 30);
-const SELMOS_LAMP_ON_CURRENT_AMPS = Number(process.env.SELMOS_LAMP_ON_CURRENT_AMPS || 0.15);
-const SELMOS_LANTERN_FAULT_MAX_POWER_WATTS = Number(process.env.SELMOS_LANTERN_FAULT_MAX_POWER_WATTS || 10);
-const FUTURE_TELEMETRY_TOLERANCE_MS = 0;
+// Lamp lit or dark by the engine's band (engineLampBand.js). Until 23 Oct this
+// feed had its own: lit from 30 W or 0.15 A, a lamp fault under 10 W.
 const SELMOS_NAIVE_TIMESTAMP_OFFSET = /^[+-]\d{2}:?\d{2}$/.test(String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim())
   ? String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim()
   : '+08:00';
@@ -101,6 +102,27 @@ export function isSelmosConfigured() {
   return Boolean(process.env.SELMOS_USERNAME && process.env.SELMOS_PASSWORD);
 }
 
+/*
+ * One switch for every pull from the SELMOS vendor API: the 5-minute status
+ * sync, the per-minute raw sweep, the map's background refresh behind
+ * /selmos/overview-points, and the drawer's per-node status-history fetch.
+ * They all end in selmosFetch, so gating it there is what guarantees nothing
+ * slips through. Turned off 2026-10-01 so SELMOS lanterns are driven only by
+ * the heartbeat simulator; what is already stored keeps serving the map.
+ */
+export function isSelmosIngestEnabled() {
+  return !['0', 'false', 'no', 'off'].includes(
+    String(process.env.SELMOS_INGEST_ENABLED || 'true').trim().toLowerCase()
+  );
+}
+
+export function selmosIngestDisabledError() {
+  const error = new Error('SELMOS ingestion is switched off (SELMOS_INGEST_ENABLED=false)');
+  error.status = 503;
+  error.code = 'selmos_ingest_disabled';
+  return error;
+}
+
 export function isSelmosMergeEnabled() {
   const val = String(process.env.SELMOS_MERGE_ENABLED || '').trim().toLowerCase();
   if (val === 'false') return false;
@@ -124,6 +146,7 @@ function basicAuthHeader() {
 }
 
 async function selmosFetch(path, { timeoutMs = SELMOS_TIMEOUT_MS } = {}) {
+  if (!isSelmosIngestEnabled()) throw selmosIngestDisabledError();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -308,6 +331,8 @@ function pruneSelmosRawTelemetryCache(now = Date.now()) {
 }
 
 function isTransientSelmosError(error) {
+  // Switched off on purpose: retrying only adds a delay before the same answer.
+  if (error?.code === 'selmos_ingest_disabled') return false;
   const status = Number(error?.status);
   return status === 408
     || status === 429
@@ -403,12 +428,12 @@ export function hasLanternLoadFault(latestStatus = {}) {
     && dim !== null
     && dim >= 100
     && activePower !== null
-    && activePower < SELMOS_LANTERN_FAULT_MAX_POWER_WATTS;
+    && isDarkByPower(activePower);
 }
 
 function isFreshSelmosHeartbeat(refreshMs, nowMs = Date.now()) {
   return Number.isFinite(refreshMs)
-    && refreshMs <= nowMs + FUTURE_TELEMETRY_TOLERANCE_MS
+    && !isAheadOfClock(refreshMs, nowMs)
     && Math.max(0, nowMs - refreshMs) <= SELMOS_STALE_SECONDS * 1000;
 }
 
@@ -433,7 +458,7 @@ function selmosPowerFactor(latestStatus = {}) {
   return {
     value: Number(Math.min(1, ratio).toFixed(3)),
     source: 'derived_from_active_power_voltage_current',
-    confidence: current >= SELMOS_LAMP_ON_CURRENT_AMPS ? 'medium' : 'low_load',
+    confidence: isLitByCurrent(current) ? 'medium' : 'low_load',
   };
 }
 
@@ -498,8 +523,8 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
     };
   }
 
-  const powerEvidence = activePower === null ? null : activePower >= SELMOS_LAMP_ON_POWER_WATTS;
-  const currentEvidence = current === null ? null : current >= SELMOS_LAMP_ON_CURRENT_AMPS;
+  const powerEvidence = activePower === null ? null : isLitByPower(activePower);
+  const currentEvidence = current === null ? null : isLitByCurrent(current);
   let lampState = 'unknown';
   let confidence = 0.35;
   let reason = 'Electrical lamp-load evidence is unavailable';
@@ -512,8 +537,8 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
     const currentAgrees = currentEvidence === null || currentEvidence === powerEvidence;
     confidence = currentAgrees ? 0.98 : 0.82;
     reason = powerEvidence
-      ? `Active power is at or above ${SELMOS_LAMP_ON_POWER_WATTS}W`
-      : `Active power is below ${SELMOS_LAMP_ON_POWER_WATTS}W and indicates standby/off`;
+      ? `Active power is at or above ${LAMP_DARK_BELOW_W}W`
+      : `Active power is below ${LAMP_DARK_BELOW_W}W and indicates standby/off`;
   } else if (currentEvidence !== null) {
     lampState = currentEvidence ? 'on' : 'off';
     confidence = 0.72;
@@ -627,7 +652,7 @@ export function classifySelmosHealth(latestStatus = {}, status = '') {
       severity: 'major',
       lantern_faulty: true,
       confirmed: true,
-      reason: `SELMOS reports 100% dim/brightness but active power is below ${SELMOS_LANTERN_FAULT_MAX_POWER_WATTS}W`,
+      reason: `SELMOS reports 100% dim/brightness but active power is below ${LAMP_DARK_BELOW_W}W`,
     };
   }
 

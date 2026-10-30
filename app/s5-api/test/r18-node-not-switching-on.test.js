@@ -148,19 +148,44 @@ test('an R08 that saw the node switch on does replace R18', () => {
   assert.equal(reduceRuleLifecycle(r18, switchedOn).active_rule_id, 'R08');
 });
 
-test('a night of bulk R08 then full R18 readings is a node fault night', () => {
-  const node = { identity_key: '735D', expected_state_snapshot: 'ON', expected_pwm_snapshot: 100 };
-  const result = replayNightlyV2Node(node, night735D);
-  assert.equal(result.nightOutcomeRuleId, 'R18');
-  assert.equal(nightlyReplayRecord(result).worst_state, 'node_fault');
+// With a confirmation count above 1 (configurable, default 1), R08 and R18
+// count as one symptom (commanded ON, dark).
+const THREE = { confirmCount: 3 };
+test('with a count of 3, R08 and R18 readings count towards the same three-in-a-row', () => {
+  const at = (minute, extra = {}) => node984B({ source_timestamp: `2026-09-28T22:${minute}:00.000Z`, ...extra });
+  let state = reduceRuleLifecycle({}, classify(at('45', { on_ctrl: 1 })), THREE);
+  assert.equal(state.candidate_rule_id, 'R08');
+  state = reduceRuleLifecycle(state, classify(at('47')), THREE);
+  assert.equal(state.candidate_rule_id, 'R18');
+  assert.equal(state.candidate_count, 2);
+  state = reduceRuleLifecycle(state, classify(at('49')), THREE);
+  assert.equal(state.active_rule_id, 'R18');
+  assert.equal(state.action, 'activated');
 });
 
-test('a night with an R08 that saw the node switch on stays a lantern fault night', () => {
-  const node = { identity_key: '735D', expected_state_snapshot: 'ON', expected_pwm_snapshot: 100 };
-  const switchedOnFirst = [
-    full('2026-09-28T11:46:01.000Z', 8.4),
-    ...night735D.slice(3),
-  ].map((observation, index) => (index === 0 ? { ...observation, on_ctrl: 1 } : observation));
-  const result = replayNightlyV2Node(node, switchedOnFirst);
-  assert.equal(nightlyReplayRecord(result).worst_state, 'lantern_fault');
+test('with a count of 3, an uninformed R08 continues an R18 run without relabelling it', () => {
+  const at = (minute) => node984B({ source_timestamp: `2026-09-28T22:${minute}:00.000Z` });
+  const uninformed = (minute) => node984B({
+    source_timestamp: `2026-09-28T22:${minute}:00.000Z`, on_ctrl: null, dim_ctrl: null, off_ctrl: null,
+  });
+  let state = reduceRuleLifecycle({}, classify(at('45')), THREE);
+  state = reduceRuleLifecycle(state, classify(uninformed('47')), THREE);
+  assert.equal(state.candidate_rule_id, 'R18');
+  assert.equal(state.candidate_count, 2);
+  state = reduceRuleLifecycle(state, classify(uninformed('49')), THREE);
+  assert.equal(state.active_rule_id, 'R18');
 });
+
+// The night replay runs the workbook engine since 21 Oct. Since 29 Oct its
+// device fault layers do not read the control bits: 735D's 8-9 W at 0.08 A is
+// under layer 1's 0.1 A and over layer 2's 5 W, so the night raises nothing.
+test('a night of 8-9 W at 0.08 A falls between the device fault layers', () => {
+  const node = { identity_key: '735D', expected_state_snapshot: 'ON', expected_pwm_snapshot: 100 };
+  const result = replayNightlyV2Node(node, night735D);
+  assert.equal(result.nightOutcomeRuleId, null);
+  // The same night at 4 W is the lamp failing to turn on (layer 2).
+  const low = replayNightlyV2Node(node, night735D.map((reading) => ({ ...reading, power_w: 4 })));
+  assert.equal(low.nightOutcomeRuleId, 'R17');
+  assert.equal(nightlyReplayRecord(low).worst_state, 'node_fault');
+});
+

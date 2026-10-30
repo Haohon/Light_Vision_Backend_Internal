@@ -2,7 +2,9 @@ import { Op, fn, col } from 'sequelize';
 import CanonicalNodeObservation from '../models/CanonicalNodeObservation.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import { classifyStreetlightV2 } from '../services/streetlightRuleEngineV2.js';
+import {
+  classifyStreetlight,
+} from '../services/streetlightRuleEngine.js';
 
 const limitFor = (value, fallback = 100) => Math.max(1, Math.min(500, Number(value) || fallback));
 const offsetFor = (value) => Math.max(0, Number(value) || 0);
@@ -214,7 +216,7 @@ export async function replayStreetlightDecision(req, res, next) {
       : null;
     const observation = stored?.canonical_payload || req.body?.observation;
     if (!observation) return res.status(400).json({ error: 'observation_id or canonical observation is required' });
-    const decision = classifyStreetlightV2(observation, req.body?.context || {}, req.body?.config || {});
+    const decision = classifyStreetlight(observation, req.body?.context || {}, req.body?.config || {});
     return res.json({ persisted: false, observation_id: stored?.id || null, decision });
   } catch (error) {
     return next(error);
