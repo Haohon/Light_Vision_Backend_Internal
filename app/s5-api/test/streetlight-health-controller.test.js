@@ -1,4 +1,4 @@
-import test, { after, before } from 'node:test';
+import { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../src/config/db.js';
 import {
@@ -6,11 +6,13 @@ import {
   getStreetlightHealth,
 } from '../src/controllers/streetlightHealthController.js';
 import StreetlightRuleState from '../src/models/StreetlightRuleState.js';
+import { DATABASE_TESTS, databaseTest } from './helpers/databaseTests.js';
 
 const TEST_IDENTITY = 'TEST_IDENTITY_KEY_001';
 const TEST_NODE_ID = '404CCAFFFE57AD90';
 
 before(async () => {
+  if (!DATABASE_TESTS) return;
   await StreetlightRuleState.destroy({
     where: { identity_key: TEST_IDENTITY },
   }).catch(() => {});
@@ -25,13 +27,14 @@ before(async () => {
 });
 
 after(async () => {
+  if (!DATABASE_TESTS) return;
   await StreetlightRuleState.destroy({
     where: { identity_key: TEST_IDENTITY },
   }).catch(() => {});
   await sequelize.close();
 });
 
-test('findStreetlightStateByIdentifier matches by node_id when identity_key is different', async () => {
+databaseTest('findStreetlightStateByIdentifier matches by node_id when identity_key is different', async () => {
   const stateByNodeId = await findStreetlightStateByIdentifier(TEST_NODE_ID);
   assert.ok(stateByNodeId);
   assert.equal(stateByNodeId.node_id, TEST_NODE_ID);
@@ -46,7 +49,7 @@ test('findStreetlightStateByIdentifier matches by node_id when identity_key is d
   assert.equal(stateByLowerNodeId.node_id, TEST_NODE_ID);
 });
 
-test('getStreetlightHealth returns HTTP 200 with state: null when state_only=true and node does not exist', async () => {
+databaseTest('getStreetlightHealth returns HTTP 200 with state: null when state_only=true and node does not exist', async () => {
   let responseData = null;
   let responseStatus = 200;
   const mockReq = {
@@ -74,7 +77,7 @@ test('getStreetlightHealth returns HTTP 200 with state: null when state_only=tru
   assert.deepEqual(responseData, { state: null });
 });
 
-test('getStreetlightHealth returns state for node_id when state_only=true', async () => {
+databaseTest('getStreetlightHealth returns state for node_id when state_only=true', async () => {
   let responseData = null;
   let responseStatus = 200;
   const mockReq = {

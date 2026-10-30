@@ -152,13 +152,15 @@ test('live overview shows active V2 R08/R09 as lantern faults and never promotes
       is_online: true,
     }), 'faulty');
   }
+  // A candidate is not a fault: the lantern shows its measured lamp state
+  // (an 'unknown' bucket used to be drawn as OFF anyway).
   assert.equal(overviewStatusForFeature({
     classification_authority: 'streetlight_rule_engine_v2',
     lifecycle_status: 'CANDIDATE',
     candidate_rule_id: 'R08',
     is_online: true,
     lamp_state: 'off',
-  }), 'unknown');
+  }), 'off');
 });
 
 test('live overview maps every confirmed V2 rule to its documented category', () => {
@@ -259,7 +261,10 @@ test('R10 under-voltage is a warning, so the lantern keeps its own lit state', (
   }), 'power_loss');
 });
 
-test('live overview reclassifies stale R04 when current diagnostics are healthy', () => {
+// Since 23 Oct the engine's day burner is shown as the engine has it: one
+// reading raises it and one clears it, and the overview no longer re-checks
+// it against its own copy of the R04 row ("one lamp band, no rule copies").
+test('live overview shows an active R04 as the engine\'s day burner', () => {
   const healthy = {
     classification_authority: 'streetlight_rule_engine_v2',
     lifecycle_status: 'ACTIVE',
@@ -273,9 +278,9 @@ test('live overview reclassifies stale R04 when current diagnostics are healthy'
     reported_time: '2026-08-13T02:00:01.000Z',
     is_online: true,
   };
-  assert.equal(overviewStatusForFeature(healthy), 'on');
+  assert.equal(overviewStatusForFeature(healthy), 'day_burning');
   assert.equal(overviewStatusForFeature({ ...healthy, off_ctrl: 0 }), 'day_burning');
-  assert.equal(overviewStatusForFeature({ ...healthy, pwr: 0 }), 'off');
+  assert.equal(overviewStatusForFeature({ ...healthy, pwr: 0 }), 'day_burning');
 });
 
 test('live overview accepts normal ON, DIM and OFF only from NORMAL V2 rules', () => {
@@ -287,12 +292,13 @@ test('live overview accepts normal ON, DIM and OFF only from NORMAL V2 rules', (
       is_online: true,
     }), status);
   }
+  // Without a rule the measured lamp state is reported.
   assert.equal(overviewStatusForFeature({
     classification_authority: 'streetlight_rule_engine_v2',
     lifecycle_status: 'NORMAL',
     lamp_state: 'on',
     is_online: true,
-  }), 'unknown');
+  }), 'on');
 });
 
 test('live overview corrects stale NORMAL rules from the latest direct power', () => {
@@ -379,19 +385,16 @@ test('C98D contradictory daytime evidence remains V2 unclassified, not ON or Day
   }), 'unknown');
 });
 
-test('fresh raw electrical output takes precedence over a conflicting provider OFF label', () => {
-  assert.equal(overviewStatusForFeature({
-    is_online: true,
-    lamp_state: 'off',
-    current_state: 'off',
-    pwr: 11.2,
-  }), 'on');
-  assert.equal(overviewStatusForFeature({
-    is_online: true,
-    lamp_state: 'on',
-    current_state: 'on',
-    pwr: 3.2,
-  }), 'off');
+// Raw power below the engine's lamp band (engineLampBand.js, lit from 15 W
+// since 23 Oct) overrides an ON label. An OFF label stands even with power on
+// the line: the provider's normaliser judged it on a 30 W load threshold
+// corroborated by current, stronger evidence than the power alone.
+test('raw power below the lamp band overrides an ON label; an OFF label stands', () => {
+  for (const pwr of [11.2, 3.2]) {
+    assert.equal(overviewStatusForFeature({ is_online: true, lamp_state: 'on', current_state: 'on', pwr }), 'off', `${pwr} W`);
+  }
+  assert.equal(overviewStatusForFeature({ is_online: true, lamp_state: 'off', current_state: 'off', pwr: 31.2 }), 'off');
+  assert.equal(overviewStatusForFeature({ is_online: true, pwr: 31.2 }), 'on');
 });
 
 test('SELMOS OFF at full dim and low power is a lantern fault', () => {

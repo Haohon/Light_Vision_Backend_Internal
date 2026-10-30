@@ -1,0 +1,24 @@
+# The s5-api's checks: lint and the unit tests, on every push and pull
+# request. Tests that need a database are skipped here (S5_DB_TESTS unset).
+name: API
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/s5-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      # No lock file is committed (app/.gitignore); the image installs the
+      # same way (Dockerfile: npm install).
+      - run: npm install --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test

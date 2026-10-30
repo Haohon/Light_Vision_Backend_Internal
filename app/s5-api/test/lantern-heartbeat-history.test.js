@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { lanternHeartbeatHistory } from '../src/controllers/analyticsController.js';
 import sequelize from '../src/config/db.js';
+import { databaseTest } from './helpers/databaseTests.js';
 
 const run = (query) => new Promise((resolve, reject) => {
   const res = {
@@ -27,7 +28,7 @@ test('identities is required', async () => {
  * asserts the endpoint returns fast, bounded, chronologically-ordered rows
  * for a real identity, not synthetic fixtures.
  */
-test('returns bounded, newest-first rows for a known lantern', async () => {
+databaseTest('returns bounded, newest-first rows for a known lantern', async () => {
   const startedAt = Date.now();
   const { status, body } = await run({ identities: '8F76', days: '30', limit: '50' });
   const elapsedMs = Date.now() - startedAt;
@@ -52,19 +53,19 @@ test('returns bounded, newest-first rows for a known lantern', async () => {
   assert.ok(elapsedMs < 2000, `expected a fast indexed lookup, took ${elapsedMs}ms`);
 });
 
-test('deduplicates repeated identity aliases', async () => {
+databaseTest('deduplicates repeated identity aliases', async () => {
   const { body } = await run({ identities: '8f76,8F76, 8F76 ' });
   assert.deepEqual(body.identities, ['8F76']);
 });
 
-test('an identity with no rows returns an empty, not an error', async () => {
+databaseTest('an identity with no rows returns an empty, not an error', async () => {
   const { status, body } = await run({ identities: 'NO-SUCH-LANTERN-XYZ' });
   assert.equal(status, 200);
   assert.deepEqual(body.rows, []);
   assert.equal(body.count, 0);
 });
 
-test('days and limit are clamped to sane bounds', async () => {
+databaseTest('days and limit are clamped to sane bounds', async () => {
   const { body: tooWide } = await run({ identities: '8F76', days: '99999', limit: '999999' });
   const from = Date.parse(tooWide.window.from);
   const to = Date.parse(tooWide.window.to);
