@@ -36,9 +36,23 @@
  * seven says whether a street's supply timer is simply set late.
  *
  * SELMOS lanterns send no power-up message and no counter; they are not judged.
+ *
+ * Late lanterns whose supply came together -- one late supply timer or feeder
+ * -- are grouped the way blackout groups are (user, 2 Nov): power-ups within a
+ * minute of each other, each lantern within 100 m of another, at least 3
+ * lanterns (blackoutClusterService CLUSTER_RULE and clusterAround). On 1 Nov
+ * that put 250 of the 260 late lanterns in 18 groups, each group's power-ups
+ * within 5-60 s. A lantern late on its own stays late, in no group.
  */
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
+import {
+  CLUSTER_RULE,
+  clusterAround,
+  clusterName,
+  majorityParlimen,
+  streetCounts,
+} from './blackoutClusterService.js';
 import { DEFAULT_SWITCH_ON_MINUTE, resolveSwitchWindow } from './nodeSwitchWindowService.js';
 
 const envMinutes = (name, fallback) => {
@@ -339,13 +353,66 @@ const lookup = (index, point) => {
   return null;
 };
 
+const finiteNumber = (value) =>
+  value === null || value === undefined || value === '' || !Number.isFinite(Number(value))
+    ? null
+    : Number(value);
+
+/*
+ * The groups among an evening's late lanterns, largest first. `late` is one
+ * entry per late lantern: { identityKey, powerUpMs, delayMinutes, lat, lon,
+ * groupId (its street), parlimen }. Seeded from the earliest lantern not yet
+ * in a group, as the blackout minute tick seeds from each pending cut.
+ */
+export function groupLatePowerUps(late = [], evening = null, rule = CLUSTER_RULE) {
+  const pending = late
+    .filter((entry) => entry?.identityKey && Number.isFinite(entry.powerUpMs))
+    .map((entry) => ({ ...entry, cutMs: entry.powerUpMs }))
+    .sort((a, b) => a.cutMs - b.cutMs || a.identityKey.localeCompare(b.identityKey));
+  const grouped = new Set();
+  const groups = [];
+  for (const seed of pending) {
+    if (grouped.has(seed.identityKey)) continue;
+    const members = clusterAround(
+      seed,
+      pending.filter((entry) => !grouped.has(entry.identityKey)),
+      rule,
+    );
+    if (!members) continue;
+    members.forEach((member) => grouped.add(member.identityKey));
+    const streets = streetCounts(members);
+    const delays = members.map((member) => member.delayMinutes).filter(Number.isFinite);
+    groups.push({
+      id: `late:${evening || 'evening'}:${members[0].identityKey}`,
+      name: clusterName(streets),
+      streets,
+      member_count: members.length,
+      member_ids: members.map((member) => member.identityKey),
+      power_up_at: new Date(members[0].cutMs).toISOString(),
+      late_minutes: delays.length ? Math.round(Math.min(...delays)) : null,
+      parlimen: majorityParlimen(members.map((member) => member.parlimen)),
+      parliaments: [...new Set(members.map((member) => member.parlimen).filter(Boolean))],
+      // [lng, lat] of each member the map can place, for the outline.
+      positions: members
+        .filter((member) => member.lat !== null && member.lon !== null)
+        .map((member) => [Number(member.lon.toFixed(6)), Number(member.lat.toFixed(6))]),
+    });
+  }
+  return groups.sort(
+    (a, b) => b.member_count - a.member_count || a.power_up_at.localeCompare(b.power_up_at),
+  );
+}
+
 /*
  * Stamps the shown evening's verdict on its late lanterns:
  * `late_power_on_min` (how many minutes after its timetable switch-on the
  * supply arrived) and `late_power_on_nights` (of the last seven evenings
  * judged, how many it was late). Every other point is left without them.
  * Returns the summary the panel counts from; `ready` is false until the shown
- * evening is judged, so the row shows a dash rather than a zero.
+ * evening is judged, so the row shows a dash rather than a zero. Its `groups`
+ * are the late lanterns among these points that came on together
+ * (groupLatePowerUps): city-wide on the unscoped overview, which the map
+ * draws them from.
  */
 export function applyLatePowerOnOverlay(
   points = [],
@@ -364,10 +431,12 @@ export function applyLatePowerOnOverlay(
     grace_minutes: LATE_POWER_ON_GRACE_MINUTES,
     lanterns: 0,
     streets: 0,
+    groups: [],
   };
   if (!entry) return summary;
   const late = lateIndex(entry.verdicts);
   if (!late.size) return summary;
+  const matched = [];
   const pastLate = [];
   for (let back = 1; back < REPEAT_WINDOW_EVENINGS; back += 1) {
     const judged = evenings.get(addDays(shown, -back));
@@ -386,7 +455,19 @@ export function applyLatePowerOnOverlay(
         .trim()
         .toUpperCase(),
     );
+    const lat = finiteNumber(point.lat);
+    const lon = finiteNumber(point.lng ?? point.lon);
+    matched.push({
+      identityKey: match.key,
+      powerUpMs: Date.parse(match.found.powerUpAt || ''),
+      delayMinutes: Number(match.found.delayMinutes),
+      lat: lat !== null && lon !== null ? lat : null,
+      lon: lat !== null && lon !== null ? lon : null,
+      groupId: point.group_id || point.jalan || null,
+      parlimen: point.parlimen || null,
+    });
   }
   summary.streets = streets.size;
+  summary.groups = groupLatePowerUps(matched, shown);
   return summary;
 }

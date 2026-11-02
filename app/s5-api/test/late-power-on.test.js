@@ -6,6 +6,7 @@ import {
   detectLatePowerOn,
   displayEvening,
   expectedOnMs,
+  groupLatePowerUps,
   judgePowerUp,
   refreshLatePowerOn,
   resetLatePowerOnCache,
@@ -232,4 +233,113 @@ test("the detector reads each lantern's own timetable once per evening", async (
   assert.equal(first.get('B5ED').status, 'late');
   await detectLatePowerOn('2026-10-12', { query: async () => rows, onMinuteOf, known: first });
   assert.equal(lookups, 1);
+});
+
+/*
+| Late power ON groups (user, 2 Nov): grouped the way blackout groups are --
+| power-ups within a minute of each other, each lantern within 100 m of
+| another, at least 3 lanterns.
+*/
+
+// Metres north of a point on SP_4/109F, as a latitude.
+const BASE = { lat: 3.0982, lon: 101.6872 };
+const north = (metres) => Number((BASE.lat + metres / 111320).toFixed(7));
+const lateAt = (identityKey, clock, metres, extra = {}) => ({
+  identityKey,
+  powerUpMs: Date.parse(MYT('2026-10-12', clock.slice(0, 5))) + Number(clock.slice(6) || 0) * 1000,
+  delayMinutes: 28.4,
+  lat: north(metres),
+  lon: BASE.lon,
+  groupId: 'SP_4/109F',
+  parlimen: 'Parlimen Seputeh',
+  ...extra,
+});
+
+test('late lanterns that came on together, close together, are one group', () => {
+  const groups = groupLatePowerUps(
+    [
+      lateAt('B5ED', '19:28:02', 0),
+      lateAt('B603', '19:28:05', 60),
+      lateAt('B604', '19:28:11', 120, { groupId: 'SP_1/109F' }),
+      lateAt('B605', '19:28:40', 180),
+      // The next street along, but a minute and a half later: its own timer.
+      lateAt('B606', '19:29:40', 240),
+      // Same moment, 2 km away: not the same supply.
+      lateAt('D9D6', '19:28:03', 2000, { groupId: 'SP_JPCG' }),
+    ],
+    '2026-10-12',
+  );
+  assert.equal(groups.length, 1);
+  const [group] = groups;
+  assert.equal(group.id, 'late:2026-10-12:B5ED');
+  assert.deepEqual(group.member_ids, ['B5ED', 'B603', 'B604', 'B605']);
+  assert.equal(group.member_count, 4);
+  assert.equal(group.name, 'SP_4/109F + SP_1/109F');
+  assert.equal(
+    group.power_up_at,
+    new Date(Date.parse(MYT('2026-10-12', '19:28')) + 2000).toISOString(),
+  );
+  assert.equal(group.late_minutes, 28);
+  assert.equal(group.parlimen, 'Parlimen Seputeh');
+  assert.equal(group.positions.length, 4);
+  assert.deepEqual(group.positions[0], [BASE.lon, Number(north(0).toFixed(6))]);
+});
+
+test('two late lanterns are not a group, as two power cuts are not a blackout', () => {
+  assert.deepEqual(
+    groupLatePowerUps(
+      [lateAt('B5ED', '19:28:02', 0), lateAt('B603', '19:28:05', 60)],
+      '2026-10-12',
+    ),
+    [],
+  );
+});
+
+test('a lantern placed nowhere joins by its street, and is in the group but not in its outline', () => {
+  const [group] = groupLatePowerUps(
+    [
+      lateAt('B5ED', '19:28:02', 0),
+      lateAt('B603', '19:28:05', 60),
+      lateAt('B604', '19:28:08', 0, { lat: null, lon: null }),
+    ],
+    '2026-10-12',
+  );
+  assert.equal(group.member_count, 3);
+  assert.equal(group.positions.length, 2);
+});
+
+test('the overlay sends the groups of the late lanterns it stamped', async () => {
+  resetLatePowerOnCache();
+  const now = Date.parse(MYT('2026-10-13', '10:00'));
+  const at = (clock) => new Date(Date.parse(MYT('2026-10-12', clock))).toISOString();
+  const verdict = (clock) => ({ status: 'late', delayMinutes: 28.4, powerUpAt: at(clock) });
+  const verdicts = new Map([
+    ['B5ED', verdict('19:28')],
+    ['B603', verdict('19:28')],
+    ['B604', verdict('19:28')],
+    ['D9D6', verdict('20:19')],
+  ]);
+  for (let pass = 0; pass < 7; pass += 1)
+    await refreshLatePowerOn({
+      nowMs: now,
+      detect: async (evening) => (evening === '2026-10-12' ? verdicts : new Map()),
+    });
+  const point = (node_id, metres, group_id = 'SP_4/109F') => ({
+    node_id,
+    group_id,
+    parlimen: 'Parlimen Seputeh',
+    lat: north(metres),
+    lng: BASE.lon,
+  });
+  const points = [
+    point('B5ED', 0),
+    point('B603', 50),
+    point('B604', 100),
+    point('D9D6', 3000, 'SP_JPCG'),
+  ];
+  const summary = applyLatePowerOnOverlay(points, { nowMs: now, refresh: () => {} });
+  assert.equal(summary.lanterns, 4);
+  assert.equal(summary.groups.length, 1, 'D9D6 is late on its own');
+  assert.deepEqual(summary.groups[0].member_ids, ['B5ED', 'B603', 'B604']);
+  assert.deepEqual(summary.groups[0].parliaments, ['Parlimen Seputeh']);
 });
