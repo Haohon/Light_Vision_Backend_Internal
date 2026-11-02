@@ -1783,10 +1783,12 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
       }
       await historicalNight(opDate, { awaitRefresh: true });
     }
-    // The latest night's 15- and 30-minute parts, so the first step below an
-    // hour finds them read (user, 2 Nov). One at a time; only what expired.
-    const frame = historicalNightFrame(latest);
-    if (frame.windows.length) {
+    // The two nights' 15- and 30-minute parts, so the first step below an
+    // hour finds them read (user, 2 Nov). One at a time; only what expired,
+    // which for the finished night before is once every 2 hours.
+    for (const opDate of [latest, addDaysToMalaysiaDate(latest, -1)]) {
+      const frame = historicalNightFrame(opDate);
+      if (!frame.windows.length) continue;
       const options = { awaitRefresh: true };
       await historicalSubHourIssues(frame, 15, options);
       await historicalNightActivations(frame, options);
