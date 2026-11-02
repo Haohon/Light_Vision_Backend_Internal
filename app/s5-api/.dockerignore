@@ -1,0 +1,2 @@
+# Secrets are passed at run time (docker-compose env_file); never bake them into the image.
+.env

@@ -13,7 +13,8 @@ services:
     environment:
       DB_NAME: s5db
       DB_USER: postgres
-      DB_PASS: slim5
+      # From app/.env (never commit it): the same password Postgres was given.
+      DB_PASS: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in app/.env}
       DB_HOST: postgres
       DB_PORT: 5432
       PORT: 8081
@@ -76,7 +77,9 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: slim5
+      # From app/.env. Read only when the data volume is first created; the live
+      # password is changed with ALTER ROLE.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in app/.env}
       POSTGRES_DB: s5db
     volumes:
       - postgres-data:/var/lib/postgresql/data
