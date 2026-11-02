@@ -270,11 +270,24 @@ export async function lanternHeartbeatHistory(req, res, next) {
           canonical_payload ->> 'siv' AS siv,
           -- The gateway the reading came through (Kafka rows only).
           nullif(btrim(canonical_payload ->> 'gateway_id'), '') AS gateway_id
-        FROM canonical_node_observations
-        WHERE identity_key IN (:identities)
-          AND source_timestamp >= :from
-          AND source_timestamp <= :to
-          ${source ? 'AND data_source = :source' : ''}
+        -- Each lantern through its own index, newest first (2 Nov). As one
+        -- IN () query the planner may walk the (data_source, source_timestamp)
+        -- index newest-first instead, expecting the lantern's rows soon: for a
+        -- lantern with none of that source in the window that read every
+        -- lantern's readings over 90 days -- a days=90&limit=1 probe for
+        -- E4B323FFFE876164 ran over 20 minutes and held the disk at 90%. The
+        -- inner ORDER BY names identity_key so only that index can serve it.
+        FROM unnest(ARRAY[:identities]::text[]) AS wanted(identity)
+        CROSS JOIN LATERAL (
+          SELECT *
+          FROM canonical_node_observations o
+          WHERE o.identity_key = wanted.identity
+            AND o.source_timestamp >= :from
+            AND o.source_timestamp <= :to
+            ${source ? 'AND o.data_source = :source' : ''}
+          ORDER BY o.identity_key, o.source_timestamp DESC
+          LIMIT :limit
+        ) observation
         ORDER BY source_timestamp DESC
         LIMIT :limit
       `,

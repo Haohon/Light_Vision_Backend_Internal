@@ -5,6 +5,10 @@ import sequelize from '../src/config/db.js';
 import { historicalWindowOf } from '../src/utils/historicalWindow.js';
 import { getHistoricalV2HourContext } from '../src/controllers/analyticsController.js';
 import { QUARTER_MS, readingsForWindowEnd } from '../src/services/historicalAreaStateService.js';
+import {
+  indexNightActivations,
+  subHourWindowRows,
+} from '../src/controllers/analytics/historical.js';
 
 after(() => sequelize.close());
 
@@ -97,4 +101,56 @@ test("a window is judged on each lantern's last reading in the hour up to its cl
   // A whole hour (22:00-22:59) is that hour's own readings.
   assert.deepEqual(quarter(at('22:59') + 59_999), { A: 'A 22:50', B: 'B 22:16' });
   assert.equal(QUARTER_MS, 15 * 60_000);
+});
+
+/*
+| A 15- or 30-minute window of the map is cut from the night's activations in
+| memory (performance, 2 Nov): for each of the window's faults, the lantern's
+| latest activation by the window's close -- the row the window's own query
+| keeps -- in the query's order.
+*/
+test("a window's map rows are each fault's latest activation by its close", () => {
+  const at = (hm) => new Date(`2026-11-01T${hm}:00+08:00`);
+  const row = (eventId, identity, rule, hm, extra = {}) => ({
+    event_id: String(eventId),
+    identity_key: identity,
+    night_outcome_rule_id: rule,
+    confirmed_at: at(hm),
+    evidence: { big: true },
+    ...extra,
+  });
+  // In the query's order (area, street, lantern); 2 is a location copy of 1.
+  const byKey = indexNightActivations([
+    row(1, 'B5ED', 'R12', '19:05', { lat: 3.1 }),
+    row(1, 'B5ED', 'R12', '19:05', { lat: 9.9 }),
+    row(7, 'B5ED', 'R12', '19:40'),
+    row(3, 'b603', 'R08', '18:10'),
+    row(4, 'D9D6', 'R17', '19:20'),
+  ]);
+  assert.equal(byKey.get('B5ED|R12').length, 2, 'the copy of an event is kept once');
+  assert.equal(byKey.get('B5ED|R12')[0].row.lat, 3.1, 'the first copy, as the query keeps');
+  assert.equal(byKey.get('B603|R08').length, 1, 'keys are upper case, as the panel keys them');
+  assert.equal(byKey.get('B5ED|R12')[0].row.evidence, undefined, 'evidence is not kept');
+
+  const issues = (...keys) => new Map(keys.map((key) => [key, key.split('|')[1]]));
+  // 19:00-19:14: B5ED's 19:05 power loss, not its 19:40 one; B603 standing.
+  const quarter = subHourWindowRows(
+    issues('B603|R08', 'B5ED|R12'),
+    byKey,
+    at('19:14').getTime() + 59_999,
+  );
+  assert.deepEqual(
+    quarter.map((entry) => [entry.identity_key, entry.confirmed_at.toISOString()]),
+    [
+      ['B5ED', at('19:05').toISOString()],
+      ['b603', at('18:10').toISOString()],
+    ],
+  );
+  // 19:30-19:44: the 19:40 activation.
+  const later = subHourWindowRows(issues('B5ED|R12'), byKey, at('19:44').getTime() + 59_999);
+  assert.equal(later[0].confirmed_at.toISOString(), at('19:40').toISOString());
+  // A fault with no activation here: the window's own query answers instead.
+  assert.equal(subHourWindowRows(issues('D9D6|R17'), byKey, at('19:14').getTime()), null);
+  assert.equal(subHourWindowRows(issues('FFFF|R12'), byKey, at('19:14').getTime()), null);
+  assert.deepEqual(subHourWindowRows(new Map(), byKey, at('19:14').getTime()), []);
 });

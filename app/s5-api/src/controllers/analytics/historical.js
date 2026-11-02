@@ -540,8 +540,14 @@ async function historicalV2EventsOutcomeRows(
     // showing it and reports the silence as staleness instead. The probe is
     // retained as a projected flag so the map can mark those rows.
     freshTelemetrySeconds = null,
+    // Every activation whose interval reaches into [from, to] -- one per
+    // event, with its id as `event_id` -- rather than one window's faults: the
+    // rows a night's 15- and 30-minute windows are cut from in memory
+    // (historicalNightActivations). No reporting probe and no dedupe.
+    intersecting = false,
   } = {},
 ) {
+  if (intersecting) dedupe = false;
   const locationSelect = includeLocations
     ? ', coalesce(device_location.lat, otbr_location.lat, selmos_location.lat, f.lat) AS lat, coalesce(device_location.lon, otbr_location.lon, selmos_location.lon, f.lon) AS lon'
     : '';
@@ -608,9 +614,12 @@ async function historicalV2EventsOutcomeRows(
   // event scan has to reach back far enough to find the activation that put
   // the lantern where it is. Without carry-in, one hour of events is all the
   // window needs.
-  const eventsFrom = carryStanding
-    ? new Date(new Date(to).getTime() - HISTORICAL_V2_STANDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000)
-    : from;
+  const lookbackMs = HISTORICAL_V2_STANDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+  const eventsFrom = intersecting
+    ? new Date(new Date(from).getTime() - lookbackMs)
+    : carryStanding
+      ? new Date(new Date(to).getTime() - lookbackMs)
+      : from;
 
   // Still ACTIVE at the end of the window, and the lantern reported inside it.
   //
@@ -618,8 +627,10 @@ async function historicalV2EventsOutcomeRows(
   // on (see HISTORICAL_V2_OBSERVED_AT): the question is whether the lantern
   // was reporting DURING that hour, not whether we happened to ingest
   // something during it.
-  const carriedStanding = carryStanding
-    ? `OR (
+  const carriedStanding = intersecting
+    ? `OR coalesce(e.superseded_at, 'infinity'::timestamptz) > :from`
+    : carryStanding
+      ? `OR (
         coalesce(e.superseded_at, 'infinity'::timestamptz) > :to
         AND EXISTS (
           SELECT 1
@@ -629,7 +640,7 @@ async function historicalV2EventsOutcomeRows(
             AND o.source_timestamp <= :to
         )
       )`
-    : '';
+      : '';
 
   // The interval pass carries only the columns it needs; the full event row
   // (with its ~1.2KB `evidence`) is fetched by id for the few survivors.
@@ -701,6 +712,7 @@ async function historicalV2EventsOutcomeRows(
     ),
     latest_events AS (
       SELECT
+        ${intersecting ? 'e.id AS event_id,' : ''}
         e.identity_key,
         e.node_id,
         coalesce(s.lantern_id, d.lantern_id, e.identity_key) AS lantern_id,
@@ -894,7 +906,15 @@ async function sendHistoricalV2IssueMap(res, calendarDate, hour, query = {}) {
   // still standing at its close on a lantern that reported inside it. No
   // nightly aggregate and no raw status reading can enter this snapshot.
   const snapshotAsOf = ctx.snapshotAt.getTime() > now.getTime() ? now : ctx.snapshotAt;
-  const eventRows = await historicalV2HourRows(ctx, snapshotAsOf);
+  let eventRows = null;
+  if (span < 60) {
+    try {
+      eventRows = await historicalSubHourMapRows(calendarDate, hour, ctx);
+    } catch (error) {
+      console.warn('[historical] sub-hour window from the night failed:', error.message);
+    }
+  }
+  if (!eventRows) eventRows = await historicalV2HourRows(ctx, snapshotAsOf);
   const hourGroups = await historicalBlackoutGroups(ctx.hourStart, snapshotAsOf);
   const allCandidateRows = await withHistoricalControllerOutputs(
     markHistoricalBlackoutRows(
@@ -1763,6 +1783,16 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
       }
       await historicalNight(opDate, { awaitRefresh: true });
     }
+    // The latest night's 15- and 30-minute parts, so the first step below an
+    // hour finds them read (user, 2 Nov). One at a time; only what expired.
+    const frame = historicalNightFrame(latest);
+    if (frame.windows.length) {
+      const options = { awaitRefresh: true };
+      await historicalSubHourIssues(frame, 15, options);
+      await historicalNightActivations(frame, options);
+      await historicalQuarterReadings(frame, options);
+      await historicalSubHourIssues(frame, 30, options);
+    }
     // The trend days the tab asks for on opening (the night's date, the day
     // before and the day after), and one area's, which resolves every
     // lantern's area for the area trends.
@@ -1990,23 +2020,88 @@ function classifyHistoricalNightHour(
  * hour"). The night's readings by quarter hour and its sub-hour faults are
  * read once, on the first such window asked for, and kept like the night:
  * a finished night 2 hours, one under way 1-5 minutes. Nothing is stored.
+ *
+ * Performance (user, 2 Nov: "after 15 or 30 minute the data load very slow"):
+ * an expired part is served at once while it is read again behind it, as the
+ * night is (it used to hold the next window for its 1-2 s rebuild every
+ * minute of a night under way), and the map's windows are cut from the night
+ * in memory too (historicalSubHourMapRows).
  */
 const HISTORICAL_SUB_HOUR_RESULTS_MAX = 24;
 const HISTORICAL_SUB_HOUR_CACHE_MAX = 6;
 const historicalQuarterReadingsCache = new Map();
 const historicalSubHourIssuesCache = new Map();
+const historicalNightActivationsCache = new Map();
 
-function cachedNightPart(cache, key, ttlMs, build) {
+// How long a night's part is kept, and how long after that it may still be
+// served while it is rebuilt.
+const nightPartLife = (night, underWayMs) =>
+  night.finished
+    ? { ttlMs: 2 * 60 * 60_000, staleMs: 6 * 60 * 60_000 }
+    : { ttlMs: underWayMs, staleMs: 10 * 60_000 };
+
+// `awaitRefresh`: the warm-up waits for an expired part's rebuild.
+function cachedNightPart(cache, key, { ttlMs, staleMs }, build, { awaitRefresh = false } = {}) {
+  const now = Date.now();
   const hit = cache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.promise;
-  const promise = build();
+  if (hit && hit.expiresAt > now) return hit.promise;
+  if (hit?.settled && hit.staleUntil > now) {
+    if (!hit.refresh) {
+      hit.refresh = build().then(
+        (value) => {
+          const fresh = {
+            promise: Promise.resolve(value),
+            expiresAt: Date.now() + ttlMs,
+            staleUntil: Date.now() + staleMs,
+            settled: true,
+          };
+          if (cache.get(key) === hit) cache.set(key, fresh);
+          return value;
+        },
+        (error) => {
+          hit.refresh = null;
+          throw error;
+        },
+      );
+      hit.refresh.catch((error) => {
+        console.warn('[historical] night part refresh failed:', error.message);
+      });
+    }
+    return awaitRefresh ? hit.refresh : hit.promise;
+  }
+  const entry = {
+    promise: build(),
+    expiresAt: now + ttlMs,
+    staleUntil: now + staleMs,
+    settled: false,
+  };
+  entry.promise.then(
+    () => {
+      entry.settled = true;
+    },
+    () => {
+      if (cache.get(key) === entry) cache.delete(key);
+    },
+  );
   cache.delete(key);
-  cache.set(key, { promise, expiresAt: Date.now() + ttlMs });
-  promise.catch(() => {
-    if (cache.get(key)?.promise === promise) cache.delete(key);
-  });
+  cache.set(key, entry);
   while (cache.size > HISTORICAL_SUB_HOUR_CACHE_MAX) cache.delete(cache.keys().next().value);
-  return promise;
+  return entry.promise;
+}
+
+// What a night's 15- and 30-minute parts need of it -- its hours and whether
+// it has ended -- without building the night itself (3-14 s cold): the map
+// asks for a window alongside the panel, not after it.
+function historicalNightFrame(opDate, now = new Date()) {
+  const windows = historicalNightWindows(opDate, now);
+  const last = windows[windows.length - 1];
+  return {
+    opDate,
+    windows,
+    finished:
+      windows.length === HISTORICAL_NIGHT_HOURS.length &&
+      now.getTime() >= last.ctx.snapshotAt.getTime(),
+  };
 }
 
 function historicalNightSpan(night, nowMs = Date.now()) {
@@ -2015,23 +2110,25 @@ function historicalNightSpan(night, nowMs = Date.now()) {
   return { fromMs, toMs };
 }
 
-function historicalQuarterReadings(night) {
+function historicalQuarterReadings(night, options) {
   const { fromMs, toMs } = historicalNightSpan(night);
   return cachedNightPart(
     historicalQuarterReadingsCache,
     night.opDate,
-    night.finished ? 2 * 60 * 60_000 : 5 * 60_000,
+    nightPartLife(night, 5 * 60_000),
     () => quarterReadingsForNight(fromMs, toMs),
+    options,
   );
 }
 
 // Every elapsed window of `span` in the night, with its faults and the
 // controller outputs behind its lamp-not-lighting ones, in one batch.
-function historicalSubHourIssues(night, span) {
+// `builtAtMs`: a window that had not ended by then holds part of its faults.
+function historicalSubHourIssues(night, span, options) {
   return cachedNightPart(
     historicalSubHourIssuesCache,
     `${night.opDate}|${span}`,
-    night.finished ? 2 * 60 * 60_000 : 60_000,
+    nightPartLife(night, 60_000),
     async () => {
       const nowMs = Date.now();
       const windows = [];
@@ -2059,9 +2156,106 @@ function historicalSubHourIssues(night, span) {
       const outputs = pairs.length
         ? await controllerOutputsAt(pairs).catch(() => new Map())
         : new Map();
-      return { issues, outputs };
+      return { issues, outputs, builtAtMs: nowMs };
     },
+    options,
   );
+}
+
+/*
+ * Every fault activation reaching into the night, once, with its lantern's
+ * location: by lantern|rule, oldest first. A 15- or 30-minute window of the
+ * map is cut from it (historicalSubHourMapRows). 1,565 activations on the
+ * night of 1 Nov, 0.4 s to scan.
+ */
+function historicalNightActivations(night, options) {
+  const { fromMs, toMs } = historicalNightSpan(night);
+  return cachedNightPart(
+    historicalNightActivationsCache,
+    night.opDate,
+    nightPartLife(night, 60_000),
+    async () => {
+      const rows = await historicalV2EventsOutcomeRows(new Date(fromMs), new Date(toMs), {
+        includeLocations: true,
+        intersecting: true,
+      });
+      return { toMs, byKey: indexNightActivations(rows) };
+    },
+    options,
+  );
+}
+
+// The night's activations by lantern|rule, oldest first, each event once: a
+// location join can repeat an event, and the window's query keeps the first
+// copy in the rows' order, so this does too. `order` is that order.
+export function indexNightActivations(rows = []) {
+  const byKey = new Map();
+  rows.forEach((raw, order) => {
+    const { evidence, event_id: eventId, ...row } = raw;
+    const key = `${String(row.identity_key).toUpperCase()}|${String(row.night_outcome_rule_id).toUpperCase()}`;
+    let events = byKey.get(key);
+    if (!events) {
+      events = new Map();
+      byKey.set(key, events);
+    }
+    if (!events.has(eventId))
+      events.set(eventId, {
+        row,
+        order,
+        observedMs: new Date(row.confirmed_at).getTime(),
+        eventId: Number(eventId),
+      });
+  });
+  const sorted = new Map();
+  byKey.forEach((events, key) =>
+    sorted.set(
+      key,
+      [...events.values()].sort((a, b) => a.observedMs - b.observedMs || a.eventId - b.eventId),
+    ),
+  );
+  return sorted;
+}
+
+// A window's rows: for each of its faults (`issues`, keyed lantern|rule), the
+// lantern's latest activation by `endMs`, in the rows' order. Null when one
+// has none here.
+export function subHourWindowRows(issues, byKey, endMs) {
+  const picked = [];
+  for (const key of issues.keys()) {
+    const events = byKey.get(key) || [];
+    let latest = null;
+    for (let index = events.length - 1; index >= 0 && !latest; index -= 1)
+      if (events[index].observedMs <= endMs) latest = events[index];
+    if (!latest) return null;
+    picked.push(latest);
+  }
+  return picked.sort((a, b) => a.order - b.order).map((entry) => entry.row);
+}
+
+/*
+ * One 15- or 30-minute window of the map, from the night in memory
+ * (performance, user 2 Nov). Its faults are the panel's own for the window
+ * (historicalSubHourIssues), so the bars and the panel count the same set;
+ * each is drawn from its lantern's latest activation by the window's close,
+ * the row the window's own query keeps (that activation is the one standing
+ * or begun in the window). Each window used to be that query -- a 30-day scan
+ * of the event log, 1.4-4.2 s cold -- so stepping quarters outran the map.
+ *
+ * Null when the night's parts do not cover the window -- one still running,
+ * or one read before it ended -- and the caller asks the window's query.
+ */
+async function historicalSubHourMapRows(calendarDate, hour, ctx) {
+  const endMs = ctx.snapshotAt.getTime();
+  if (endMs > Date.now()) return null;
+  const night = historicalNightFrame(historicalOperationDateOf(calendarDate, hour));
+  if (!night.windows.length) return null;
+  const [sub, activations] = await Promise.all([
+    historicalSubHourIssues(night, ctx.span),
+    historicalNightActivations(night),
+  ]);
+  const issues = sub.issues.get(ctx.hourStart.getTime());
+  if (!issues || endMs > sub.builtAtMs || endMs > activations.toMs) return null;
+  return subHourWindowRows(issues, activations.byKey, endMs);
 }
 
 async function historicalSubHourWindow(night, hourWindow, { minute, span }) {
@@ -2079,9 +2273,9 @@ async function historicalSubHourWindow(night, hourWindow, { minute, span }) {
     historicalQuarterReadings(night),
     historicalSubHourIssues(night, span),
   ]);
-  // A window that opened after the batch was read: its own faults now.
+  // A window that had not ended when the batch was read: its own faults now.
   let issues = sub.issues.get(startMs);
-  if (!issues) {
+  if (!issues || Math.min(ctx.snapshotAt.getTime(), nowMs) > sub.builtAtMs) {
     const fresh = await historicalV2IssuesByHourCached([
       { hourStart: ctx.hourStart, snapshotAt: new Date(Math.min(ctx.snapshotAt.getTime(), nowMs)) },
     ]);
