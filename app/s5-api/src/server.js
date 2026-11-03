@@ -99,7 +99,7 @@ import {
   cachedRulesetStatus,
   startRulesetReconciliation,
 } from './services/rulesetReconciliationService.js';
-import { heavyAnalyticsLane } from './utils/requestLane.js';
+import { heavyAnalyticsLane, nightSummaryLane } from './utils/requestLane.js';
 
 // Models
 // Explicit model imports ensure Sequelize registers them before sync().
@@ -512,6 +512,7 @@ app.get('/api/health', async (req, res) => {
       rule_engine_ruleset: cachedRulesetStatus(),
       // Heavy report requests running and waiting (utils/requestLane.js).
       heavy_reports: heavyAnalyticsLane.stats(),
+      night_summary: nightSummaryLane.stats(),
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

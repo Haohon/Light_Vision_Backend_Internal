@@ -99,3 +99,8 @@ export const heavyAnalyticsLane = createRequestLane({
   name: 'heavy-analytics',
   max: Math.max(1, Number(process.env.HEAVY_ANALYTICS_CONCURRENCY) || 3),
 });
+
+// The night report's summary (Statistics, Last Night): about a second for an
+// area, read from the stored night. In the heavy lane it queued behind the
+// 20-30 s dashboard reports and took 49 s, or 60 s and a 503 (3 Nov).
+export const nightSummaryLane = createRequestLane({ name: 'night-summary', max: 2 });

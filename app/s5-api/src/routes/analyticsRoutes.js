@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { sharedJsonResponse } from '../utils/sharedJsonResponse.js';
-import { heavyAnalyticsLane as heavy } from '../utils/requestLane.js';
+import { heavyAnalyticsLane as heavy, nightSummaryLane } from '../utils/requestLane.js';
 import {
   dashboardSummary,
   groupPowerProjection,
@@ -16,6 +16,7 @@ import {
   historicalIssueTrend,
   lanternKwhHistory,
   generateNightOperationDailyHandler,
+  nightAreaFilters,
   nightOperationSummary,
   wantsNightLanterns,
   nightOperationDates,
@@ -83,26 +84,37 @@ r.get('/group-power-projection', heavy(groupPowerProjection));
  * changes only when the morning passes rewrite it, and building it on the
  * request (1-2 s, far longer with the disk busy) made a page refresh wait on
  * it (27 Oct). The full answer (47.8 MB) keeps the plain minute.
+ *
+ * Its own lane (nightSummaryLane), not the heavy one, where an area click
+ * queued behind the 20-30 s dashboard reports (3 Nov).
  */
 const NIGHT_SUMMARY_STALE_MS = 6 * 60 * 60_000;
-const nightSummaryRoute = sharedJsonResponse(heavy(nightOperationSummary), {
+const nightSummaryRoute = sharedJsonResponse(nightSummaryLane(nightOperationSummary), {
   ttlMs: 60_000,
   staleMs: (req) => (wantsNightLanterns(req.query || {}) ? 0 : NIGHT_SUMMARY_STALE_MS),
 });
 r.get('/night-operation-summary', nightSummaryRoute);
 
 /*
- * The city's latest night, kept warm in that cache: shortly after start-up and
- * every 5 min, so neither the first visit after a restart nor the one after
- * the 07:05 / 09:20 passes builds it. The URL is the one the Statistics page
- * asks for, since the cache is keyed on it.
+ * The latest night, kept warm in that cache: the city shortly after start-up
+ * and every 5 min, every area every 15 min, so neither the first visit after a
+ * restart, nor the one after the 07:05 / 09:20 passes, nor an area click
+ * builds it. The URLs are the ones the Statistics page asks for (built with
+ * URLSearchParams: the area first, spaces as '+'), since the cache is keyed
+ * on them.
  */
-const NIGHT_SUMMARY_WARM_URL = '/api/analytics/night-operation-summary?lanterns=0';
-export function warmNightSummary() {
+const nightSummaryWarmQuery = (parlimen = '') => ({
+  ...(parlimen ? { parlimen } : {}),
+  lanterns: '0',
+});
+const nightSummaryWarmUrl = (parlimen = '') =>
+  `/api/analytics/night-operation-summary?${new URLSearchParams(nightSummaryWarmQuery(parlimen))}`;
+export function warmNightSummary(parlimen = '') {
+  const url = nightSummaryWarmUrl(parlimen);
   const req = {
-    originalUrl: NIGHT_SUMMARY_WARM_URL,
-    url: NIGHT_SUMMARY_WARM_URL,
-    query: { lanterns: '0' },
+    originalUrl: url,
+    url,
+    query: nightSummaryWarmQuery(parlimen),
     headers: {},
     on() {},
   };
@@ -126,7 +138,22 @@ export function warmNightSummary() {
       console.warn('[night-summary-warm] failed:', error.message);
       resolve();
     });
-  });
+    // A stale answer is served at once and rebuilt behind it: wait for that
+    // rebuild, so the areas are built one after another.
+  }).then(() => nightSummaryRoute.whenSettled(url));
+}
+// One area at a time (0.6-3 s each), and never two passes at once.
+let areaNightSummariesWarming = false;
+export async function warmAreaNightSummaries() {
+  if (areaNightSummariesWarming) return;
+  areaNightSummariesWarming = true;
+  try {
+    for (const parlimen of await nightAreaFilters()) await warmNightSummary(parlimen);
+  } catch (error) {
+    console.warn('[night-summary-warm] areas failed:', error.message);
+  } finally {
+    areaNightSummariesWarming = false;
+  }
 }
 // Statistics' 7/30-day charts: every area's last 30 nights kept built
 // (analyticsController.warmNightTrends). Only a night the 07:05 / 09:20
@@ -144,14 +171,23 @@ export function startNightTrendWarmup({ firstDelayMs = 3 * 60_000, everyMs = 10 
     clearInterval(timer);
   };
 }
-export function startNightSummaryWarmup({ firstDelayMs = 90_000, everyMs = 5 * 60_000 } = {}) {
-  const first = setTimeout(warmNightSummary, firstDelayMs);
-  const timer = setInterval(warmNightSummary, everyMs);
-  first.unref?.();
-  timer.unref?.();
+export function startNightSummaryWarmup({
+  firstDelayMs = 90_000,
+  everyMs = 5 * 60_000,
+  areasEveryMs = 15 * 60_000,
+} = {}) {
+  const warmCity = () => warmNightSummary();
+  const first = setTimeout(warmCity, firstDelayMs);
+  const timer = setInterval(warmCity, everyMs);
+  // After the city's first build, not beside it.
+  const firstAreas = setTimeout(warmAreaNightSummaries, firstDelayMs + 30_000);
+  const areaTimer = setInterval(warmAreaNightSummaries, areasEveryMs);
+  [first, timer, firstAreas, areaTimer].forEach((handle) => handle.unref?.());
   return () => {
     clearTimeout(first);
     clearInterval(timer);
+    clearTimeout(firstAreas);
+    clearInterval(areaTimer);
   };
 }
 r.get('/night-operation-dates', nightOperationDates);

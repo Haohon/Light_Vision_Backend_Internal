@@ -30,13 +30,32 @@ test('only the summary without rows is served stale', () => {
 });
 
 test('the warm-up fills the cache under the URL the page asks for', { skip: !client }, () => {
+  // The area first (as the page's normalised name), then lanterns=0, through
+  // URLSearchParams: '?lanterns=0' for the city, '?parlimen=BANDAR+TUN+RAZAK&lanterns=0'
+  // for an area.
   assert.match(
     routes,
-    /NIGHT_SUMMARY_WARM_URL = '\/api\/analytics\/night-operation-summary\?lanterns=0'/,
+    /const nightSummaryWarmQuery = \(parlimen = ''\) => \(\{\s+\.\.\.\(parlimen \? \{ parlimen \} : \{\}\),\s+lanterns: '0',\s+\}\);/,
   );
-  // The page's city request: no area, no date, then lanterns=0.
+  assert.match(
+    routes,
+    /`\/api\/analytics\/night-operation-summary\?\$\{new URLSearchParams\(nightSummaryWarmQuery\(parlimen\)\)\}`/,
+  );
+  // The page's request: the area (no date for the latest night), then lanterns=0.
   assert.match(
     client,
     /getNightOperationSummary\(\{ \.\.\.nightParams\(area, night\), lanterns: 0, signal \}\)/,
   );
+  assert.match(client, /\.\.\.\(area \? \{ parlimen: area \} : \{\}\),/);
+});
+
+test('every area is warmed too, one at a time, after the city', () => {
+  assert.match(
+    routes,
+    /for \(const parlimen of await nightAreaFilters\(\)\) await warmNightSummary\(parlimen\);/,
+  );
+  assert.match(routes, /\.then\(\(\) => nightSummaryRoute\.whenSettled\(url\)\)/);
+  assert.match(routes, /setTimeout\(warmAreaNightSummaries, firstDelayMs \+ 30_000\)/);
+  // Its own lane: never queued behind the heavy dashboard reports (3 Nov).
+  assert.match(routes, /sharedJsonResponse\(nightSummaryLane\(nightOperationSummary\)/);
 });

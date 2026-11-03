@@ -2196,6 +2196,11 @@ async function nightTrendAreaNames() {
   nightTrendAreas = { at: Date.now(), names };
   return names;
 }
+// Every area as the Statistics page names it in its requests ('SEPUTEH',
+// 'BANDAR TUN RAZAK'), for warming the night summary cache it is keyed on.
+export async function nightAreaFilters() {
+  return [...new Set((await nightTrendAreaNames()).map(normalizeParlimenFilter).filter(Boolean))];
+}
 
 let nightTrendWarming = false;
 export async function warmNightTrends({ days = 30 } = {}) {

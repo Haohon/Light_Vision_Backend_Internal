@@ -104,6 +104,7 @@ export {
 } from './analytics/historical.js';
 export {
   generateNightOperationDailyHandler,
+  nightAreaFilters,
   nightOperationDates,
   nightOperationSummary,
   nightOperationTrend,
