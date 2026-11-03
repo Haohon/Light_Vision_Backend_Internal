@@ -16,7 +16,7 @@ import {
   controllerOutputsKey,
   isControllerHoldingLampOff,
 } from '../../services/lampFaultNodeOutputs.js';
-import { latePowerOnVerdictsFor } from '../../services/latePowerOnService.js';
+import { clearAtMs, latePowerOnVerdictsFor } from '../../services/latePowerOnService.js';
 import {
   installationOf,
   loadInstalledAssets,
@@ -1636,17 +1636,20 @@ async function loadHistoricalNight(opDate) {
   const outputs = r08Pairs.length
     ? await settled(controllerOutputsAt(r08Pairs), new Map(), 'controller outputs')
     : new Map();
+  // Each evening's late lanterns: `minutes` from 21:00, `beforeClear` with the
+  // ones cleared at 21:00 too (latePowerOnService), for the hours before it.
   const lateByEvening = new Map(
     evenings.map((evening, index) => {
       const minutes = new Map();
+      const beforeClear = new Map();
       for (const [identity, verdict] of lateLists[index] || []) {
-        if (verdict?.status === 'late')
-          minutes.set(
-            String(identity).toUpperCase(),
-            Math.round(Number(verdict.delayMinutes) || 0),
-          );
+        if (verdict?.status !== 'late' && verdict?.status !== 'cleared') continue;
+        const key = String(identity).toUpperCase();
+        const late = Math.round(Number(verdict.delayMinutes) || 0);
+        beforeClear.set(key, late);
+        if (verdict.status === 'late') minutes.set(key, late);
       }
-      return [evening, minutes];
+      return [evening, { minutes, beforeClear, clearAt: clearAtMs(evening) }];
     }),
   );
   // Everything about a lantern that does not change from hour to hour, found
@@ -1874,9 +1877,14 @@ function classifyHistoricalNightHour(
   }
   const readings = window.readings || night.readingsByHour.get(hourStartMs) || new Map();
   const hourDate = new Date(hourStartMs + 8 * 3600000).toISOString().slice(0, 10);
-  const lateMinutes =
-    night.lateByEvening.get(window.hour >= 19 ? hourDate : addDaysToMalaysiaDate(hourDate, -1)) ||
-    new Map();
+  const lateOfEvening = night.lateByEvening.get(
+    window.hour >= 19 ? hourDate : addDaysToMalaysiaDate(hourDate, -1),
+  );
+  const lateMinutes = !lateOfEvening
+    ? new Map()
+    : hourStartMs < lateOfEvening.clearAt
+      ? lateOfEvening.beforeClear
+      : lateOfEvening.minutes;
   const timetableByProfile = new Map();
   const timetableOf = (lantern) => {
     if (!night.profiles) return null;

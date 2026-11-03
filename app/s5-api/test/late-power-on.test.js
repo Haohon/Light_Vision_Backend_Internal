@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   applyLatePowerOnOverlay,
+  clearAtMs,
   detectLatePowerOn,
   displayEvening,
   expectedOnMs,
   groupLatePowerUps,
   judgePowerUp,
   refreshLatePowerOn,
+  reportedNormally,
   resetLatePowerOnCache,
 } from '../src/services/latePowerOnService.js';
 
@@ -108,16 +110,37 @@ test('a few messages lost round the morning switch-off still prove the node was 
   );
 });
 
-test('what is not late power: a network gap, a mid-night restore, a wrong clock, no mains', () => {
-  // 10 Oct: B5ED's counter jumped 37 -- it was powered, only not heard.
+test('the first heartbeat counts whatever its ack code (user rule, 2 Nov)', () => {
+  // 90C0 (s3-gw-266), 1 Nov: silent since the morning, first heard by an H1
+  // at 00:35 with its counter 23 on -- late by 5 h 35 min.
+  const h1 = judgePowerUp({
+    powerUp: up('00:35', 10023, { ack_code: 'H1' }),
+    previous: morning('05:38', 10000),
+    expectedOnAt: T_ON_1900,
+  });
+  assert.equal(h1.status, 'late');
+  assert.equal(Math.round(h1.delayMinutes), 335);
+  // 10 Oct: B5ED's counter jumped 37 across the gap; still late.
   assert.equal(
     judgePowerUp({
       powerUp: up('23:26', 10144),
       previous: { source_timestamp: '2026-10-09T15:02:00.000Z', msg_id: '10106' },
       expectedOnAt: T_ON_1900,
-    }).reason,
-    'messages_lost',
+    }).status,
+    'late',
   );
+  // A first message that reports no mains (an E2 at 0 V) is heard all the same.
+  assert.equal(
+    judgePowerUp({
+      powerUp: up('22:48', 10058, { ack_code: 'E2', vrms: '0', zcd: '1' }),
+      previous: morning('06:35', 10054),
+      expectedOnAt: T_ON_1900,
+    }).status,
+    'late',
+  );
+});
+
+test('what is not late power: a mid-night restore, a wrong clock', () => {
   // ADA5: cut at 22:14, power-up at 22:18 -- a supply loss, not late power.
   assert.equal(
     judgePowerUp({
@@ -138,18 +161,17 @@ test('what is not late power: a network gap, a mid-night restore, a wrong clock,
     }).reason,
     'clock_disagrees',
   );
-  assert.equal(
-    judgePowerUp({
-      powerUp: up('19:28', 10206, { vrms: '0', zcd: '0' }),
-      previous: morning('06:53', 10205),
-      expectedOnAt: T_ON_1900,
-    }).reason,
-    'no_mains',
-  );
-  assert.equal(
-    judgePowerUp({ powerUp: up('19:28', 10206), previous: {}, expectedOnAt: T_ON_1900 }).reason,
-    'no_previous_message',
-  );
+});
+
+test('a power-up after more than 36 h of silence is late too, with no counter to check', () => {
+  // 513C (JSBESI), 1 Nov: nothing since 31 Oct, E1 at 23:56.
+  const verdict = judgePowerUp({
+    powerUp: up('23:56', 10042),
+    previous: {},
+    expectedOnAt: T_ON_1900,
+  });
+  assert.equal(verdict.status, 'late');
+  assert.equal(Math.round(verdict.delayMinutes), 296);
 });
 
 test('the evening shown: last night until 19:15, tonight after it', () => {
@@ -229,10 +251,125 @@ test("the detector reads each lantern's own timetable once per evening", async (
     lookups += 1;
     return { onMinute: 19 * 60, source: 'config' };
   };
-  const first = await detectLatePowerOn('2026-10-12', { query: async () => rows, onMinuteOf });
-  assert.equal(first.get('B5ED').status, 'late');
-  await detectLatePowerOn('2026-10-12', { query: async () => rows, onMinuteOf, known: first });
+  const followUps = async () => [];
+  const first = await detectLatePowerOn('2026-10-12', {
+    query: async () => rows,
+    followUps,
+    onMinuteOf,
+  });
+  assert.equal(first.get('B5ED').status, 'late', 'silent after its power-up: not cleared');
+  await detectLatePowerOn('2026-10-12', {
+    query: async () => rows,
+    followUps,
+    onMinuteOf,
+    known: first,
+  });
   assert.equal(lookups, 1);
+});
+
+/*
+| 9 pm clear (user, 2 Nov): late before 21:00 shows at once; at 21:00 it is
+| cleared if the lantern reported normally since. Late from 21:00 to the 07:00
+| switch-off stays until the next evening.
+*/
+
+const at = (hm, ack = 'H1') => ({ source_timestamp: up(hm, 0).source_timestamp, ack_code: ack });
+const CLEAR_1012 = Date.parse(MYT('2026-10-12', '21:00'));
+
+test('a lantern reporting every ~20 min after its late power-up reported normally', () => {
+  // 7CE4, 1 Nov: 19:28 E1, then H1 19:36 19:58 20:41 (a 43-minute gap).
+  const powerUp = Date.parse(MYT('2026-10-12', '19:28'));
+  const messages = [at('19:36'), at('19:58'), at('20:41'), at('21:03')];
+  assert.equal(clearAtMs('2026-10-12'), CLEAR_1012);
+  assert.equal(reportedNormally(powerUp, messages, CLEAR_1012), true);
+  assert.equal(reportedNormally(powerUp, [at('19:36', 'H2'), at('20:30')], CLEAR_1012), true);
+});
+
+test('not normal: silent over an hour, silent since, a power cut, a second power-up', () => {
+  const powerUp = Date.parse(MYT('2026-10-12', '19:28'));
+  assert.equal(reportedNormally(powerUp, [at('20:40')], CLEAR_1012), false, '72 min gap');
+  assert.equal(reportedNormally(powerUp, [at('19:40')], CLEAR_1012), false, 'silent from 19:40');
+  assert.equal(reportedNormally(powerUp, [], CLEAR_1012), false);
+  assert.equal(
+    reportedNormally(powerUp, [at('19:50'), at('20:10', 'E2'), at('20:40')], CLEAR_1012),
+    false,
+  );
+  assert.equal(
+    reportedNormally(powerUp, [at('19:50'), at('20:15', 'E1'), at('20:40')], CLEAR_1012),
+    false,
+  );
+});
+
+test('at 21:00 a late lantern that reported normally clears; one late after 21:00 stays', async () => {
+  const row = (id, hm) => ({
+    identity_key: id,
+    node_id: id,
+    ...up(hm, 10206),
+    previous_timestamp: morning('06:53', 0).source_timestamp,
+    previous_msg_id: '10205',
+  });
+  const rows = [
+    row('B5ED', '19:28'),
+    row('D9D6', '19:30'),
+    row('ADA5', '22:35'),
+    row('B603', '07:20'),
+  ];
+  const onMinuteOf = async () => ({ onMinute: 19 * 60, offMinute: 7 * 60, source: 'config' });
+  let asked = null;
+  const followUps = async (request) => {
+    asked = request;
+    return [
+      { identity_key: 'B5ED', ...at('19:50') },
+      { identity_key: 'B5ED', ...at('20:20') },
+      { identity_key: 'B5ED', ...at('20:50') },
+      { identity_key: 'D9D6', ...at('19:45') }, // then silent
+    ];
+  };
+  const judge = (hm) =>
+    detectLatePowerOn('2026-10-12', {
+      query: async () => rows,
+      followUps,
+      onMinuteOf,
+      nowMs: Date.parse(MYT(hm.startsWith('0') ? '2026-10-13' : '2026-10-12', hm)),
+    });
+
+  const before = await judge('20:30');
+  assert.equal(asked, null, 'nothing to clear before 21:00');
+  assert.equal(before.get('B5ED').status, 'late');
+  assert.equal(before.get('D9D6').status, 'late');
+
+  const after = await judge('21:05');
+  assert.deepEqual(asked.keys, ['B5ED', 'D9D6'], 'only those late before 21:00');
+  assert.equal(asked.to, CLEAR_1012);
+  assert.equal(after.get('B5ED').status, 'cleared');
+  assert.equal(after.get('B5ED').clearedAt, new Date(CLEAR_1012).toISOString());
+  assert.equal(after.get('D9D6').status, 'late', 'stopped reporting: stays late');
+  assert.equal(after.get('ADA5').status, 'late', 'late after 21:00: counted');
+  assert.equal(after.get('B603').status, 'invalid', 'after the 07:00 switch-off');
+  assert.equal(after.get('B603').reason, 'after_switch_off');
+});
+
+test('cleared lanterns leave the map and the panel but count in their nights late', async () => {
+  resetLatePowerOnCache();
+  const now = Date.parse(MYT('2026-10-13', '10:00'));
+  const points = [
+    { node_id: 'B5ED', group_id: 'SP_4/109F' },
+    { node_id: 'ADA5', group_id: 'SP_JDU' },
+  ];
+  const byEvening = {
+    '2026-10-12': new Map([
+      ['B5ED', { status: 'cleared', delayMinutes: 28 }],
+      ['ADA5', { status: 'late', delayMinutes: 215 }],
+    ]),
+    '2026-10-11': new Map([['ADA5', { status: 'cleared', delayMinutes: 30 }]]),
+  };
+  const detect = async (evening) => byEvening[evening] || new Map();
+  for (let pass = 0; pass < 7; pass += 1) await refreshLatePowerOn({ nowMs: now, detect });
+  const summary = applyLatePowerOnOverlay(points, { nowMs: now, refresh: () => {} });
+  assert.equal(summary.lanterns, 1);
+  assert.equal(points[0].late_power_on_min, undefined, 'cleared at 21:00');
+  assert.equal(points[1].late_power_on_min, 215);
+  assert.equal(points[1].late_power_on_nights, 2, 'late on 11 Oct too, though cleared');
 });
 
 /*
