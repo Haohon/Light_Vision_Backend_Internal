@@ -35,15 +35,18 @@
  *
  * SELMOS lanterns are not in the canonical heartbeat stream; they are not judged.
  *
- * 9 pm clear (user, 2 Nov): a lantern whose supply came late before 21:00 is
- * shown late as soon as it powers up, but at 21:00 it is cleared if it has
- * reported normally since -- no gap over MAX_HEARTBEAT_GAP_MS (heartbeats come
- * every ~20 min, gaps up to ~45 min on 1 Nov) and no further power cut (E2) or
- * power-up (E1) before 21:00. From 21:00 the late power-ups are counted as
- * before and stay until the next evening is shown. A power-up at or after the
- * timetable's switch-off (07:00) is not late power ON: the lantern was not due
- * to light. A cleared lantern still counts in its nights-late-of-seven, since
- * its supply did come late.
+ * 9 pm clear (user rule 4 Nov, replacing the 2 Nov "if it reported normally
+ * since"): a lantern whose supply came late before 21:00 is shown late as soon
+ * as it powers up, and at 21:00 it is cleared, whatever it sent after. C8B2
+ * (SP_S2/137C, 3 Nov) powered up at 19:15:02 and was next heard at 21:44; the
+ * 2.5-hour gap kept it late all night under the old condition. A lantern whose
+ * FIRST heartbeat of the cycle comes at or after 21:00 is late from then on
+ * and stays until the next evening is shown. Only that first heartbeat is ever
+ * judged (queryPowerUps): a lantern heard at 19:15 is never judged again on
+ * its 21:44 message, however long it was silent in between. A power-up at or
+ * after the timetable's switch-off (07:00) is not late power ON: the lantern
+ * was not due to light. A cleared lantern still counts in its
+ * nights-late-of-seven, since its supply did come late.
  *
  * Late lanterns whose supply came together -- one late supply timer or feeder
  * -- are grouped the way blackout groups are (user, 2 Nov): power-ups within a
@@ -73,7 +76,6 @@ export const MIN_SILENCE_MS = 4 * 60 * 60 * 1000;
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 export const REPEAT_WINDOW_EVENINGS = 7;
 export const LATE_POWER_ON_CLEAR_MINUTE = envMinutes('LATE_POWER_ON_CLEAR_MINUTE', 21 * 60);
-export const MAX_HEARTBEAT_GAP_MS = 60 * 60 * 1000;
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Tonight's cycle is refreshed this often while it is the one shown.
@@ -106,8 +108,7 @@ export function expectedOnMs(evening, onMinute) {
   return Date.parse(`${date}T00:00:00+08:00`) + minute * 60 * 1000;
 }
 
-// 21:00 of evening E: late power-ups before it that reported normally since
-// are cleared from then on.
+// 21:00 of evening E: late power-ups before it are cleared from then on.
 export const clearAtMs = (evening, clearMinute = LATE_POWER_ON_CLEAR_MINUTE) =>
   expectedOnMs(evening, clearMinute);
 
@@ -188,71 +189,16 @@ const timetableOnMinute = async (row) => {
   };
 };
 
-// Every message of the given lanterns from `from` to `to`, oldest first:
-// what they sent between a late power-up and 21:00. ~300 lanterns x ~6
-// messages, on the (identity_key, source_timestamp) index.
-async function queryFollowUps({ keys, from, to }) {
-  if (!keys.length) return [];
-  return sequelize.query(
-    `
-    SELECT identity_key, source_timestamp,
-      canonical_payload -> 'raw_input' ->> 'ack_code' AS ack_code
-    FROM canonical_node_observations
-    WHERE data_source = 'CANONICAL_HEARTBEAT_V1'
-      AND identity_key IN (:keys)
-      AND source_timestamp > :from AND source_timestamp < :to
-    ORDER BY identity_key, source_timestamp
-  `,
-    {
-      replacements: { keys, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
-      type: QueryTypes.SELECT,
-    },
-  );
-}
-
-/*
- * Whether a lantern reported normally from its power-up to the clear time:
- * no silence longer than `maxGapMs` (to the clear time included) and no
- * power cut or second power-up in between.
- */
-export function reportedNormally(
-  powerUpMs,
-  messages = [],
-  clearAt,
-  { maxGapMs = MAX_HEARTBEAT_GAP_MS } = {},
-) {
-  if (!Number.isFinite(powerUpMs) || !Number.isFinite(clearAt)) return false;
-  const times = [];
-  for (const message of messages) {
-    const ms = Date.parse(message?.source_timestamp || '');
-    if (!Number.isFinite(ms) || ms <= powerUpMs || ms >= clearAt) continue;
-    const ack = String(message.ack_code || '')
-      .trim()
-      .toUpperCase();
-    if (ack === 'E1' || ack === 'E2') return false;
-    times.push(ms);
-  }
-  times.sort((a, b) => a - b);
-  let last = powerUpMs;
-  for (const ms of times) {
-    if (ms - last > maxGapMs) return false;
-    last = ms;
-  }
-  return clearAt - last <= maxGapMs;
-}
-
 /*
  * Every judged lantern of evening E: Map<identity, verdict>, where a verdict
  * is { status, reason, delayMinutes, powerUpAt, expectedOnAt, onMinute,
  * offMinute, timetableSource, gatewayId, clearedAt }. Status 'cleared' is a
- * lantern late before 21:00 that reported normally until 21:00 -- judged once
- * `nowMs` has passed 21:00.
+ * lantern late before 21:00, once `nowMs` has passed 21:00.
  */
 export async function detectLatePowerOn(
   evening,
   {
     query = queryPowerUps,
-    followUps = queryFollowUps,
     onMinuteOf = timetableOnMinute,
     graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
     nowMs = Date.now(),
@@ -296,48 +242,18 @@ export async function detectLatePowerOn(
       gatewayId: row.gateway_id || null,
     });
   }
-  await clearNormalEarlyLate(verdicts, evening, { followUps, nowMs });
+  clearEarlyLate(verdicts, evening, { nowMs });
   return verdicts;
 }
 
-// From 21:00, the lanterns late before it that reported normally since become
-// 'cleared'. Should their messages not be readable, they stay late.
-async function clearNormalEarlyLate(verdicts, evening, { followUps, nowMs }) {
+// From 21:00, every lantern late before it is 'cleared'.
+function clearEarlyLate(verdicts, evening, { nowMs }) {
   const clearAt = clearAtMs(evening);
   if (!Number.isFinite(clearAt) || nowMs < clearAt) return;
-  const early = [];
+  const clearedAt = new Date(clearAt).toISOString();
   for (const [identity, verdict] of verdicts) {
-    const powerUpMs = Date.parse(verdict.powerUpAt || '');
-    if (verdict.status === 'late' && powerUpMs < clearAt) early.push({ identity, powerUpMs });
-  }
-  if (!early.length) return;
-  let rows;
-  try {
-    rows = await followUps({
-      keys: early.map(({ identity }) => verdicts.get(identity).identityKey || identity),
-      from: Math.min(...early.map(({ powerUpMs }) => powerUpMs)),
-      to: clearAt,
-    });
-  } catch (error) {
-    console.warn(`[late-power-on] ${evening} 21:00 clear not judged:`, error.message);
-    return;
-  }
-  const byIdentity = new Map();
-  for (const row of rows || []) {
-    const key = String(row.identity_key || '')
-      .trim()
-      .toUpperCase();
-    if (!byIdentity.has(key)) byIdentity.set(key, []);
-    byIdentity.get(key).push(row);
-  }
-  for (const { identity, powerUpMs } of early) {
-    if (reportedNormally(powerUpMs, byIdentity.get(identity), clearAt)) {
-      verdicts.set(identity, {
-        ...verdicts.get(identity),
-        status: 'cleared',
-        clearedAt: new Date(clearAt).toISOString(),
-      });
-    }
+    if (verdict.status === 'late' && Date.parse(verdict.powerUpAt || '') < clearAt)
+      verdicts.set(identity, { ...verdict, status: 'cleared', clearedAt });
   }
 }
 

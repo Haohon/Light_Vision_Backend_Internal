@@ -10,7 +10,6 @@ import {
   groupLatePowerUps,
   judgePowerUp,
   refreshLatePowerOn,
-  reportedNormally,
   resetLatePowerOnCache,
 } from '../src/services/latePowerOnService.js';
 
@@ -251,102 +250,90 @@ test("the detector reads each lantern's own timetable once per evening", async (
     lookups += 1;
     return { onMinute: 19 * 60, source: 'config' };
   };
-  const followUps = async () => [];
+  const nowMs = Date.parse(MYT('2026-10-12', '20:00'));
   const first = await detectLatePowerOn('2026-10-12', {
     query: async () => rows,
-    followUps,
     onMinuteOf,
+    nowMs,
   });
-  assert.equal(first.get('B5ED').status, 'late', 'silent after its power-up: not cleared');
+  assert.equal(first.get('B5ED').status, 'late');
   await detectLatePowerOn('2026-10-12', {
     query: async () => rows,
-    followUps,
     onMinuteOf,
     known: first,
+    nowMs,
   });
   assert.equal(lookups, 1);
 });
 
 /*
-| 9 pm clear (user, 2 Nov): late before 21:00 shows at once; at 21:00 it is
-| cleared if the lantern reported normally since. Late from 21:00 to the 07:00
-| switch-off stays until the next evening.
+| 9 pm clear (user rule 4 Nov): late before 21:00 shows at once and is cleared
+| at 21:00, whatever the lantern sent after. Late from 21:00 to the 07:00
+| switch-off stays until the next evening. Only a lantern's first heartbeat of
+| the cycle is judged, so one heard before 21:00 never comes back on a later
+| message.
 */
 
-const at = (hm, ack = 'H1') => ({ source_timestamp: up(hm, 0).source_timestamp, ack_code: ack });
 const CLEAR_1012 = Date.parse(MYT('2026-10-12', '21:00'));
 
-test('a lantern reporting every ~20 min after its late power-up reported normally', () => {
-  // 7CE4, 1 Nov: 19:28 E1, then H1 19:36 19:58 20:41 (a 43-minute gap).
-  const powerUp = Date.parse(MYT('2026-10-12', '19:28'));
-  const messages = [at('19:36'), at('19:58'), at('20:41'), at('21:03')];
-  assert.equal(clearAtMs('2026-10-12'), CLEAR_1012);
-  assert.equal(reportedNormally(powerUp, messages, CLEAR_1012), true);
-  assert.equal(reportedNormally(powerUp, [at('19:36', 'H2'), at('20:30')], CLEAR_1012), true);
-});
-
-test('not normal: silent over an hour, silent since, a power cut, a second power-up', () => {
-  const powerUp = Date.parse(MYT('2026-10-12', '19:28'));
-  assert.equal(reportedNormally(powerUp, [at('20:40')], CLEAR_1012), false, '72 min gap');
-  assert.equal(reportedNormally(powerUp, [at('19:40')], CLEAR_1012), false, 'silent from 19:40');
-  assert.equal(reportedNormally(powerUp, [], CLEAR_1012), false);
-  assert.equal(
-    reportedNormally(powerUp, [at('19:50'), at('20:10', 'E2'), at('20:40')], CLEAR_1012),
-    false,
-  );
-  assert.equal(
-    reportedNormally(powerUp, [at('19:50'), at('20:15', 'E1'), at('20:40')], CLEAR_1012),
-    false,
-  );
-});
-
-test('at 21:00 a late lantern that reported normally clears; one late after 21:00 stays', async () => {
-  const row = (id, hm) => ({
+test('at 21:00 every lantern late before it clears; one first heard after 21:00 stays', async () => {
+  const row = (id, hm, extra = {}) => ({
     identity_key: id,
     node_id: id,
     ...up(hm, 10206),
     previous_timestamp: morning('06:53', 0).source_timestamp,
     previous_msg_id: '10205',
+    ...extra,
   });
+  // C8B2 (SP_S2/137C, 3 Nov): first heard 19:15:02, silent until 21:44 --
+  // under the 2 Nov rule that gap kept it late all night.
+  const c8b2 = row('C8B2', '19:15');
+  c8b2.source_timestamp = new Date(Date.parse(MYT('2026-10-12', '19:15')) + 2000).toISOString();
+  c8b2.received_at = new Date(Date.parse(c8b2.source_timestamp) + 3000).toISOString();
   const rows = [
+    c8b2,
     row('B5ED', '19:28'),
-    row('D9D6', '19:30'),
+    row('C8BB', '21:47'),
     row('ADA5', '22:35'),
     row('B603', '07:20'),
   ];
   const onMinuteOf = async () => ({ onMinute: 19 * 60, offMinute: 7 * 60, source: 'config' });
-  let asked = null;
-  const followUps = async (request) => {
-    asked = request;
-    return [
-      { identity_key: 'B5ED', ...at('19:50') },
-      { identity_key: 'B5ED', ...at('20:20') },
-      { identity_key: 'B5ED', ...at('20:50') },
-      { identity_key: 'D9D6', ...at('19:45') }, // then silent
-    ];
-  };
   const judge = (hm) =>
     detectLatePowerOn('2026-10-12', {
       query: async () => rows,
-      followUps,
       onMinuteOf,
       nowMs: Date.parse(MYT(hm.startsWith('0') ? '2026-10-13' : '2026-10-12', hm)),
     });
 
+  assert.equal(clearAtMs('2026-10-12'), CLEAR_1012);
   const before = await judge('20:30');
-  assert.equal(asked, null, 'nothing to clear before 21:00');
+  assert.equal(before.get('C8B2').status, 'late', '15 min 2 s after 19:00: past the grace');
   assert.equal(before.get('B5ED').status, 'late');
-  assert.equal(before.get('D9D6').status, 'late');
 
   const after = await judge('21:05');
-  assert.deepEqual(asked.keys, ['B5ED', 'D9D6'], 'only those late before 21:00');
-  assert.equal(asked.to, CLEAR_1012);
-  assert.equal(after.get('B5ED').status, 'cleared');
-  assert.equal(after.get('B5ED').clearedAt, new Date(CLEAR_1012).toISOString());
-  assert.equal(after.get('D9D6').status, 'late', 'stopped reporting: stays late');
-  assert.equal(after.get('ADA5').status, 'late', 'late after 21:00: counted');
+  for (const id of ['C8B2', 'B5ED']) {
+    assert.equal(after.get(id).status, 'cleared', `${id}: late before 21:00`);
+    assert.equal(after.get(id).clearedAt, new Date(CLEAR_1012).toISOString());
+  }
+  assert.equal(after.get('C8BB').status, 'late', 'first heard 21:47: counted');
+  assert.equal(after.get('ADA5').status, 'late', 'first heard 22:35: counted');
+
+  const morningAfter = await judge('09:40');
+  assert.equal(morningAfter.get('C8B2').status, 'cleared', 'still cleared the morning after');
+  assert.equal(morningAfter.get('C8BB').status, 'late', 'still late the morning after');
   assert.equal(after.get('B603').status, 'invalid', 'after the 07:00 switch-off');
   assert.equal(after.get('B603').reason, 'after_switch_off');
+});
+
+test('a later heartbeat after a long silence is not a second power-up', () => {
+  // The query hands over each lantern's FIRST heartbeat of the cycle only; a
+  // first heartbeat that follows another within the silence is not judged.
+  const verdict = judgePowerUp({
+    powerUp: up('21:44', 0),
+    previous: { source_timestamp: up('19:15', 0).source_timestamp },
+    expectedOnAt: T_ON_1900,
+  });
+  assert.deepEqual(verdict, { status: 'invalid', reason: 'not_first_of_evening' });
 });
 
 test('cleared lanterns leave the map and the panel but count in their nights late', async () => {
