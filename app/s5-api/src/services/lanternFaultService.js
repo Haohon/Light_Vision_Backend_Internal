@@ -177,10 +177,7 @@ async function resolveAlert(identity, code, classification, now) {
   });
 }
 
-export async function evaluateAndPersistLanternFault(
-  values = {},
-  { now = new Date() } = {},
-) {
+export async function evaluateAndPersistLanternFault(values = {}, { now = new Date() } = {}) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required');
   const identity = {

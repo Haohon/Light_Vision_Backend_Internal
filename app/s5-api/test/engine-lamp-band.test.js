@@ -37,7 +37,7 @@ test("the band is the engine's own setting, and the browser mirrors it", () => {
     [LAMP_DARK_BELOW_W, LAMP_LIT_ABOVE_W],
     [21, 21],
     "the engine band changed: update the browser's src/utils/engineLampBand.js and its test to match",
-  );  // A lantern fault clears only from 50 W (user, 18 Nov 2026); the browser
+  ); // A lantern fault clears only from 50 W (user, 18 Nov 2026); the browser
   // mirrors it as LANTERN_FAULT_CLEAR_W for the Monitoring tag.
   assert.equal(LANTERN_FAULT_CLEAR_W, WORKBOOK_CONFIG.lanternFaultClearPowerMin);
   assert.equal(LANTERN_FAULT_CLEAR_W, 50);

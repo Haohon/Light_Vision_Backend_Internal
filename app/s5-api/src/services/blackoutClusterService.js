@@ -617,8 +617,7 @@ async function findSilentMembers({
   );
   const neighbours = devices.filter(
     (device) =>
-      !taken.has(device.identityKey) &&
-      anchors.some((anchor) => standTogether(anchor, device)),
+      !taken.has(device.identityKey) && anchors.some((anchor) => standTogether(anchor, device)),
   );
   if (!neighbours.length) return [];
   const rows = await sequelize.query(

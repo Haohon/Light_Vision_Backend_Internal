@@ -398,10 +398,7 @@ export async function reconcileFreshNativeBlackoutGroups({ now = new Date() } = 
   return { evaluated: candidates.length, cutoff: cutoff.toISOString() };
 }
 
-export async function evaluateAndPersistPowerLoss(
-  values = {},
-  { now = new Date() } = {},
-) {
+export async function evaluateAndPersistPowerLoss(values = {}, { now = new Date() } = {}) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required for power-loss evaluation');
   const identity = {

@@ -521,10 +521,7 @@ async function resolveIncident(alert, group, now, transaction = null) {
   );
 }
 
-export async function reconcileSelmosBlackoutIncidents(
-  rows = [],
-  { now = new Date() } = {},
-) {
+export async function reconcileSelmosBlackoutIncidents(rows = [], { now = new Date() } = {}) {
   const groups = buildSelmosGroupSnapshots(rows, now);
   const openAlerts = await DeviceAlert.findAll({
     where: {

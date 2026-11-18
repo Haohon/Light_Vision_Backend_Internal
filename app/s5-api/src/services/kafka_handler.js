@@ -268,20 +268,18 @@ async function resolveLanternState(cacheKey, fkNodeId, data, ackCode) {
     },
     { io: socket },
   );
-  const powerState = await evaluateAndPersistPowerLoss(
-    {
-      ...data,
-      raw_status: data.ack_code ?? data.status,
-      ack_code: ackCode,
-      availability_status: evaluated.availability_status,
-      lantern_id: device?.lantern_id || null,
-      group_id: device?.group_id || null,
-      eui64,
-      node_id: fkNodeId,
-      isOnline: true,
-      ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
-    },
-  );
+  const powerState = await evaluateAndPersistPowerLoss({
+    ...data,
+    raw_status: data.ack_code ?? data.status,
+    ack_code: ackCode,
+    availability_status: evaluated.availability_status,
+    lantern_id: device?.lantern_id || null,
+    group_id: device?.group_id || null,
+    eui64,
+    node_id: fkNodeId,
+    isOnline: true,
+    ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
+  });
   console.log(
     `[Lantern] measured evaluate: cacheKey=${cacheKey}, ack=${ackCode}, status=${evaluated.lantern_status}, fault=${evaluated.lantern_fault}, warning=${evaluated.lantern_warning}, reason=${evaluated.lantern_fault_reason || '-'}`,
   );

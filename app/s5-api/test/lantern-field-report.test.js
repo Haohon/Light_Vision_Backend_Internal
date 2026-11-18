@@ -287,8 +287,9 @@ test('an issue reported by hand keeps the lantern in service and travels on its 
 });
 
 test('every Device faults and Site issues row can be reported by hand', async () => {
-  const { FIELD_REPORT_PROBLEM_TYPES } =
-    await import('../src/controllers/fieldReportController.js');
+  const { FIELD_REPORT_PROBLEM_TYPES } = await import(
+    '../src/controllers/fieldReportController.js'
+  );
   const { FIELD_ISSUE_TYPES } = await import('../src/services/fieldIssueTypes.js');
   for (const type of [
     'lantern_fault',

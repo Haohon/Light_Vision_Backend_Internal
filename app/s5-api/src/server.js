@@ -726,7 +726,9 @@ async function refreshAfterTakeover() {
   ]);
   reloads
     .filter((result) => result.status === 'rejected')
-    .forEach((result) => console.warn('[lead] reload after takeover failed:', result.reason?.message));
+    .forEach((result) =>
+      console.warn('[lead] reload after takeover failed:', result.reason?.message),
+    );
   expireOverviewSnapshotsForFleetChange();
   invalidateLanternOverviewSnapshots();
   // Once more after the previous copy has gone: a sign-out it handled while

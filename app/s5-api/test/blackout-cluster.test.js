@@ -171,7 +171,14 @@ test('together means the same map cell or one touching it, not a distance', () =
     ...inCell(q, 300),
   }));
   assert.equal(clusterAround(chain[0], chain).length, 3);
-  assert.equal(clusterAround(chain[0], [chain[0], chain[2], { ...chain[1], identityKey: 'C1', ...inCell(230, 302) }]), null);
+  assert.equal(
+    clusterAround(chain[0], [
+      chain[0],
+      chain[2],
+      { ...chain[1], identityKey: 'C1', ...inCell(230, 302) },
+    ]),
+    null,
+  );
 });
 
 test('without coordinates, only the same street links', () => {

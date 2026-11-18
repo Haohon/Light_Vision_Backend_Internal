@@ -873,7 +873,11 @@ test(
     // a normal OFF again.
     const checked = { lanternFaultChecksCurrent: true };
     const layerChecked = (values) =>
-      deviceFaultLayerOf({ vrms: 230, irms: 0.15, power: 10, zcd_signal: 1, ...values }, 'ON', checked);
+      deviceFaultLayerOf(
+        { vrms: 230, irms: 0.15, power: 10, zcd_signal: 1, ...values },
+        'ON',
+        checked,
+      );
     assert.equal(layerChecked({ irms: 0.039 }), 'OFF');
     assert.equal(layerChecked({ irms: 0.201 }), 'OFF');
     assert.equal(layerChecked({ irms: 0.04 }), 'LANTERN');

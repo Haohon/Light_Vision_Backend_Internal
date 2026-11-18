@@ -96,8 +96,9 @@ test('installing twice does not wrap twice', async () => {
 });
 
 test('the web pool carries the 5-minute statement limit and its own name', async () => {
-  const { createWebReadSequelize, WEB_READ_STATEMENT_TIMEOUT_MS } =
-    await import('../src/config/db.js');
+  const { createWebReadSequelize, WEB_READ_STATEMENT_TIMEOUT_MS } = await import(
+    '../src/config/db.js'
+  );
   assert.equal(WEB_READ_STATEMENT_TIMEOUT_MS, 5 * 60_000);
   const web = createWebReadSequelize();
   const dialectOptions = web.options.dialectOptions;

@@ -92,7 +92,10 @@ export const LATE_POWER_ON_GRACE_MINUTES = envMinutes('LATE_POWER_ON_GRACE_MINUT
 export const MIN_SILENCE_MS = 4 * 60 * 60 * 1000;
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 export const REPEAT_WINDOW_EVENINGS = 7;
-export const LATE_POWER_ON_COUNT_FROM_MINUTE = envMinutes('LATE_POWER_ON_COUNT_FROM_MINUTE', 20 * 60);
+export const LATE_POWER_ON_COUNT_FROM_MINUTE = envMinutes(
+  'LATE_POWER_ON_COUNT_FROM_MINUTE',
+  20 * 60,
+);
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Tonight's cycle is refreshed this often while it is the one shown.

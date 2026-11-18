@@ -399,11 +399,7 @@ async function sweepAlerts({ apply, now }) {
 let running = null;
 let lastResult = null;
 
-export async function reconcileRuleset({
-  apply = true,
-  now = new Date(),
-  identities = null,
-} = {}) {
+export async function reconcileRuleset({ apply = true, now = new Date(), identities = null } = {}) {
   if (running) return running;
   running = (async () => {
     const startedAt = Date.now();

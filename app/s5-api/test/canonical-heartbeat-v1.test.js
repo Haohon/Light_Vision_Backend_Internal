@@ -544,11 +544,18 @@ test('a reading the normalizer forwarded late keeps its MQTT receive time', () =
   const ingested = Date.parse('2026-09-13T23:10:29.000Z');
   const replayedAt = ingested + 22 * 60 * 60 * 1000;
   const observation = normalizeCanonicalHeartbeatV1(
-    { ...ZIGBEE_EVENT, source: { ...ZIGBEE_EVENT.source, received_at: new Date(ingested).toISOString() } },
+    {
+      ...ZIGBEE_EVENT,
+      source: { ...ZIGBEE_EVENT.source, received_at: new Date(ingested).toISOString() },
+    },
     { kafkaTimestampMs: replayedAt, receivedAt: new Date(replayedAt + 1000) },
   );
   assert.equal(observation.received_at, new Date(ingested).toISOString());
-  assert.equal(observation.source_timestamp, '2026-09-13T23:10:28.000Z', 'the device clock still reads');
+  assert.equal(
+    observation.source_timestamp,
+    '2026-09-13T23:10:28.000Z',
+    'the device clock still reads',
+  );
   assert.equal(observation.source_context.timestamp_source, 'device');
   assert.equal(observation.ingested_at, new Date(ingested).toISOString());
   assert.equal(
