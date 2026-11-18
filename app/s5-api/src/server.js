@@ -395,7 +395,7 @@ function startSelmosRawTelemetryCron(io) {
   console.log(`[selmos-raw-sweep] scheduled with ${expression} (Asia/Kuala_Lumpur)`);
 }
 
-function startBlackoutFreshnessCron(io) {
+function startBlackoutFreshnessCron(_io) {
   const runExpiry = async () => {
     try {
       // Blackout groups first: closing one at its scheduled switch-off, and

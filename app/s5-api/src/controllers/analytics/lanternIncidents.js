@@ -47,7 +47,6 @@ export const RULE_CHANGES = Object.freeze([
 ]);
 
 const INCIDENT_RULES = [...HISTORICAL_V2_FAULT_RULES, 'R10'];
-const SITE_RULES = new Set(['R12', 'R13']);
 const VOLTAGE_RULES = new Set(['R10', 'R11', 'R15']);
 const NODE_DEGRADED_RULES = new Set(['R05', 'R21', 'R22']);
 
