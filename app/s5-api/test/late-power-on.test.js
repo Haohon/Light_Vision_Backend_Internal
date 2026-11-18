@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   applyLatePowerOnOverlay,
-  clearAtMs,
+  countFromMs,
+  countsAsLate,
   detectLatePowerOn,
   displayEvening,
   expectedOnMs,
@@ -173,11 +174,13 @@ test('a power-up after more than 36 h of silence is late too, with no counter to
   assert.equal(Math.round(verdict.delayMinutes), 296);
 });
 
-test('the evening shown: last night until 19:15, tonight after it', () => {
+// User, 12 Nov 2026: at 19:00 the count starts again from 0 (it was 19:15).
+test('the evening shown: last night until 19:00, tonight from it', () => {
   assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '02:00'))), '2026-10-12');
   assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '13:00'))), '2026-10-12');
-  assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '19:14'))), '2026-10-12');
-  assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '19:16'))), '2026-10-13');
+  assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '18:59'))), '2026-10-12');
+  assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '19:00'))), '2026-10-13');
+  assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '19:14'))), '2026-10-13');
   assert.equal(expectedOnMs('2026-10-12', 19 * 60), T_ON_1900);
   assert.equal(
     expectedOnMs('2026-10-12', 30),
@@ -241,7 +244,7 @@ test("the detector reads each lantern's own timetable once per evening", async (
     {
       identity_key: 'B5ED',
       node_id: 'B5ED',
-      ...up('19:28', 10206),
+      ...up('20:28', 10206),
       previous_timestamp: morning('06:53', 0).source_timestamp,
       previous_msg_id: '10205',
     },
@@ -250,7 +253,7 @@ test("the detector reads each lantern's own timetable once per evening", async (
     lookups += 1;
     return { onMinute: 19 * 60, source: 'config' };
   };
-  const nowMs = Date.parse(MYT('2026-10-12', '20:00'));
+  const nowMs = Date.parse(MYT('2026-10-12', '20:30'));
   const first = await detectLatePowerOn('2026-10-12', {
     query: async () => rows,
     onMinuteOf,
@@ -267,16 +270,16 @@ test("the detector reads each lantern's own timetable once per evening", async (
 });
 
 /*
-| 9 pm clear (user rule 4 Nov): late before 21:00 shows at once and is cleared
-| at 21:00, whatever the lantern sent after. Late from 21:00 to the 07:00
-| switch-off stays until the next evening. Only a lantern's first heartbeat of
-| the cycle is judged, so one heard before 21:00 never comes back on a later
-| message.
+| Counted from 20:00 (user rule 18 Nov, replacing the 4 Nov 9 pm clear): a
+| lantern first heard at or after 20:00 is late from then on and stays until
+| the next evening; one first heard before 20:00 is never late power ON, and
+| nothing is cleared any more. Only a lantern's first heartbeat of the cycle
+| is judged, so one heard before 20:00 never comes back on a later message.
 */
 
-const CLEAR_1012 = Date.parse(MYT('2026-10-12', '21:00'));
+const COUNT_FROM_1012 = Date.parse(MYT('2026-10-12', '20:00'));
 
-test('at 21:00 every lantern late before it clears; one first heard after 21:00 stays', async () => {
+test('only a lantern first heard at or after 20:00 is late; nothing clears at 21:00', async () => {
   const row = (id, hm, extra = {}) => ({
     identity_key: id,
     node_id: id,
@@ -285,14 +288,15 @@ test('at 21:00 every lantern late before it clears; one first heard after 21:00 
     previous_msg_id: '10205',
     ...extra,
   });
-  // C8B2 (SP_S2/137C, 3 Nov): first heard 19:15:02, silent until 21:44 --
-  // under the 2 Nov rule that gap kept it late all night.
+  // C8B2 (SP_S2/137C, 3 Nov): first heard 19:15:02, silent until 21:44.
   const c8b2 = row('C8B2', '19:15');
   c8b2.source_timestamp = new Date(Date.parse(MYT('2026-10-12', '19:15')) + 2000).toISOString();
   c8b2.received_at = new Date(Date.parse(c8b2.source_timestamp) + 3000).toISOString();
   const rows = [
     c8b2,
     row('B5ED', '19:28'),
+    row('D001', '20:00'),
+    row('D002', '20:40'),
     row('C8BB', '21:47'),
     row('ADA5', '22:35'),
     row('B603', '07:20'),
@@ -305,24 +309,29 @@ test('at 21:00 every lantern late before it clears; one first heard after 21:00 
       nowMs: Date.parse(MYT(hm.startsWith('0') ? '2026-10-13' : '2026-10-12', hm)),
     });
 
-  assert.equal(clearAtMs('2026-10-12'), CLEAR_1012);
-  const before = await judge('20:30');
-  assert.equal(before.get('C8B2').status, 'late', '15 min 2 s after 19:00: past the grace');
-  assert.equal(before.get('B5ED').status, 'late');
-
-  const after = await judge('21:05');
-  for (const id of ['C8B2', 'B5ED']) {
-    assert.equal(after.get(id).status, 'cleared', `${id}: late before 21:00`);
-    assert.equal(after.get(id).clearedAt, new Date(CLEAR_1012).toISOString());
+  assert.equal(countFromMs('2026-10-12'), COUNT_FROM_1012);
+  for (const hm of ['20:30', '21:05', '09:40']) {
+    const verdicts = await judge(hm);
+    for (const id of ['C8B2', 'B5ED']) {
+      assert.equal(verdicts.get(id).status, 'not_counted', `${id} at ${hm}: heard before 20:00`);
+      assert.equal(verdicts.get(id).reason, 'before_count_from');
+    }
+    for (const id of ['D001', 'D002', 'C8BB', 'ADA5'])
+      assert.equal(verdicts.get(id).status, 'late', `${id} at ${hm}: heard from 20:00`);
+    assert.equal(verdicts.get('D002').clearedAt, undefined, 'nothing is cleared');
+    assert.equal(verdicts.get('B603').reason, 'after_switch_off');
   }
-  assert.equal(after.get('C8BB').status, 'late', 'first heard 21:47: counted');
-  assert.equal(after.get('ADA5').status, 'late', 'first heard 22:35: counted');
+});
 
-  const morningAfter = await judge('09:40');
-  assert.equal(morningAfter.get('C8B2').status, 'cleared', 'still cleared the morning after');
-  assert.equal(morningAfter.get('C8BB').status, 'late', 'still late the morning after');
-  assert.equal(after.get('B603').status, 'invalid', 'after the 07:00 switch-off');
-  assert.equal(after.get('B603').reason, 'after_switch_off');
+test('verdicts kept before 18 Nov are read by their power-up time', () => {
+  const at = (hm) => new Date(Date.parse(MYT('2026-10-12', hm))).toISOString();
+  const evening = '2026-10-12';
+  assert.equal(countsAsLate({ status: 'cleared', powerUpAt: at('19:30') }, evening), false);
+  assert.equal(countsAsLate({ status: 'cleared', powerUpAt: at('20:30') }, evening), true);
+  assert.equal(countsAsLate({ status: 'late', powerUpAt: at('19:59') }, evening), false);
+  assert.equal(countsAsLate({ status: 'late', powerUpAt: at('23:10') }, evening), true);
+  assert.equal(countsAsLate({ status: 'on_time', powerUpAt: at('20:30') }, evening), false);
+  assert.equal(countsAsLate({ status: 'late' }, evening), true, 'no time: trust the status');
 });
 
 test('a later heartbeat after a long silence is not a second power-up', () => {
@@ -336,7 +345,7 @@ test('a later heartbeat after a long silence is not a second power-up', () => {
   assert.deepEqual(verdict, { status: 'invalid', reason: 'not_first_of_evening' });
 });
 
-test('cleared lanterns leave the map and the panel but count in their nights late', async () => {
+test('lanterns not counted leave the map, the panel and their nights late', async () => {
   resetLatePowerOnCache();
   const now = Date.parse(MYT('2026-10-13', '10:00'));
   const points = [
@@ -345,24 +354,27 @@ test('cleared lanterns leave the map and the panel but count in their nights lat
   ];
   const byEvening = {
     '2026-10-12': new Map([
-      ['B5ED', { status: 'cleared', delayMinutes: 28 }],
+      ['B5ED', { status: 'not_counted', delayMinutes: 28 }],
       ['ADA5', { status: 'late', delayMinutes: 215 }],
     ]),
-    '2026-10-11': new Map([['ADA5', { status: 'cleared', delayMinutes: 30 }]]),
+    '2026-10-11': new Map([['ADA5', { status: 'not_counted', delayMinutes: 30 }]]),
+    '2026-10-10': new Map([['ADA5', { status: 'late', delayMinutes: 80 }]]),
   };
   const detect = async (evening) => byEvening[evening] || new Map();
   for (let pass = 0; pass < 7; pass += 1) await refreshLatePowerOn({ nowMs: now, detect });
   const summary = applyLatePowerOnOverlay(points, { nowMs: now, refresh: () => {} });
   assert.equal(summary.lanterns, 1);
-  assert.equal(points[0].late_power_on_min, undefined, 'cleared at 21:00');
+  assert.equal(points[0].late_power_on_min, undefined, 'heard before 20:00');
   assert.equal(points[1].late_power_on_min, 215);
-  assert.equal(points[1].late_power_on_nights, 2, 'late on 11 Oct too, though cleared');
+  assert.equal(points[1].late_power_on_nights, 2, '12 and 10 Oct; 11 Oct was before 20:00');
 });
 
 /*
-| Late power ON groups (user, 2 Nov): grouped the way blackout groups are --
-| power-ups within a minute of each other, each lantern within 100 m of
-| another, at least 3 lanterns.
+| Late power ON groups (user, 2 Nov; peers 4 Nov; whole groups 5 Nov): two late
+| lanterns are linked when their power-ups are within 15 minutes of each other
+| and they are at most two empty map cells apart (the 3D issue columns' 45 m
+| grid) or on the same gateway; a group is every lantern linked to it, at
+| least 3.
 */
 
 // Metres north of a point on SP_4/109F, as a latitude.
@@ -386,8 +398,9 @@ test('late lanterns that came on together, close together, are one group', () =>
       lateAt('B603', '19:28:05', 60),
       lateAt('B604', '19:28:11', 120, { groupId: 'SP_1/109F' }),
       lateAt('B605', '19:28:40', 180),
-      // The next street along, but a minute and a half later: its own timer.
-      lateAt('B606', '19:29:40', 240),
+      // The next street along, but more than a quarter of an hour after the
+      // last of them: its own timer.
+      lateAt('B606', '19:45:05', 240),
       // Same moment, 2 km away: not the same supply.
       lateAt('D9D6', '19:28:03', 2000, { groupId: 'SP_JPCG' }),
     ],
@@ -407,6 +420,100 @@ test('late lanterns that came on together, close together, are one group', () =>
   assert.equal(group.parlimen, 'Parlimen Seputeh');
   assert.equal(group.positions.length, 4);
   assert.deepEqual(group.positions[0], [BASE.lon, Number(north(0).toFixed(6))]);
+});
+
+// East of BASE, as a longitude (the grid's metres per degree at 3.14 N).
+const east = (metres) =>
+  Number((BASE.lon + metres / (111320 * Math.cos((3.14 * Math.PI) / 180))).toFixed(7));
+
+test('peers are late lanterns at most two empty cells apart, within 15 minutes', () => {
+  // Three in one 45 m cell, the last 14 minutes after the first: one group.
+  const [group] = groupLatePowerUps(
+    [lateAt('C001', '19:28:00', 0), lateAt('C002', '19:35:00', 5), lateAt('C003', '19:42:00', 10)],
+    '2026-10-12',
+  );
+  assert.deepEqual(group.member_ids, ['C001', 'C002', 'C003']);
+  // The same minute, but each four cells (320 m) from the next: no peers.
+  const apart = (key, metres) => ({ ...lateAt(key, '19:28:00', 0), lon: east(metres) });
+  assert.deepEqual(
+    groupLatePowerUps([apart('D001', 0), apart('D002', 320), apart('D003', 640)], '2026-10-12'),
+    [],
+  );
+  // Three cells (230 m) apart -- two empty cells between -- still peers.
+  const [gap] = groupLatePowerUps(
+    [apart('F001', 0), apart('F002', 230), apart('F003', 460)],
+    '2026-10-12',
+  );
+  assert.deepEqual(gap.member_ids, ['F001', 'F002', 'F003']);
+  // A chain of touching cells is one group, as one feeder along a street.
+  const along = (key, metres, clock) => ({ ...lateAt(key, clock, 0), lon: east(metres) });
+  const [street] = groupLatePowerUps(
+    [along('E001', 0, '19:28:00'), along('E002', 70, '19:30:00'), along('E003', 140, '19:31:00')],
+    '2026-10-12',
+  );
+  assert.deepEqual(street.member_ids, ['E001', 'E002', 'E003']);
+});
+
+// Bandar Tun Razak, night of 4 Nov: s3-gw-108's lanterns were first heard
+// one after another from 01:09 to 02:49 and were cut into 20 groups by a
+// window counted from each group's first lantern.
+test('a stream of power-ups with no quarter-hour gap is one group, however long', () => {
+  const stream = Array.from({ length: 11 }, (_, index) =>
+    lateAt(
+      `S${String(index).padStart(3, '0')}`,
+      `19:${String(20 + index * 3).padStart(2, '0')}:00`,
+      index * 5,
+    ),
+  );
+  // ...then a 16-minute pause: what comes after is another group.
+  const after = ['20:06', '20:07', '20:08'].map((clock, index) => lateAt(`T00${index}`, clock, 0));
+  const groups = groupLatePowerUps([...stream, ...after], '2026-10-12');
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].member_count, 11);
+  assert.equal(
+    groups[0].power_up_at,
+    new Date(Date.parse(MYT('2026-10-12', '19:20'))).toISOString(),
+  );
+  assert.equal(
+    groups[0].last_power_up_at,
+    new Date(Date.parse(MYT('2026-10-12', '19:50'))).toISOString(),
+  );
+  assert.deepEqual(groups[1].member_ids, ['T000', 'T001', 'T002']);
+});
+
+test('late lanterns first heard through one gateway together are one group, however far apart', () => {
+  const far = (key, metres, gatewayId) => ({
+    ...lateAt(key, '19:28:00', 0, { gatewayId }),
+    lon: east(metres),
+  });
+  const [group] = groupLatePowerUps(
+    [far('G001', 0, 's3-gw-108'), far('G002', 1500, 's3-gw-108'), far('G003', 3000, 's3-gw-108')],
+    '2026-10-12',
+  );
+  assert.deepEqual(group.member_ids, ['G001', 'G002', 'G003']);
+  assert.deepEqual(group.gateways, ['s3-gw-108']);
+  // Different gateways, as far apart: nothing links them.
+  assert.deepEqual(
+    groupLatePowerUps(
+      [far('H001', 0, 's3-gw-1'), far('H002', 1500, 's3-gw-2'), far('H003', 3000, 's3-gw-3')],
+      '2026-10-12',
+    ),
+    [],
+  );
+});
+
+test('a group on many streets is named by its three largest, and carries its delay range', () => {
+  const streets = ['A', 'A', 'B', 'B', 'C', 'D', 'E'];
+  const [group] = groupLatePowerUps(
+    streets.map((street, index) =>
+      lateAt(`N00${index}`, '19:28:00', index * 10, { groupId: street, delayMinutes: 28 + index }),
+    ),
+    '2026-10-12',
+  );
+  assert.equal(group.name, 'A + B + C + 2 more');
+  assert.equal(group.streets.length, 5);
+  assert.equal(group.late_minutes, 28);
+  assert.equal(group.late_minutes_max, 34);
 });
 
 test('two late lanterns are not a group, as two power cuts are not a blackout', () => {

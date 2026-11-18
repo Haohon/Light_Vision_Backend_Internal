@@ -15,14 +15,17 @@
  *
  * Lanterns form one blackout group when all of these hold:
  *   1. Unexpected: the cut came while the lantern's own timetable said ON --
- *      after its switch-on and more than 5 minutes before its switch-off.
- *      From the switch-off a power cut is the feeder being switched off.
+ *      from its switch-on until its switch-off (user, 4 Nov: "anything before
+ *      07:00 is a power cut"; until then the last 5 minutes were left out as
+ *      a pillar timer running fast). From the switch-off a power cut is the
+ *      feeder being switched off.
  *   2. It starts with power-cut messages: at least 2 lanterns sent E2 within
  *      60 seconds of each other (by the node's own send time; E2 bursts can
- *      arrive minutes late), each within 100 m of another. Silence alone never
- *      starts a group: a quiet radio is not a lost supply.
+ *      arrive minutes late), each in the same map cell as another or a cell
+ *      touching it (standTogether). Silence alone never starts a group: a
+ *      quiet radio is not a lost supply.
  *   3. Any gateway: lanterns on different gateways count together.
- *   4. Silent neighbours join: a lantern within 100 m of an E2 member that was
+ *   4. Silent neighbours join: a lantern standing with an E2 member that was
  *      reporting with mains just before the cut, has sent nothing since for
  *      longer than its own usual gap between readings (2x, 30-120 min), and
  *      whose gateway is still delivering other lanterns' readings. A reading
@@ -46,9 +49,9 @@ import { Op, QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import DeviceAlert from '../models/DeviceAlert.js';
 import OTBR from '../models/OTBR.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import { resolveSwitchWindow } from './nodeSwitchWindowService.js';
 import { DEFAULT_V2_CONFIG } from './streetlightRuleEngineV2.js';
+import { mapHexCoordinates, mapHexDistance } from '../utils/mapHexGrid.js';
 
 export const CLUSTER_KIND = 'power_cut_cluster';
 export const CLUSTER_ALERT_PREFIX = 'blackout:cluster:';
@@ -56,8 +59,6 @@ export const CLUSTER_RULE = Object.freeze({
   minLanterns: 3,
   minConfirmed: 2,
   windowMs: 60 * 1000,
-  linkMeters: 100,
-  switchOffGraceMinutes: 5,
   restoredShare: 0.5,
   recurrenceToleranceMinutes: 15,
   recurrenceLookbackDays: 14,
@@ -132,17 +133,13 @@ export function cutTimeMs({ sourceTimestamp, receivedAt } = {}) {
   return Number.isFinite(source) ? source : null;
 }
 
-// Rule 1: inside the node's lit window, more than the grace before its switch-off.
-export function isUnexpectedCut(cutMs, window = {}, rule = CLUSTER_RULE) {
+// Rule 1: inside the node's lit window, from its switch-on to its switch-off.
+export function isUnexpectedCut(cutMs, window = {}) {
   const on = finiteNumber(window.onMinute);
   const off = finiteNumber(window.offMinute);
   if (on === null || off === null || on === off) return false;
   const minute = mytMinute(cutMs);
-  const wraps = on > off;
-  const lit = wraps ? minute >= on || minute < off : minute >= on && minute < off;
-  if (!lit) return false;
-  const untilOff = wraps ? (minute < off ? off - minute : off + 1440 - minute) : off - minute;
-  return untilOff > rule.switchOffGraceMinutes;
+  return on > off ? minute >= on || minute < off : minute >= on && minute < off;
 }
 
 // The scheduled switch-off that ends the lit window a cut fell in.
@@ -154,19 +151,15 @@ export function switchOffAfter(cutMs, offMinute) {
 
 const hasCoordinates = (cut) => finiteNumber(cut.lat) !== null && finiteNumber(cut.lon) !== null;
 
-// Metres between two lanterns (equirectangular: exact enough at street scale).
-export function distanceMeters(a, b) {
-  const lat1 = (Number(a.lat) * Math.PI) / 180;
-  const lat2 = (Number(b.lat) * Math.PI) / 180;
-  const dLat = lat2 - lat1;
-  const dLon = (((Number(b.lon) - Number(a.lon)) * Math.PI) / 180) * Math.cos((lat1 + lat2) / 2);
-  return 6371000 * Math.sqrt(dLat * dLat + dLon * dLon);
-}
+const hexCellOf = (cut) => mapHexCoordinates(Number(cut.lon), Number(cut.lat));
 
-// Two lanterns stand together: within linkMeters, or on the same street when
-// either has no coordinates.
-export function standTogether(a, b, rule = CLUSTER_RULE) {
-  if (hasCoordinates(a) && hasCoordinates(b)) return distanceMeters(a, b) <= rule.linkMeters;
+// Two lanterns stand together (user, 4 Nov; was within 100 m): in the same map
+// hex cell or one of the six touching it -- the 45 m cells the map draws its
+// 3D issue columns and its group outlines in (utils/mapHexGrid.js) -- or on
+// the same street when either has no coordinates.
+export function standTogether(a, b) {
+  if (hasCoordinates(a) && hasCoordinates(b))
+    return mapHexDistance(hexCellOf(a), hexCellOf(b)) <= 1;
   return Boolean(a.groupId) && upper(a.groupId) === upper(b.groupId);
 }
 
@@ -177,8 +170,7 @@ export function standTogether(a, b, rule = CLUSTER_RULE) {
  */
 export function clusterAround(seed, cuts = [], rule = CLUSTER_RULE, minimum = rule.minLanterns) {
   const pool = cuts.filter((cut) => Math.abs(cut.cutMs - seed.cutMs) <= rule.windowMs);
-  const linked = (a, b) =>
-    Math.abs(a.cutMs - b.cutMs) <= rule.windowMs && standTogether(a, b, rule);
+  const linked = (a, b) => Math.abs(a.cutMs - b.cutMs) <= rule.windowMs && standTogether(a, b);
   const members = [seed];
   const seen = new Set([seed.identityKey]);
   for (let index = 0; index < members.length; index += 1) {
@@ -626,7 +618,7 @@ async function findSilentMembers({
   const neighbours = devices.filter(
     (device) =>
       !taken.has(device.identityKey) &&
-      anchors.some((anchor) => distanceMeters(anchor, device) <= rule.linkMeters),
+      anchors.some((anchor) => standTogether(anchor, device)),
   );
   if (!neighbours.length) return [];
   const rows = await sequelize.query(
@@ -672,7 +664,7 @@ async function findSilentMembers({
       readings: byNode.get(device.nodeId) || [],
       startMs,
       nowMs,
-      timetableOn: isUnexpectedCut(startMs, window, rule),
+      timetableOn: isUnexpectedCut(startMs, window),
       gatewayHeardMs: gatewayTimes.get(device.gateway),
       rule,
     });
@@ -765,7 +757,7 @@ function findExistingGroup(open, members, rule) {
     const started = Date.parse(payload.started_at || '');
     if (!Number.isFinite(started) || Math.abs(started - earliest) > rule.windowMs) return false;
     const stored = (payload.members || []).map(cutFromMember);
-    return stored.some((a) => members.some((b) => standTogether(a, b, rule)));
+    return stored.some((a) => members.some((b) => standTogether(a, b)));
   });
 }
 
@@ -802,7 +794,7 @@ async function recentlyResolvedCovering(members, rule) {
   return resolved.find((alert) => resolvedGroupCovers(alert, members, rule)) || null;
 }
 
-async function addMembers(existing, members, { nowMs, io }) {
+async function addMembers(existing, members, { nowMs }) {
   const payload = existing.latest_payload || {};
   const known = new Map(
     (payload.members || []).map((member) => [upper(member.identity_key), cutFromMember(member)]),
@@ -833,11 +825,10 @@ async function addMembers(existing, members, { nowMs, io }) {
     added.map((member) => member.identityKey),
     existing.id,
   );
-  io?.emit?.('device_alert_update', deviceAlertToNotification(existing));
   return existing;
 }
 
-async function createGroup(members, { nowMs, io, rule }) {
+async function createGroup(members, { nowMs, rule }) {
   const sorted = [...members].sort(
     (a, b) => a.cutMs - b.cutMs || a.identityKey.localeCompare(b.identityKey),
   );
@@ -878,8 +869,7 @@ async function createGroup(members, { nowMs, io, rule }) {
       minimum_lanterns: rule.minLanterns,
       minimum_power_cut_messages: rule.minConfirmed,
       window_seconds: rule.windowMs / 1000,
-      link_meters: rule.linkMeters,
-      switch_off_grace_minutes: rule.switchOffGraceMinutes,
+      link: 'same or touching map cell',
       silent_minutes: [rule.silentMinMinutes, rule.silentMaxMinutes],
     },
   };
@@ -907,24 +897,23 @@ async function createGroup(members, { nowMs, io, rule }) {
     sorted.map((member) => member.identityKey),
     alert.id,
   );
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   return alert;
 }
 
-async function upsertCluster(members, { nowMs, io, rule }) {
+async function upsertCluster(members, { nowMs, rule }) {
   const open = await activeClusterAlerts();
   const existing = findExistingGroup(open, members, rule);
   // Already recorded and ended: not a group again (resolvedGroupCovers).
   if (!existing && (await recentlyResolvedCovering(members, rule))) return null;
   const alert = existing
-    ? await addMembers(existing, members, { nowMs, io })
-    : await createGroup(members, { nowMs, io, rule });
+    ? await addMembers(existing, members, { nowMs })
+    : await createGroup(members, { nowMs, rule });
   revision += 1;
   memberIndex = null;
   return alert;
 }
 
-async function resolveCluster(alert, { reason, endedMs, io }) {
+async function resolveCluster(alert, { reason, endedMs }) {
   const payload = alert.latest_payload || {};
   const startedMs = Date.parse(payload.started_at || '') || endedMs;
   const restored = new Set((payload.restored_ids || []).map(upper));
@@ -955,7 +944,6 @@ async function resolveCluster(alert, { reason, endedMs, io }) {
     members.filter((id) => !restored.has(id)),
     alert.id,
   );
-  io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   revision += 1;
   memberIndex = null;
 }
@@ -970,13 +958,13 @@ export async function rebuildPastGroup(
   members,
   { endedMs, reason, restoredIds = [], rule = CLUSTER_RULE } = {},
 ) {
-  const alert = await createGroup(members, { nowMs: endedMs, io: null, rule });
+  const alert = await createGroup(members, { nowMs: endedMs, rule });
   if (restoredIds.length) {
     await alert.update({
       latest_payload: { ...alert.latest_payload, restored_ids: restoredIds.map(upper) },
     });
   }
-  await resolveCluster(alert, { reason, endedMs, io: null });
+  await resolveCluster(alert, { reason, endedMs });
   return alert;
 }
 
@@ -989,7 +977,7 @@ export async function rebuildPastGroup(
  */
 export async function recordPowerCut(
   event = {},
-  { now = new Date(), io = null, rule = CLUSTER_RULE, resolveWindow = resolveSwitchWindow } = {},
+  { now = new Date(), rule = CLUSTER_RULE, resolveWindow = resolveSwitchWindow } = {},
 ) {
   const identityKey = upper(event.identityKey);
   if (!identityKey) return { outcome: 'skipped' };
@@ -1008,7 +996,7 @@ export async function recordPowerCut(
       group_id: event.groupId || null,
     },
   );
-  if (!isUnexpectedCut(cutMs, window, rule)) return { outcome: 'expected' };
+  if (!isUnexpectedCut(cutMs, window)) return { outcome: 'expected' };
 
   const cut = {
     identityKey,
@@ -1031,7 +1019,7 @@ export async function recordPowerCut(
     const open = await activeClusterAlerts();
     const existing = findExistingGroup(open, confirmed, rule);
     if (existing) {
-      await addMembers(existing, confirmed, { nowMs, io });
+      await addMembers(existing, confirmed, { nowMs });
       revision += 1;
       memberIndex = null;
       return {
@@ -1043,7 +1031,7 @@ export async function recordPowerCut(
     // Enough E2s on their own; otherwise the minute check looks for silent
     // neighbours once their silence can be judged.
     if (!formsGroup(confirmed, rule)) return { outcome: 'pending', confirmed: confirmed.length };
-    const alert = await upsertCluster(confirmed, { nowMs, io, rule });
+    const alert = await upsertCluster(confirmed, { nowMs, rule });
     if (!alert) return { outcome: 'already_recorded' };
     return { outcome: 'grouped', alertId: alert.id, members: alert.latest_payload?.member_count };
   });
@@ -1056,7 +1044,7 @@ export async function recordPowerCut(
  */
 export async function recordMainsReading(
   event = {},
-  { now = new Date(), io = null, rule = CLUSTER_RULE } = {},
+  { now = new Date(), rule = CLUSTER_RULE } = {},
 ) {
   const nowMs = new Date(now).getTime();
   noteGateway(event.gateway, nowMs);
@@ -1078,11 +1066,10 @@ export async function recordMainsReading(
     });
     if (result.action === 'leave') await unmergeMemberAlerts([identityKey], alert.id);
     if (result.action === 'resolve') {
-      await resolveCluster(alert, { reason: result.reason, endedMs: nowMs, io });
+      await resolveCluster(alert, { reason: result.reason, endedMs: nowMs });
     } else {
       revision += 1;
       memberIndex = null;
-      io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
     }
     return { outcome: result.action };
   });
@@ -1096,11 +1083,7 @@ export async function recordMainsReading(
  *   - add silent neighbours to open groups, once their silence can be judged;
  *   - start a group from a pair of E2s that silent neighbours bring to 3.
  */
-export async function tickBlackoutClusters({
-  now = new Date(),
-  io = null,
-  rule = CLUSTER_RULE,
-} = {}) {
+export async function tickBlackoutClusters({ now = new Date(), rule = CLUSTER_RULE } = {}) {
   const nowMs = new Date(now).getTime();
   const open = await activeClusterAlerts();
   let closed = 0;
@@ -1114,7 +1097,6 @@ export async function tickBlackoutClusters({
         resolveCluster(alert, {
           reason: 'scheduled_switch_off',
           endedMs: switchOffMs,
-          io,
         }),
       );
       closed += 1;
@@ -1143,7 +1125,7 @@ export async function tickBlackoutClusters({
           rule,
         });
         if (silent.length) {
-          await withLock(`alert:${alert.id}`, () => addMembers(alert, silent, { nowMs, io }));
+          await withLock(`alert:${alert.id}`, () => addMembers(alert, silent, { nowMs }));
           silent.forEach((member) => inGroups.add(member.identityKey));
           grown += silent.length;
         }
@@ -1176,7 +1158,7 @@ export async function tickBlackoutClusters({
         });
         const members = [...confirmed, ...silent];
         if (!formsGroup(members, rule)) continue;
-        const alert = await upsertCluster(members, { nowMs, io, rule });
+        const alert = await upsertCluster(members, { nowMs, rule });
         members.forEach((member) => inGroups.add(member.identityKey));
         if (alert) formed += 1;
       } catch (error) {

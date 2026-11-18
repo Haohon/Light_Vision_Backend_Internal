@@ -57,15 +57,16 @@ test('the stored state wins over the reading; without one the reading decides', 
   assert.equal(judge({}).operating, 'OFF');
 });
 
-test('device faults split lamp and controller as the live map does', () => {
+test("every detected device fault is the lantern's; node degraded keeps its row (6 Nov)", () => {
   assert.equal(judge({ rules: [{ rule_id: 'R08', node_outputs: '1/0/0' }] }).device, 'LANTERN');
-  assert.equal(judge({ rules: [{ rule_id: 'R08', node_outputs: '0/0/1' }] }).device, 'NODE');
-  assert.equal(judge({ rules: [{ rule_id: 'R18' }] }).device, 'NODE');
+  assert.equal(judge({ rules: [{ rule_id: 'R08', node_outputs: '0/0/1' }] }).device, 'LANTERN');
+  assert.equal(judge({ rules: [{ rule_id: 'R18' }] }).device, 'LANTERN');
+  assert.equal(judge({ rules: [{ rule_id: 'R17' }] }).device, 'LANTERN');
   assert.equal(judge({ rules: [{ rule_id: 'R14' }] }).device, 'LANTERN');
-  // Node degraded (27 Oct): its own row; a real node fault in the same hour wins.
+  // Node degraded (27 Oct): its own row; a fault in the same hour wins.
   assert.equal(judge({ rules: [{ rule_id: 'R21' }] }).device, 'NODE_DEGRADED');
   assert.equal(judge({ rules: [{ rule_id: 'R22' }] }).device, 'NODE_DEGRADED');
-  assert.equal(judge({ rules: [{ rule_id: 'R21' }, { rule_id: 'R17' }] }).device, 'NODE');
+  assert.equal(judge({ rules: [{ rule_id: 'R21' }, { rule_id: 'R17' }] }).device, 'LANTERN');
   // DBKL does not see the diagnostics.
   assert.equal(judge({ rules: [{ rule_id: 'R17' }] }, { hideDiagnostics: true }).device, null);
 });
@@ -151,4 +152,25 @@ test('counts come out in the live panel shape', () => {
   assert.equal(counts.lifecycle.PROJECT, 1);
   assert.equal(counts.lifecycleReviewDue, 1);
   assert.deepEqual(counts.control, { ON: 2, DIM: 0, OFF: 0, TIMETABLE: 2, MANUAL: 0 });
+});
+
+test('an issue reported by hand wins its section, even on a silent lantern (6 Nov)', () => {
+  const node = { section: 'device', row: 'NODE' };
+  const reported = judge({ rules: [{ rule_id: 'R17' }], fieldIssue: node });
+  assert.equal(reported.device, 'NODE');
+  assert.equal(reported.field_issue, 'NODE');
+  // Not heard for 48 h: still counted, still in service.
+  const silent = judge({ heardWithin48h: false, fieldIssue: node });
+  assert.equal(silent.operating, 'UNKNOWN');
+  assert.equal(silent.device, 'NODE');
+  assert.equal(silent.lifecycle, null);
+  // A site issue leaves the detected device fault alone.
+  const late = judge({
+    rules: [{ rule_id: 'R08' }],
+    fieldIssue: { section: 'site', row: 'LATE_POWER_ON' },
+  });
+  assert.equal(late.device, 'LANTERN');
+  assert.equal(late.site, 'LATE_POWER_ON');
+  // Out of service: no issue.
+  assert.equal(judge({ lifecycle: 'PROJECT', fieldIssue: node }).device, null);
 });

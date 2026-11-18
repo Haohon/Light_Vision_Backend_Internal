@@ -2,6 +2,7 @@ import sequelize from '../config/db.js';
 import { QueryTypes } from 'sequelize';
 import { replayNightOperationV2ForDate } from './nightOperationV2ReplayService.js';
 import { DEFAULT_SWITCH_ON_MINUTE, resolveSwitchWindow } from './nodeSwitchWindowService.js';
+import { replacedKeysForNight } from './replacedRegisterEntries.js';
 import { LAMP_DARK_BELOW_W } from './engineLampBand.js';
 
 const MY_TIMEZONE = 'Asia/Kuala_Lumpur';
@@ -160,6 +161,9 @@ export async function generateNightOperationDailyForDate(
   const earlyOffFrom = new Date(`${operationDate}T05:00:00.000+08:00`);
   const earlyOffTo = new Date(`${operationDate}T07:00:00.000+08:00`);
   const switchOnTimes = await expectedSwitchOnTimes(operationDate, transaction);
+  // Entries replaced on their pole and already silent that night are not
+  // lanterns of the night, as on the live and Historical maps (10 Nov).
+  const replacedKeys = await replacedKeysForNight(from);
 
   const rows = await sequelize.query(
     `
@@ -240,6 +244,11 @@ export async function generateNightOperationDailyForDate(
         expected_pwm_snapshot
       FROM node_catalog
       WHERE nullif(btrim(coalesce(identity_key, '')), '') IS NOT NULL
+        AND NOT (
+          upper(identity_key) IN (:replacedKeys)
+          OR upper(coalesce(node_id, '')) IN (:replacedKeys)
+          OR upper(coalesce(eui64, '')) IN (:replacedKeys)
+        )
       ORDER BY upper(identity_key), node_class
     ),
     -- Node identity -> its alias keys (identity_key, node_id, eui64), to match
@@ -972,6 +981,8 @@ export async function generateNightOperationDailyForDate(
         segmentCapMinutes: HEARTBEAT_SEGMENT_CAP_MINUTES,
         earlyOffFrom,
         earlyOffTo,
+        // Never an empty IN (): '' matches no identity.
+        replacedKeys: replacedKeys.length ? replacedKeys : [''],
       },
       type: QueryTypes.SELECT,
       transaction,

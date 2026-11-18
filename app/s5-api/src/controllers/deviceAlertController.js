@@ -6,7 +6,7 @@ import DeviceFaultEpisode from '../models/DeviceFaultEpisode.js';
 import Ticket from '../models/Ticket.js';
 import {
   acknowledgeAlertById,
-  deviceAlertToNotification,
+  deviceAlertView,
   resolveAlertById,
 } from '../services/deviceAlertService.js';
 import { BLACKOUT_CONFIG } from '../services/blackoutClassifier.js';
@@ -286,13 +286,12 @@ export async function createIssueFromDerivedBlackout(req, res, next) {
           derived_from_overview: true,
         },
       });
-      req.app.get('io')?.emit?.('device_alert_update', deviceAlertToNotification(alert));
     }
 
     const result = await findOrCreateIssueForAlert(alert);
     return res
       .status(result.created ? 201 : 200)
-      .json({ ...result, alert: deviceAlertToNotification(alert) });
+      .json({ ...result, alert: deviceAlertView(alert) });
   } catch (err) {
     return next(err);
   }
@@ -628,7 +627,7 @@ export async function listBlackoutIncidentEpisodes(req, res, next) {
     return res.json({
       success: true,
       items: rows.map((row) => ({
-        ...deviceAlertToNotification(row),
+        ...deviceAlertView(row),
         scope_key: row.scope_key,
         source: row.source,
         archived_at: row.archived_at,
@@ -671,7 +670,7 @@ export async function listDeviceAlerts(req, res, next) {
 
     res.json({
       success: true,
-      items: rows.map(deviceAlertToNotification),
+      items: rows.map(deviceAlertView),
       total: count,
     });
   } catch (err) {
@@ -703,7 +702,7 @@ export async function listActiveDeviceAlerts(req, res, next) {
 
     res.json({
       success: true,
-      items: rows.map(deviceAlertToNotification),
+      items: rows.map(deviceAlertView),
       total: count,
     });
   } catch (err) {
@@ -715,7 +714,7 @@ export async function getDeviceAlert(req, res, next) {
   try {
     const row = await DeviceAlert.findByPk(req.params.id);
     if (!row) return res.status(404).json({ error: 'Alert not found' });
-    return res.json(deviceAlertToNotification(row));
+    return res.json(deviceAlertView(row));
   } catch (err) {
     return next(err);
   }

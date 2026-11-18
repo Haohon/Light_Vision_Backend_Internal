@@ -121,7 +121,9 @@ function dataQualityFor(telemetry, deviceTimestamp) {
  * One s3-gateway heartbeat for a lantern, from the simulator form's fields.
  *
  * `readingMs` is when the lantern took the reading; it becomes
- * device_timestamp, observed_at and source.received_at, as on a real gateway.
+ * device_timestamp and observed_at. `sentMs` is when our MQTT ingestion
+ * receives it (source.received_at), as on a real gateway: a reading taken
+ * earlier still arrives now, so it is aged like a real late one.
  * `clockLost` sends "00-00:00:00", which is what a controller that lost its
  * clock with the mains really ships on a power cut.
  */
@@ -129,6 +131,7 @@ export function buildSimulatedCanonicalEvent({
   nodeId,
   fields = {},
   readingMs = Date.now(),
+  sentMs = Date.now(),
   gatewayId = SIMULATION_GATEWAY_ID,
   msgId = nextSimulationMessageId(),
   clockLost = false,
@@ -197,7 +200,7 @@ export function buildSimulatedCanonicalEvent({
       topic_family: SIMULATION_TOPIC_FAMILY,
       legacy_topic: false,
       protocol_variant: 's3-zigbee-expanded',
-      received_at: observedAt,
+      received_at: new Date(sentMs).toISOString(),
       simulated: true,
     },
   };

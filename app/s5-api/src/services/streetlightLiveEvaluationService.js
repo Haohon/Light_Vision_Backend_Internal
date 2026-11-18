@@ -5,7 +5,7 @@ import OTBR from '../models/OTBR.js';
 import StreetlightAreaRuleState from '../models/StreetlightAreaRuleState.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import { deviceAlertToNotification, unlinkFromEndedGroup } from './deviceAlertService.js';
+import { unlinkFromEndedGroup } from './deviceAlertService.js';
 import { resolveExpectedLanternState, resolveRatedPower } from './lanternFaultService.js';
 import {
   DEFAULT_V2_CONFIG,
@@ -83,7 +83,7 @@ function v2AlertType(rule = {}) {
   return 'node_fault';
 }
 
-export async function syncNodeAlert(values, decision, now, io) {
+export async function syncNodeAlert(values, decision, now) {
   const identityKey = identityFor(values);
   const identityConditions = [
     values.eui64 ? { eui64: values.eui64 } : null,
@@ -125,7 +125,6 @@ export async function syncNodeAlert(values, decision, now, io) {
         resolution_reason: 'superseded_by_streetlight_rule_engine_v2',
       },
     });
-    io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
   if (!activeRuleId || RULE_CATALOG[activeRuleId]?.health === 'NORMAL') return;
   const catalog = { rule_id: activeRuleId, ...RULE_CATALOG[activeRuleId] };
@@ -173,10 +172,9 @@ export async function syncNodeAlert(values, decision, now, io) {
     count: Number(alert.count || 0) + (decision.lifecycle_action === 'updated' ? 0 : 1),
     latest_payload: decision,
   });
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
 }
 
-async function evaluateArea(groupId, now, io, context = {}) {
+async function evaluateArea(groupId, now, context = {}) {
   if (!groupId) return null;
   const [states, topologyMembers] = await Promise.all([
     StreetlightRuleState.findAll({ where: { group_id: groupId }, raw: true }),
@@ -328,7 +326,6 @@ async function evaluateArea(groupId, now, io, context = {}) {
         latest_payload: payload,
       });
     }
-    io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   } else if (nextStatus === 'RESOLVED' && alert && alert.status !== 'resolved') {
     await alert.update({
       status: 'resolved',
@@ -338,7 +335,6 @@ async function evaluateArea(groupId, now, io, context = {}) {
       resolved_by: 'system',
       latest_payload: { ...(alert.latest_payload || {}), ...evaluation },
     });
-    io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
   return { ...evaluation, lifecycle_status: nextStatus, incident_id: incidentId };
 }
@@ -565,8 +561,8 @@ export async function evaluateAndPersistStreetlightHeartbeat(
     invalidateLanternOverviewSnapshots();
     io?.emit?.('streetlight:classification-update', classificationUpdate);
   }
-  await syncNodeAlert(values, persisted.decision, now, io);
-  const area = reevaluateStored ? null : await evaluateArea(values.group_id, now, io, values);
+  await syncNodeAlert(values, persisted.decision, now);
+  const area = reevaluateStored ? null : await evaluateArea(values.group_id, now, values);
   return {
     ...summarizeStreetlightEvaluation({
       decision: persisted.decision,

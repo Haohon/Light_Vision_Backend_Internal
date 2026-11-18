@@ -24,7 +24,7 @@ const night = (identity, worst, rule, extra = {}) => ({
   ...extra,
 });
 
-test('a lamp fault the controller caused is a node fault: every R18, and R08 held off', async () => {
+test("every detected device fault is the lantern's; node fault only by hand (6 Nov)", async () => {
   const rows = [
     night('7CCD', 'lantern_fault', 'R08'),
     night('7C6B', 'lantern_fault', 'R08'),
@@ -36,16 +36,42 @@ test('a lamp fault the controller caused is a node fault: every R18, and R08 hel
       [controllerOutputsKey('7CCD', atMs), '0/1/1'],
       [controllerOutputsKey('7C6B', atMs), '1/1/1'],
     ]);
+  // The controller lookup still runs (the card names the rule), but the fault
+  // is counted as the lantern's.
   const faults = await nightControllerFaults(rows, { lookup });
   assert.deepEqual([...faults.keys()].sort(), ['61D4', '7CCD']);
-  assert.equal(faults.get('7CCD').nodeOutputs, '0/1/1');
-  assert.equal(deviceFaultOf(rows[0], faults), 'NODE');
-  assert.equal(deviceFaultOf(rows[1], faults), 'LANTERN', 'switched on and dark: the lamp');
-  assert.equal(deviceFaultOf(rows[2], faults), 'NODE');
-  assert.equal(deviceFaultOf(night('6B73', 'node_fault', 'R17')), 'NODE');
-  assert.equal(deviceFaultOf(night('8E90', 'sensor_fault', 'R07')), 'NODE');
+  for (const row of rows) assert.equal(deviceFaultOf(row), 'LANTERN');
+  assert.equal(deviceFaultOf(night('6B73', 'node_fault', 'R17')), 'LANTERN');
+  assert.equal(deviceFaultOf(night('8E90', 'sensor_fault', 'R07')), 'LANTERN');
+  assert.equal(deviceFaultOf(night('D1', 'day_burner', 'R04')), 'LANTERN');
   assert.equal(deviceFaultOf(night('P1', 'asset_fault', 'R14')), 'LANTERN');
   assert.equal(deviceFaultOf(night('B5ED', 'critical', 'R12')), null, 'a power cut is the site');
+
+  // Reported by hand: wins its own section, leaves the other alone.
+  const context = {
+    reports: new Map(),
+    issues: new Map([
+      ['6B73', { section: 'device', row: 'NODE' }],
+      ['B5ED', { section: 'site', row: 'UNDER_VOLTAGE' }],
+      ['Q1', { section: 'device', row: 'NODE_DEGRADED' }],
+    ]),
+    groupKeys: new Set(),
+    lateMinutes: new Map(),
+  };
+  const node = classifyNightLantern(night('6B73', 'node_fault', 'R17'), context);
+  assert.equal(node.device, 'NODE');
+  assert.equal(node.field_issue, 'NODE');
+  const under = classifyNightLantern(night('B5ED', 'lantern_fault', 'R08'), context);
+  assert.equal(under.device, 'LANTERN');
+  assert.equal(under.site, 'UNDER_VOLTAGE');
+  assert.equal(classifyNightLantern(night('Q1', 'normal', 'R02'), context).device, 'NODE_DEGRADED');
+  // Out of service: neither.
+  const out = classifyNightLantern(night('6B73', 'node_fault', 'R17'), {
+    ...context,
+    reports: new Map([['6B73', 'PROJECT']]),
+  });
+  assert.equal(out.device, null);
+  assert.equal(out.lifecycle, 'PROJECT');
 });
 
 test('site issues: one per lantern, group power loss first, then supply loss, late power ON, voltage', () => {
@@ -93,4 +119,8 @@ test('a lantern under a field report raises no device fault or site issue', () =
     { lifecycle: verdict.lifecycle, device: verdict.device, site: verdict.site },
     { lifecycle: 'PROJECT', device: null, site: null },
   );
+});
+
+test('the voltage sensor reading 0 V keeps Node degraded at night', () => {
+  assert.equal(deviceFaultOf(night('V1', 'warning', 'R05')), 'NODE_DEGRADED');
 });

@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Op, QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import MaintenanceTicket from '../models/MaintenanceTicket.js';
 import MaintenanceTicketEvent from '../models/MaintenanceTicketEvent.js';
 import { getRuleStatesByIdentity } from '../controllers/analyticsController.js';
+import { holdsLead } from '../runtime/leadership.js';
 
 /*
  * Automatic maintenance tickets, driven by the rule engine.
@@ -113,6 +115,29 @@ const ms = (value) => {
   const parsed = value instanceof Date ? value.getTime() : Date.parse(value);
   return Number.isFinite(parsed) ? parsed : NaN;
 };
+// A ticket field already holding its new value: times compared as instants,
+// lists and objects by content (jsonb keeps keys in an order of its own).
+const sameTicketValue = (current, next) => {
+  if (current instanceof Date || next instanceof Date) return ms(current) === ms(next);
+  if ((current && typeof current === 'object') || (next && typeof next === 'object')) {
+    const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+    return isDeepStrictEqual(plain(current), plain(next));
+  }
+  return (current ?? null) === (next ?? null);
+};
+
+// Only the fields of `changes` that differ from the ticket as stored.
+export const changedTicketFields = (ticket, changes) =>
+  Object.fromEntries(
+    Object.entries(changes).filter(
+      ([field, value]) =>
+        !sameTicketValue(
+          typeof ticket?.get === 'function' ? ticket.get(field) : ticket?.[field],
+          value,
+        ),
+    ),
+  );
+
 const key = (value) =>
   String(value || '')
     .trim()
@@ -469,8 +494,15 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
             ticket.priority === 'P1' ? 'P1' : priorityForRule(item.lead.active_rule_id);
         }
       }
-      await MaintenanceTicket.update(changes, { where: { id: ticket.id } });
-      result.updated += 1;
+      // Only what actually changed (13 Nov). This runs every minute for every
+      // open ticket and rewrote each one -- a street's whole lantern list
+      // included -- with the values it already had: 11 million rewrites of
+      // ~4,800 tickets since 25 Sep, for nothing.
+      const update = changedTicketFields(ticket, changes);
+      if (Object.keys(update).length) {
+        await MaintenanceTicket.update(update, { where: { id: ticket.id } });
+        result.updated += 1;
+      }
     }
 
     // New tickets, capped per run.
@@ -605,8 +637,10 @@ export function startMaintenanceTicketCron() {
     console.log('[maintenance-sync] automatic tickets disabled by MAINTENANCE_AUTO_TICKETS');
     return;
   }
+  // Only the copy holding the lead (runtime/leadership.js): during a handover
+  // the stopping copy must not run it beside the one taking over.
   const run = () =>
-    runMaintenanceTicketSync().catch((error) =>
+    (holdsLead() ? runMaintenanceTicketSync() : Promise.resolve()).catch((error) =>
       console.warn('[maintenance-sync] run failed:', error.message),
     );
   setTimeout(() => {

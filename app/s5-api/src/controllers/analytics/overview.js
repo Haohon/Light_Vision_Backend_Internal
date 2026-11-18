@@ -17,7 +17,9 @@ import {
 } from '../../services/blackoutClassifier.js';
 import {
   isFreshObservationTime,
+  isFreshTelemetryTime,
   isUsableObservationTime,
+  lastReadingMs,
   LIVE_HEARTBEAT_FRESH_SECONDS,
   toNumber,
 } from './shared.js';
@@ -636,7 +638,11 @@ export async function lanternOverview(req, res, next) {
         MISSING: 0,
       },
     );
-    const recentHeartbeatCount = telemetryCounts.VALID;
+    // Fresh telemetry: reported since the last 18:30 (user, 12 Nov 2026;
+    // shared.js isFreshTelemetryTime). Availability keeps the one-hour count.
+    const recentHeartbeatCount = lanternLightPoints.filter((point) =>
+      isFreshTelemetryTime(lastReadingMs(point), nowMs),
+    ).length;
     const noRecentHeartbeatCount = totalLanterns - recentHeartbeatCount;
     const activeTonight = lanternLightPoints.filter((point) =>
       ['on', 'dim'].includes(point.current_state),
@@ -644,7 +650,7 @@ export async function lanternOverview(req, res, next) {
     const offlineCount = lanternLightPoints.filter(
       (point) => point.current_state === 'offline',
     ).length;
-    const availability = totalLanterns > 0 ? (recentHeartbeatCount / totalLanterns) * 100 : 0;
+    const availability = totalLanterns > 0 ? (telemetryCounts.VALID / totalLanterns) * 100 : 0;
     // Freshness is no longer a gate here. A lantern that stopped reporting
     // keeps the fault it last held (see applyFreshRuleStateOverlay), so its
     // code must keep being counted -- dropping it made this breakdown
@@ -743,7 +749,7 @@ export async function lanternOverview(req, res, next) {
       };
       bucket.total_lanterns += 1;
       bucket.status_counts[statusCountKey(point)] += 1;
-      if (point.data_freshness === 'FRESH') bucket.fresh_count += 1;
+      if (isFreshTelemetryTime(lastReadingMs(point), nowMs)) bucket.fresh_count += 1;
       else bucket.stale_count += 1;
       parliamentMap.set(key, bucket);
     }
@@ -788,7 +794,7 @@ export async function lanternOverview(req, res, next) {
         // also be counted here as stale.
         freshness_counts: {
           fresh: recentHeartbeatCount,
-          stale: telemetryCounts.STALE + telemetryCounts.FUTURE,
+          stale: Math.max(0, noRecentHeartbeatCount - telemetryCounts.MISSING),
           missing: telemetryCounts.MISSING,
         },
         stale_lanterns: telemetryCounts.STALE + telemetryCounts.FUTURE,

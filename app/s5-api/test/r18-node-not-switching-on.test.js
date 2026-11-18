@@ -211,17 +211,20 @@ test('with a count of 3, an uninformed R08 continues an R18 run without relabell
 });
 
 // The night replay runs the workbook engine since 21 Oct. Since 29 Oct its
-// device fault layers do not read the control bits: 735D's 8-9 W at 0.08 A is
-// under layer 1's 0.1 A and over layer 2's 5 W, so the night raises nothing.
-test('a night of 8-9 W at 0.08 A falls between the device fault layers', () => {
+// device fault layers do not read the control bits, and since 4 Nov they are
+// drawn on the power alone: 735D's 8-9 W at 0.08 A, which fell between them
+// (under layer 1's 0.1 A), is a lantern fault.
+test('a night of 8-9 W at 0.08 A is a lantern fault; at 4 W a normal night (no R17 since 6 Nov)', () => {
   const node = { identity_key: '735D', expected_state_snapshot: 'ON', expected_pwm_snapshot: 100 };
   const result = replayNightlyV2Node(node, night735D);
-  assert.equal(result.nightOutcomeRuleId, null);
-  // The same night at 4 W is the lamp failing to turn on (layer 2).
+  assert.equal(result.nightOutcomeRuleId, 'R08');
+  // The same night at 4 W: under 5 W is a normal OFF, not a fault (R17
+  // disabled, user 6 Nov).
   const low = replayNightlyV2Node(
     node,
     night735D.map((reading) => ({ ...reading, power_w: 4 })),
   );
-  assert.equal(low.nightOutcomeRuleId, 'R17');
-  assert.equal(nightlyReplayRecord(low).worst_state, 'node_fault');
+  assert.notEqual(low.nightOutcomeRuleId, 'R08');
+  assert.notEqual(low.nightOutcomeRuleId, 'R17');
+  assert.notEqual(nightlyReplayRecord(low).worst_state, 'lantern_fault');
 });

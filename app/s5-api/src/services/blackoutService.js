@@ -6,7 +6,7 @@ import DeviceAlert from '../models/DeviceAlert.js';
 import LanternPowerLossState from '../models/LanternPowerLossState.js';
 import LatestHeartbeat from '../models/LatestHeartbeat.js';
 import Otbr from '../models/OTBR.js';
-import { deviceAlertToNotification, unlinkFromEndedGroup } from './deviceAlertService.js';
+import { unlinkFromEndedGroup } from './deviceAlertService.js';
 import { canonicalLanternIdentity, resolveExpectedLanternState } from './lanternFaultService.js';
 import {
   BLACKOUT_CONFIG,
@@ -74,7 +74,6 @@ async function upsertAlert({
   payload,
   active,
   now,
-  io,
   transaction = null,
   scopeKey = null,
 }) {
@@ -139,17 +138,15 @@ async function upsertAlert({
       },
       { transaction },
     );
-    io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   } else if (alert.status !== 'resolved') {
     await alert.update(
       { ...effectivePayload, status: 'resolved', resolved_at: now, resolved_by: 'system' },
       { transaction },
     );
-    io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
 }
 
-export async function evaluateGroupBlackout(groupId, now = new Date(), io = null) {
+export async function evaluateGroupBlackout(groupId, now = new Date()) {
   if (!groupId) return null;
   // The street's own parliament, from its lanterns' devices rows, before the
   // gateway registered on the street (models/Device.js).
@@ -238,7 +235,6 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
         alertKey: incidentAlertKey,
         active: true,
         now,
-        io,
         transaction,
         scopeKey,
         payload: alertPayload({
@@ -269,7 +265,6 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
         alertKey: incidentAlertKey,
         active: false,
         now,
-        io,
         transaction,
         scopeKey,
         payload: alertPayload({
@@ -330,7 +325,7 @@ export async function evaluateGroupBlackout(groupId, now = new Date(), io = null
   return stateResult;
 }
 
-export async function expireStaleBlackoutIncidents({ now = new Date(), io = null } = {}) {
+export async function expireStaleBlackoutIncidents({ now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000);
   const staleAlerts = await DeviceAlert.findAll({
     where: {
@@ -375,13 +370,12 @@ export async function expireStaleBlackoutIncidents({ now = new Date(), io = null
         { where: { incident_id: incidentId } },
       );
     }
-    io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
 
   return { resolved: staleAlerts.length, cutoff: cutoff.toISOString() };
 }
 
-export async function reconcileFreshNativeBlackoutGroups({ now = new Date(), io = null } = {}) {
+export async function reconcileFreshNativeBlackoutGroups({ now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - BLACKOUT_CONFIG.blackoutActiveWindowSeconds * 1000);
   const candidates = await LanternPowerLossState.findAll({
     attributes: ['group_id'],
@@ -397,7 +391,7 @@ export async function reconcileFreshNativeBlackoutGroups({ now = new Date(), io 
 
   for (const candidate of candidates) {
     if (candidate.group_id) {
-      await evaluateGroupBlackout(candidate.group_id, now, io);
+      await evaluateGroupBlackout(candidate.group_id, now);
     }
   }
 
@@ -406,7 +400,7 @@ export async function reconcileFreshNativeBlackoutGroups({ now = new Date(), io 
 
 export async function evaluateAndPersistPowerLoss(
   values = {},
-  { io = null, now = new Date() } = {},
+  { now = new Date() } = {},
 ) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required for power-loss evaluation');
@@ -438,7 +432,6 @@ export async function evaluateAndPersistPowerLoss(
       alertKey: `power_loss:${identityKey}`,
       active: true,
       now,
-      io,
       payload: alertPayload({
         type: 'power_loss',
         code: 'PL-01',
@@ -456,7 +449,6 @@ export async function evaluateAndPersistPowerLoss(
       alertKey: `power_loss:${identityKey}`,
       active: false,
       now,
-      io,
       payload: alertPayload({
         type: 'power_loss',
         code: 'PL-01',
@@ -492,7 +484,7 @@ export async function evaluateAndPersistPowerLoss(
     last_heartbeat_ts_ms: heartbeatTsMs,
   });
 
-  const blackout = await evaluateGroupBlackout(identity.group_id, now, io);
+  const blackout = await evaluateGroupBlackout(identity.group_id, now);
   return {
     mains_status: state.mains_status,
     power_loss_status: state.status,

@@ -1,5 +1,7 @@
-// src/services/deviceEventService.js
-import DeviceEvent from '../models/DeviceEvent.js';
+/*
+ * A Node-FTD tilt alarm's payload, normalized for the tilt alert
+ * (mqttHandler -> deviceAlertService.upsertOrResolveTiltAlert).
+ */
 
 function normalizeString(value) {
   if (value === null || value === undefined) return null;
@@ -72,14 +74,6 @@ function buildTiltMessage(event = {}) {
   return 'Tilt vibration detected';
 }
 
-function getCreatedAt(row) {
-  return row.createdAt || row.created_at || null;
-}
-
-function getUpdatedAt(row) {
-  return row.updatedAt || row.updated_at || null;
-}
-
 export function normalizeTiltEventPayload(payload = {}, topic = null, topicParts = {}) {
   const alarm = normalizeAlarm(payload);
   const state = normalizeState(payload, alarm);
@@ -102,7 +96,6 @@ export function normalizeTiltEventPayload(payload = {}, topic = null, topicParts
     state,
     alarm,
     alert_required: parseBooleanLike(payload.alert_required) ?? alarm,
-    notification_required: parseBooleanLike(payload.notification_required) ?? true,
     otbr_id: otbrId,
     parent_otbr_id: normalizeString(payload.parent_otbr_id || payload.incoming_otbr_id || otbrId),
     eui64,
@@ -138,35 +131,4 @@ export function normalizeTiltEventPayload(payload = {}, topic = null, topicParts
     ...normalized,
     message: buildTiltMessage(normalized),
   };
-}
-
-export function deviceEventToNotification(row) {
-  const event = typeof row?.get === 'function' ? row.get({ plain: true }) : row;
-  if (!event) return null;
-  const createdAt = getCreatedAt(event);
-  const updatedAt = getUpdatedAt(event);
-
-  return {
-    ...event,
-    id: event.id,
-    kind: 'event',
-    title: event.event_name || event.event_code || event.type || 'Tilt alarm',
-    message: event.message || buildTiltMessage(event),
-    source: event.source || event.topic || 'device_events',
-    raw: event,
-    target: {
-      node_id: event.node_id || null,
-      eui64: event.eui64 || event.ftd_eui64 || null,
-      otbr_id: event.otbr_id || event.parent_otbr_id || null,
-      group_id: event.group_id || null,
-    },
-    createdAt,
-    updatedAt,
-  };
-}
-
-export async function saveDeviceEventFromTilt(payload = {}, topic = null, topicParts = {}) {
-  const normalized = normalizeTiltEventPayload(payload, topic, topicParts);
-  const row = await DeviceEvent.create(normalized);
-  return deviceEventToNotification(row);
 }

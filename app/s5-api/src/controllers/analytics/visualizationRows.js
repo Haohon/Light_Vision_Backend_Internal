@@ -25,6 +25,7 @@ import {
   toNumber,
 } from './shared.js';
 import { applyFreshRuleStateOverlay } from './ruleStateOverlay.js';
+import { withoutReplacedEntries } from '../../services/replacedRegisterEntries.js';
 
 function normalizeSummaryRows(rows = []) {
   return rows.map((row) => ({
@@ -596,9 +597,13 @@ async function queryLanternVisualizationRows(query = {}) {
       console.warn('[selmos] overview merge failed:', err.message);
     }
 
-  await applyFreshRuleStateOverlay(rows);
+  // A silent entry on a pole another node now reports from (a swapped node)
+  // is neither drawn nor counted, as in Historical (replacedRegisterEntries).
+  const kept = await withoutReplacedEntries(rows);
 
-  return rows;
+  await applyFreshRuleStateOverlay(kept);
+
+  return kept;
 }
 
 function makeEmptyLanternFrame(startMs, bucketMs) {

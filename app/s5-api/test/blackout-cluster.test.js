@@ -10,34 +10,41 @@ import {
   silenceThresholdMs,
   clusterName,
   cutTimeMs,
-  distanceMeters,
   groupView,
   isUnexpectedCut,
   recurringStreak,
   streetCounts,
   switchOffAfter,
   resolvedGroupCovers,
+  standTogether,
 } from '../src/services/blackoutClusterService.js';
+import { mapHexCoordinates } from '../src/utils/mapHexGrid.js';
 import { resolveOverviewLanternStatus } from '../src/controllers/analyticsController.js';
 
 /*
  * Blackout groups (operators' rules, 2026-10-02): lanterns that send a power
  * cut (E2) while their timetable says ON, within 60 s of each other, at least
  * 3 on one gateway, each within 100 m of another, are one blackout group.
+ * Since 4 Nov (user) "within 100 m" is the map's cells: the same 45 m cell
+ * or one touching it.
  * The case behind it: 9 lanterns on SP_JRB and SP_SJRB, every morning at
  * 05:59, an hour before the 07:00 switch-off.
  */
 const MYT = (date, time) => Date.parse(`${date}T${time}+08:00`);
 const DEFAULT_WINDOW = { onMinute: 19 * 60, offMinute: 7 * 60 };
 
-test('a power cut is unexpected only while the timetable says ON, until 5 minutes before switch-off', () => {
+// User, 4 Nov: "anything before 07:00 is a power cut" -- until then the last
+// 5 minutes were left out, and the 9 lanterns' cut, now at 06:59, formed no group.
+test('a power cut is unexpected while the timetable says ON, right up to the switch-off', () => {
   const at = (time) => isUnexpectedCut(MYT('2026-10-02', time), DEFAULT_WINDOW);
   assert.equal(at('05:59:48'), true, 'the 9 lanterns, an hour early');
   assert.equal(at('23:00:00'), true);
   assert.equal(at('19:01:00'), true, 'just after switch-on');
   assert.equal(at('06:54:00'), true);
-  assert.equal(at('06:56:00'), false, 'within 5 minutes of 07:00: a pillar timer running fast');
-  assert.equal(at('07:00:17'), false, 'the scheduled switch-off');
+  assert.equal(at('06:59:00'), true, 'the 9 lanterns on 4 Nov, a minute early');
+  assert.equal(at('06:59:59'), true);
+  assert.equal(at('07:00:00'), false, 'the scheduled switch-off');
+  assert.equal(at('07:00:17'), false);
   assert.equal(at('12:00:00'), false);
   assert.equal(at('18:59:00'), false, 'before switch-on');
 });
@@ -51,9 +58,10 @@ test("each node's own timetable decides", () => {
   );
   assert.equal(
     isUnexpectedCut(MYT('2026-10-02', '05:57:00'), later),
-    false,
-    'within 5 minutes of its 06:00 switch-off',
+    true,
+    'right up to its 06:00 switch-off',
   );
+  assert.equal(isUnexpectedCut(MYT('2026-10-02', '06:00:00'), later), false, 'its switch-off');
   assert.equal(isUnexpectedCut(MYT('2026-10-02', '05:50:00'), later), true);
   assert.equal(
     isUnexpectedCut(MYT('2026-10-02', '05:59:00'), { onMinute: null, offMinute: null }),
@@ -111,7 +119,6 @@ const nine = Array.from({ length: 9 }, (_, index) => ({
 test('the 9 form one group across both streets', () => {
   const group = clusterAround(nine[4], nine);
   assert.equal(group.length, 9);
-  assert.ok(distanceMeters(nine[0], nine[8]) < 150);
   const streets = streetCounts(group);
   assert.deepEqual(streets, [
     { group_id: 'SP_JRB', count: 5 },
@@ -133,6 +140,38 @@ test('not together: a lantern more than a minute later does not join', () => {
 test('not next to each other: a lantern 300 m away does not join', () => {
   const far = { ...nine[2], lat: nine[1].lat + 0.0027 };
   assert.equal(clusterAround(nine[0], [nine[0], nine[1], far]), null);
+});
+
+// A point `dx` metres east of the centre of map cell (q, r) (utils/mapHexGrid).
+const M_PER_DEG_LAT = 111320;
+const M_PER_DEG_LNG = 111320 * Math.cos((3.14 * Math.PI) / 180);
+const inCell = (q, r, dx = 0) => ({
+  lon: 101.4 + (45 * Math.sqrt(3) * (q + r / 2) + dx) / M_PER_DEG_LNG,
+  lat: 2.9 + (45 * 1.5 * r) / M_PER_DEG_LAT,
+});
+
+test('together means the same map cell or one touching it, not a distance', () => {
+  // 86 m apart, with a whole cell between theirs: not together (100 m was).
+  const [west, east] = [inCell(230, 300, 35), inCell(232, 300, -35)];
+  assert.deepEqual(mapHexCoordinates(west.lon, west.lat), [230, 300]);
+  assert.deepEqual(mapHexCoordinates(east.lon, east.lat), [232, 300]);
+  assert.equal(standTogether(west, east), false);
+  // 148 m apart in touching cells: together.
+  const [far, next] = [inCell(230, 300, -35), inCell(231, 300, 35)];
+  assert.deepEqual(mapHexCoordinates(next.lon, next.lat), [231, 300]);
+  assert.equal(standTogether(far, next), true);
+  // The same cell.
+  assert.equal(standTogether(west, inCell(230, 300, -20)), true);
+  // A group links through the cells in between.
+  const at = MYT('2026-11-04', '00:30:01');
+  const chain = [230, 231, 232].map((q, index) => ({
+    identityKey: `C${index}`,
+    groupId: 'SP_X',
+    cutMs: at + index * 1000,
+    ...inCell(q, 300),
+  }));
+  assert.equal(clusterAround(chain[0], chain).length, 3);
+  assert.equal(clusterAround(chain[0], [chain[0], chain[2], { ...chain[1], identityKey: 'C1', ...inCell(230, 302) }]), null);
 });
 
 test('without coordinates, only the same street links', () => {

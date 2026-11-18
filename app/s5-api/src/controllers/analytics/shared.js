@@ -831,12 +831,27 @@ const ANALYTICS_NODES_CTE = `
         upper(h.node_id) = upper(coalesce(d.node_id, ''))
         OR upper(h.node_id) = upper(coalesce(d.eui64, ''))
       )
+    -- The newest raw reading under either key: one backward index probe per
+    -- key (heartbeats_upper_node_created_idx), never an OR. The OR fetched and
+    -- sorted every reading the lantern ever sent -- 4,946 pages against 8 for
+    -- one device -- and once the disk was busy that held the Live overview for
+    -- minutes (user, 11 Nov 2026: "the live map keeps loading").
     LEFT JOIN LATERAL (
-      SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl
-      FROM heartbeats hb
-      WHERE upper(hb.node_id) = upper(coalesce(d.node_id, ''))
-         OR upper(hb.node_id) = upper(coalesce(d.eui64, ''))
-      ORDER BY hb.created_at DESC
+      SELECT k.zcd, k.ctrl_mode, k.lamp_ctrl
+      FROM (
+        (SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl, hb.created_at
+         FROM heartbeats hb
+         WHERE upper(hb.node_id) = upper(coalesce(d.node_id, ''))
+         ORDER BY hb.created_at DESC
+         LIMIT 1)
+        UNION ALL
+        (SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl, hb.created_at
+         FROM heartbeats hb
+         WHERE upper(hb.node_id) = upper(coalesce(d.eui64, ''))
+         ORDER BY hb.created_at DESC
+         LIMIT 1)
+      ) k
+      ORDER BY k.created_at DESC
       LIMIT 1
     ) raw_h ON true
     LEFT JOIN otbrs o ON o.otbr_id = d.otbr_id
@@ -911,12 +926,27 @@ const ANALYTICS_NODES_CTE = `
         upper(h.node_id) = upper(coalesce(o.eui64, ''))
         OR upper(h.node_id) = upper(coalesce(o.otbr_id, ''))
       )
+    -- The newest raw reading under either key: one backward index probe per
+    -- key (heartbeats_upper_node_created_idx), never an OR. The OR fetched and
+    -- sorted every reading the lantern ever sent -- 4,946 pages against 8 for
+    -- one device -- and once the disk was busy that held the Live overview for
+    -- minutes (user, 11 Nov 2026: "the live map keeps loading").
     LEFT JOIN LATERAL (
-      SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl
-      FROM heartbeats hb
-      WHERE upper(hb.node_id) = upper(coalesce(o.eui64, ''))
-         OR upper(hb.node_id) = upper(coalesce(o.otbr_id, ''))
-      ORDER BY hb.created_at DESC
+      SELECT k.zcd, k.ctrl_mode, k.lamp_ctrl
+      FROM (
+        (SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl, hb.created_at
+         FROM heartbeats hb
+         WHERE upper(hb.node_id) = upper(coalesce(o.eui64, ''))
+         ORDER BY hb.created_at DESC
+         LIMIT 1)
+        UNION ALL
+        (SELECT hb.zcd, hb.ctrl_mode, hb.lamp_ctrl, hb.created_at
+         FROM heartbeats hb
+         WHERE upper(hb.node_id) = upper(coalesce(o.otbr_id, ''))
+         ORDER BY hb.created_at DESC
+         LIMIT 1)
+      ) k
+      ORDER BY k.created_at DESC
       LIMIT 1
     ) raw_h ON true
     LEFT JOIN LATERAL (
@@ -1088,6 +1118,23 @@ function isUsableObservationTime(updateMs, nowMs = Date.now()) {
   return Number.isFinite(updateMs) && !isAheadOfClock(updateMs, nowMs);
 }
 
+/*
+ * "Fresh telemetry" (user, 17 Nov 2026, replacing the 12 Nov "since 18:30"
+ * rule): a lantern counts when its last reading is less than 60 minutes old,
+ * at any time of day. Same one-hour window as the lantern's state check
+ * (isFreshObservationTime). Browser mirror: utils/lanternStatus.js
+ * isFreshTelemetry.
+ */
+const FRESH_TELEMETRY_WINDOW_MS = 60 * 60 * 1000;
+
+function freshTelemetrySinceMs(nowMs = Date.now()) {
+  return nowMs - FRESH_TELEMETRY_WINDOW_MS;
+}
+
+function isFreshTelemetryTime(updateMs, nowMs = Date.now()) {
+  return isUsableObservationTime(updateMs, nowMs) && updateMs > freshTelemetrySinceMs(nowMs);
+}
+
 function isFreshObservationTime(updateMs, nowMs = Date.now()) {
   return (
     isUsableObservationTime(updateMs, nowMs) &&
@@ -1125,6 +1172,8 @@ export {
   hoursBetween,
   isActualLanternOn,
   isFreshObservationTime,
+  isFreshTelemetryTime,
+  freshTelemetrySinceMs,
   isLanternOperationWindow,
   issueDetailFor,
   isUsableObservationTime,

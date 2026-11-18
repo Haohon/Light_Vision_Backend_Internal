@@ -43,6 +43,10 @@ export const LIFECYCLE_OF_REPORT = Object.freeze({
   node_issue: 'PROJECT',
   decommissioned: 'DECOMMISSIONED',
 });
+// Every device fault the system detects is the lantern's (user rule 6 Nov
+// 2026, "all blame to lantern fault"): the controller's rules count under
+// Lantern fault too, and Node fault holds only what an operator reported by
+// hand (facts.fieldIssue, fieldIssueTypes.js). Node degraded keeps its row.
 const LANTERN_RULES = new Set(['R08', 'R09', 'R14']);
 const NODE_RULES = new Set(['R04', 'R06', 'R07', 'R16', 'R17', 'R18', 'R19', 'R20']);
 // Node degraded (user, 27 Oct): the node reported a failed command while its
@@ -82,8 +86,22 @@ export function manualCommandOfReading(reading = {}) {
  *   underVoltage     R10 standing at the hour's end
  *   lateMinutes      late power ON minutes that evening, or null
  *   newlyInstalled   within the highlight period then
+ *   fieldIssue       an issue an operator reported by hand, open then
+ *                    ({ section, row }, fieldIssueTypes.js) or null
  */
-export function classifyHistoricalLantern(
+export function classifyHistoricalLantern(lantern = {}, facts = {}, options = {}) {
+  const verdict = classifyDetectedLantern(lantern, facts, options);
+  const issue = verdict.lifecycle ? null : facts.fieldIssue || null;
+  if (!issue) return { ...verdict, field_issue: null };
+  // The report wins its section over what was detected.
+  return {
+    ...verdict,
+    [issue.section]: issue.row,
+    field_issue: issue.row,
+  };
+}
+
+function classifyDetectedLantern(
   lantern = {},
   facts = {},
   { hideDiagnostics = false, controlProfiles = null, atMs = Date.now() } = {},
@@ -152,6 +170,8 @@ export function classifyHistoricalLantern(
     } else if (LANTERN_RULES.has(row.rule_id)) kind = 'LANTERN';
     else if (NODE_RULES.has(row.rule_id)) kind = 'NODE';
     else if (NODE_DEGRADED_RULES.has(row.rule_id)) kind = 'NODE_DEGRADED';
+    // Detected on the node, blamed on the lantern (6 Nov).
+    if (kind === 'NODE') kind = 'LANTERN';
     if (kind && (!deviceRule || priorityOf(row.rule_id) < priorityOf(deviceRule))) {
       device = kind;
       deviceRule = row.rule_id;
@@ -239,6 +259,9 @@ export function countHistoricalLanterns(entries = []) {
     if (verdict.device) counts.device[verdict.device] += 1;
     if (verdict.site) counts.site[verdict.site] += 1;
     if (verdict.site === 'GROUP_POWER_LOSS' && blackoutGroupId) groups.add(String(blackoutGroupId));
+    // Reported by hand: a group of its own.
+    else if (verdict.field_issue === 'GROUP_POWER_LOSS')
+      groups.add(`reported:${upper(lantern.identity_key)}`);
     if (verdict.site === 'LATE_POWER_ON')
       lateStreets.add(upper(lantern.group_id) || upper(lantern.identity_key));
     if (verdict.lifecycle) counts.lifecycle[verdict.lifecycle] += 1;
@@ -448,8 +471,8 @@ export function heardWithin48h(list = [], hourStartMs, hourEndMs) {
 }
 
 // Each identity's last reading of every hour of the night.
-export async function hourlyReadingsForNight(fromMs, toMs) {
-  const rows = await sequelize.query(
+async function queryHourlyReadings(fromMs, toMs) {
+  return sequelize.query(
     `
     SELECT DISTINCT ON (upper(identity_key), date_trunc('hour', source_timestamp))
            upper(identity_key) AS identity_key,
@@ -464,6 +487,44 @@ export async function hourlyReadingsForNight(fromMs, toMs) {
   `,
     { replacements: { from: new Date(fromMs), to: new Date(toMs) }, type: QueryTypes.SELECT },
   );
+}
+
+/*
+ * A settled night's hourly readings kept in the database (user, 11 Nov 2026:
+ * opening an old night in Historical took minutes after every restart). The
+ * query above reads the whole night's readings -- ~21 s cold on the HDD --
+ * and their answer never changes once the night is over and late Kafka
+ * readings have arrived (SETTLED_AFTER_MS). Kept as one compact row per
+ * window; a failure only means the query runs as before.
+ */
+const HOURLY_STORE = 'historical_hourly_readings';
+const SETTLED_AFTER_MS = 6 * 60 * 60 * 1000;
+let hourlyStoreReady = null;
+function ensureHourlyStore() {
+  if (!hourlyStoreReady) {
+    hourlyStoreReady = sequelize
+      .query(
+        `CREATE TABLE IF NOT EXISTS ${HOURLY_STORE} (
+           from_ms bigint NOT NULL,
+           to_ms bigint NOT NULL,
+           kept_at timestamptz NOT NULL DEFAULT now(),
+           rows jsonb NOT NULL,
+           PRIMARY KEY (from_ms, to_ms)
+         )`,
+      )
+      .then(
+        () => true,
+        (error) => {
+          console.warn('[historical] hourly readings store unavailable:', error.message);
+          hourlyStoreReady = null;
+          return false;
+        },
+      );
+  }
+  return hourlyStoreReady;
+}
+
+const toByHour = (rows) => {
   const byHour = new Map();
   for (const row of rows) {
     const hourMs = new Date(row.bucket).getTime();
@@ -472,6 +533,52 @@ export async function hourlyReadingsForNight(fromMs, toMs) {
     byHour.set(hourMs, readings);
   }
   return byHour;
+};
+
+export async function hourlyReadingsForNight(fromMs, toMs, { nowMs = Date.now() } = {}) {
+  const settled = toMs <= nowMs - SETTLED_AFTER_MS;
+  if (settled && (await ensureHourlyStore())) {
+    try {
+      const [kept] = await sequelize.query(
+        `SELECT rows FROM ${HOURLY_STORE} WHERE from_ms = :fromMs AND to_ms = :toMs`,
+        { replacements: { fromMs, toMs }, type: QueryTypes.SELECT },
+      );
+      if (kept?.rows) {
+        // [identity, bucket ms, reading ms, power_w, ctrl_mode, lamp_ctrl]
+        return toByHour(
+          kept.rows.map(([identity, bucketMs, readingMs, powerW, ctrlMode, lampCtrl]) => ({
+            identity_key: identity,
+            bucket: new Date(bucketMs),
+            source_timestamp: new Date(readingMs),
+            power_w: powerW,
+            ctrl_mode: ctrlMode,
+            lamp_ctrl: lampCtrl,
+          })),
+        );
+      }
+    } catch (error) {
+      console.warn('[historical] kept hourly readings unreadable:', error.message);
+    }
+  }
+  const rows = await queryHourlyReadings(fromMs, toMs);
+  if (settled && (await ensureHourlyStore())) {
+    const compact = rows.map((row) => [
+      row.identity_key,
+      new Date(row.bucket).getTime(),
+      new Date(row.source_timestamp).getTime(),
+      row.power_w ?? null,
+      row.ctrl_mode ?? null,
+      row.lamp_ctrl ?? null,
+    ]);
+    sequelize
+      .query(
+        `INSERT INTO ${HOURLY_STORE} (from_ms, to_ms, rows) VALUES (:fromMs, :toMs, CAST(:rows AS jsonb))
+         ON CONFLICT (from_ms, to_ms) DO NOTHING`,
+        { replacements: { fromMs, toMs, rows: JSON.stringify(compact) } },
+      )
+      .catch((error) => console.warn('[historical] hourly readings not kept:', error.message));
+  }
+  return toByHour(rows);
 }
 
 // Each identity's last reading of every quarter hour of the night, for the

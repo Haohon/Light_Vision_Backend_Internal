@@ -48,6 +48,7 @@ import { activeDecision } from './streetlightRulePersistenceService.js';
 import { resolveSwitchWindow } from './nodeSwitchWindowService.js';
 import { cycleAt, currentSensorHistory } from './lanternStateService.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
+import { holdsLead } from '../runtime/leadership.js';
 
 const CANONICAL = 'CANONICAL_HEARTBEAT_V1';
 export const RULESET_EVIDENCE_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -301,14 +302,13 @@ export async function rebuildRuleState(
 }
 
 // After commit: the lantern's alerts and stored health, as a reading leaves them.
-export async function settleRebuiltLantern(result, { now = new Date(), io = null } = {}) {
+export async function settleRebuiltLantern(result, { now = new Date() } = {}) {
   if (!result) return;
   const { syncNodeAlert } = await import('./streetlightLiveEvaluationService.js');
   await syncNodeAlert(
     { node_id: result.node_id, lantern_id: result.identity_key, group_id: result.group_id },
     { ...result.decision, active_rule_id: result.after },
     now,
-    io,
   ).catch((error) =>
     console.warn('[ruleset] alert sync failed:', result.identity_key, error.message),
   );
@@ -402,7 +402,6 @@ let lastResult = null;
 export async function reconcileRuleset({
   apply = true,
   now = new Date(),
-  io = null,
   identities = null,
 } = {}) {
   if (running) return running;
@@ -450,7 +449,7 @@ export async function reconcileRuleset({
           if (summary.examples[change].length < 4)
             summary.examples[change].push(result.identity_key);
         } else summary.unchanged += 1;
-        if (apply) await settleRebuiltLantern(result, { now, io });
+        if (apply) await settleRebuiltLantern(result, { now });
       } catch (error) {
         summary.failures += 1;
         if (summary.failures <= 5) console.warn('[ruleset] rebuild failed:', key, error.message);
@@ -487,12 +486,14 @@ export async function rulesetStatus() {
 let statusCache = null;
 export const cachedRulesetStatus = () => statusCache;
 
-export function startRulesetReconciliation({ io = null } = {}) {
+export function startRulesetReconciliation() {
   const run = async () => {
+    // Only the copy holding the lead (runtime/leadership.js).
+    if (!holdsLead()) return;
     try {
       const behind = await countStatesOnOlderRulesets();
       if (behind > 0) {
-        const summary = await reconcileRuleset({ apply: true, io });
+        const summary = await reconcileRuleset({ apply: true });
         console.log(
           `[ruleset] ${RULESET_VERSION}: rebuilt ${summary.rebuilt}, cleared ${summary.cleared}, changed ${summary.changed}, ` +
             `orphan alerts ${summary.orphan_alerts}, alerts refreshed ${summary.alerts_refreshed}, failures ${summary.failures} (${summary.duration_ms} ms)`,

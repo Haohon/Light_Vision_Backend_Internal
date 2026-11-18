@@ -54,8 +54,8 @@ test('7D69: told ON, 0/0/0, dark at 9 W and 0.101 A -- a lantern fault by layer 
   );
   assert.equal(
     judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 1.2, irms: 0.01 }).primary_rule_id,
-    'R17',
-    'no load at all: the lamp failed to turn on',
+    'R01',
+    'no load at all: a normal OFF since 6 Nov (R17 disabled)',
   );
 });
 
@@ -89,19 +89,27 @@ test('Node Degraded is a warning on the node, not a fault, and never a ticket ru
   }
 });
 
-test('a lamp that never turned on, seen lit, clears; dark again, it is back', async () => {
+test('a lantern fault seen lit clears; dark again it is back; under 5 W never a fault', async () => {
   const { reduceStreetlightLifecycle } = await import('../src/services/streetlightRuleEngine.js');
-  const dark = judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 1.2, irms: 0.01 });
+  const dark = judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 8, irms: 0.06 });
   const lit = judge('23:00', 'ON', { lamp_ctrl: 1, power_w: 192.8, irms: 0.807 });
   const held = reduceStreetlightLifecycle({}, dark);
-  assert.equal(held.active_rule_id, 'R17');
+  assert.equal(held.active_rule_id, 'R08');
   const cleared = reduceStreetlightLifecycle(held, lit);
-  assert.equal(cleared.active_rule_id, null, 'the lit lamp ends R17');
+  assert.equal(cleared.active_rule_id, null, 'the lit lamp ends it');
   const heldAgain = reduceStreetlightLifecycle(
     cleared,
-    judge('23:30', 'ON', { lamp_ctrl: 1, power_w: 1.2, irms: 0.01 }),
+    judge('23:30', 'ON', { lamp_ctrl: 1, power_w: 8, irms: 0.06 }),
   );
-  assert.equal(heldAgain.active_rule_id, 'R17');
+  assert.equal(heldAgain.active_rule_id, 'R08');
+  // Under 5 W, with or without current: a normal OFF, never R17 (6 Nov).
+  for (const values of [
+    { power_w: 1.2, irms: 0.01 },
+    { power_w: 3, irms: 0.06 },
+  ]) {
+    const none = reduceStreetlightLifecycle({}, judge('22:00', 'ON', { lamp_ctrl: 1, ...values }));
+    assert.equal(none.active_rule_id, null, JSON.stringify(values));
+  }
 });
 
 test('a bit reading OK lets the lamp be judged: 1/1/1 lit is normal', () => {

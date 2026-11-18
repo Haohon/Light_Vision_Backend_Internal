@@ -9,7 +9,7 @@ import { saveCommissionLog } from './commissionLogService.js';
 import { queryStatusSummaryForAliases } from './heartbeatStatusSummaryService.js';
 import { handleOtaStatusMessage } from './otaRolloutService.js';
 import { saveKwhReport } from './kwhReportService.js';
-import { saveDeviceEventFromTilt } from './deviceEventService.js';
+import { normalizeTiltEventPayload } from './tiltEventPayload.js';
 import {
   buildTiltAlertKey,
   evaluateTiltAlertPolicy,
@@ -1108,7 +1108,7 @@ async function upsertLatestHeartbeatFromMqtt({ device, eui64, heartbeat, ackCode
       node_id: fkNodeId,
       group_id: device.group_id || null,
     },
-    { io, now: new Date(tsMs) },
+    { now: new Date(tsMs) },
   );
 
   await LatestHeartbeat.upsert({
@@ -1888,7 +1888,7 @@ async function handleOtbrSelfHeartbeat({ topic, msgStr, io }) {
         node_id: identity.otbr.eui64 || null,
         group_id: identity.otbr.group_id || null,
       },
-      { io, now: seenAt },
+      { now: seenAt },
     );
     Object.assign(operationalState, powerState);
 
@@ -2519,8 +2519,7 @@ function logTiltAccepted(eventForUi = {}, topicFamily = null) {
     `[MQTT][TILT][ACCEPTED][SENSOR] angle=${formatNumberUnit(eventForUi.tilt_angle_deg, 'deg', 2)} ` +
       `roll=${formatNumberUnit(eventForUi.roll_deg, 'deg', 2)} pitch=${formatNumberUnit(eventForUi.pitch_deg, 'deg', 2)} ` +
       `mag=${formatNumberUnit(eventForUi.mag_mg, 'mg')} active_events=${eventForUi.active_events ?? '-'} ` +
-      `latched_events=${eventForUi.latched_events ?? '-'} alert=${eventForUi.alert_required ? 1 : 0} ` +
-      `notification=${eventForUi.notification_required ? 1 : 0}`,
+      `latched_events=${eventForUi.latched_events ?? '-'} alert=${eventForUi.alert_required ? 1 : 0}`,
   );
 }
 
@@ -2613,7 +2612,6 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
     state: alarmActive ? 'active' : 'cleared',
     severity,
     alert_required: alarmActive,
-    notification_required: true,
     msg_id: toFiniteNumber(payload.msg_id),
     seq: toFiniteNumber(payload.seq),
 
@@ -2670,11 +2668,6 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
       io.emit('unknown_snode_tilt_alarm', {
         ...normalizedEvent,
         reason: 'device_not_registered',
-      });
-
-      io.emit('snode_tilt_alarm_update', {
-        ...normalizedEvent,
-        device_known: false,
       });
 
       return;
@@ -2759,24 +2752,21 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
       update_scope: 'device',
     };
 
-    const persistedEvent = await saveDeviceEventFromTilt(eventForUi, topic, topicParts);
-    const alertPolicy = evaluateTiltAlertPolicy(persistedEvent);
+    const tiltEvent = normalizeTiltEventPayload(eventForUi, topic, topicParts);
+    const alertPolicy = evaluateTiltAlertPolicy(tiltEvent);
     const lifecycleKey = buildTiltAlertKey(
-      persistedEvent.eui64 || persistedEvent.ftd_eui64,
-      persistedEvent.event_code,
+      tiltEvent.eui64 || tiltEvent.ftd_eui64,
+      tiltEvent.event_code,
     );
     console.log(
-      `DEVICE_EVENT|action=create|id=${persistedEvent.id || '-'}|key=${lifecycleKey || '-'}|` +
-        `eui64=${persistedEvent.eui64 || '-'}|event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|` +
-        `state=${alertPolicy.normalizedState || persistedEvent.state || '-'}`,
+      `DEVICE_EVENT|action=receive|key=${lifecycleKey || '-'}|` +
+        `eui64=${tiltEvent.eui64 || '-'}|event_code=${alertPolicy.normalizedEventCode || tiltEvent.event_code || 'general'}|` +
+        `state=${alertPolicy.normalizedState || tiltEvent.state || '-'}`,
     );
-
-    io.emit('device_event_update', persistedEvent);
-    io.emit('snode_tilt_alarm_update', persistedEvent);
 
     if (alertPolicy.normalizedState === 'cleared') {
       const alertResult = await upsertOrResolveTiltAlert({
-        event: persistedEvent,
+        event: tiltEvent,
         payload: normalizedEvent.raw_payload,
       });
 
@@ -2785,16 +2775,15 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
           `DEVICE_ALERT|action=resolve|id=${alertResult.alert.id || '-'}|key=${alertResult.alert.alert_key || '-'}|` +
             `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}`,
         );
-        io.emit('device_alert_resolved', alertResult.alert);
       } else {
         console.log(
-          `DEVICE_ALERT|action=clear_noop|key=${lifecycleKey || '-'}|eui64=${persistedEvent.eui64 || '-'}|` +
-            `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=no_active_alert`,
+          `DEVICE_ALERT|action=clear_noop|key=${lifecycleKey || '-'}|eui64=${tiltEvent.eui64 || '-'}|` +
+            `event_code=${alertPolicy.normalizedEventCode || tiltEvent.event_code || 'general'}|reason=no_active_alert`,
         );
       }
     } else if (alertPolicy.alertEligible) {
       const alertResult = await upsertOrResolveTiltAlert({
-        event: persistedEvent,
+        event: tiltEvent,
         payload: normalizedEvent.raw_payload,
       });
 
@@ -2813,17 +2802,16 @@ async function handleSnodeTiltAlarm(topic, msgStr, io) {
             `eui64=${alertResult.alert.eui64 || '-'}|event_code=${alertResult.alert.event_code || 'general'}|status=${alertResult.alert.status || '-'}` +
             ackReset,
         );
-        io.emit('device_alert_update', alertResult.alert);
       }
     } else {
       console.log(
-        `DEVICE_ALERT|action=suppress|key=${lifecycleKey || '-'}|eui64=${persistedEvent.eui64 || '-'}|` +
-          `event_code=${alertPolicy.normalizedEventCode || persistedEvent.event_code || 'general'}|reason=${alertPolicy.reason || 'not_actionable'}` +
-          tiltPolicyLogMetrics(persistedEvent, alertPolicy),
+        `DEVICE_ALERT|action=suppress|key=${lifecycleKey || '-'}|eui64=${tiltEvent.eui64 || '-'}|` +
+          `event_code=${alertPolicy.normalizedEventCode || tiltEvent.event_code || 'general'}|reason=${alertPolicy.reason || 'not_actionable'}` +
+          tiltPolicyLogMetrics(tiltEvent, alertPolicy),
       );
     }
 
-    logTiltAccepted(persistedEvent, topicParts.topic_family);
+    logTiltAccepted(tiltEvent, topicParts.topic_family);
   } catch (err) {
     console.error('[MQTT][TILT] Failed to handle tilt_alarm:', err.message);
   }
@@ -3727,7 +3715,7 @@ export function setupMQTT(io) {
 
       /*
        * Node-OTBR relayed Node-FTD tilt alarm.
-       * This is separate from heartbeat so notification/event/alert UI can consume it cleanly.
+       * This is separate from heartbeat so the tilt alert path handles it on its own.
        */
       if (
         topic.startsWith('mainserver/tilt_alarm/') ||

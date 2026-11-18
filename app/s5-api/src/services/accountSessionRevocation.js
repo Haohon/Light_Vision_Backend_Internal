@@ -55,3 +55,22 @@ export async function revokeSession({ jti, exp, accountUserId = null }) {
   // Rows past their token's expiry are never consulted again.
   await AccountRevokedToken.destroy({ where: { expires_at: { [Op.lte]: new Date() } } });
 }
+
+/*
+ * Read the table again, keeping what is already held (16 Nov 2026). During a
+ * zero-downtime deploy two API copies run side by side for a few seconds
+ * (runtime/leadership.js): a sign-out the stopping copy handles in that time
+ * is in the table but not in the new copy's memory. The new copy reads the
+ * table again when it takes over and once more after the old one has gone.
+ */
+export async function reloadRevokedSessions() {
+  const rows = await AccountRevokedToken.findAll({
+    where: { expires_at: { [Op.gt]: new Date() } },
+    attributes: ['jti', 'expires_at'],
+    raw: true,
+  });
+  const next = new Map(rows.map((row) => [row.jti, new Date(row.expires_at).getTime()]));
+  for (const [jti, expiresAt] of revoked || []) if (!next.has(jti)) next.set(jti, expiresAt);
+  revoked = next;
+  return revoked.size;
+}

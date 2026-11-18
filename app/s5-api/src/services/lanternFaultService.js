@@ -4,7 +4,6 @@ import InventoryAsset from '../models/InventoryAsset.js';
 import LanternCommandExpectation from '../models/LanternCommandExpectation.js';
 import LanternFaultState from '../models/LanternFaultState.js';
 import LanternModel from '../models/LanternModel.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import { getExpectedProfileState } from './timeProfileJobService.js';
 import {
   classifyLanternFault,
@@ -138,7 +137,7 @@ function alertPayload(identity, code, classification, now, active) {
   };
 }
 
-async function activateAlert(identity, code, classification, now, io) {
+async function activateAlert(identity, code, classification, now) {
   const alertKey = `lantern_fault:${identity.identity_key}:${code}`;
   const payload = alertPayload(identity, code, classification, now, true);
   const [alert] = await DeviceAlert.findOrCreate({
@@ -162,10 +161,9 @@ async function activateAlert(identity, code, classification, now, io) {
     acknowledged_by: reopening ? null : alert.acknowledged_by,
     count: Number(alert.count || 0) + 1,
   });
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
 }
 
-async function resolveAlert(identity, code, classification, now, io) {
+async function resolveAlert(identity, code, classification, now) {
   if (!code) return;
   const alert = await DeviceAlert.findOne({
     where: { alert_key: `lantern_fault:${identity.identity_key}:${code}` },
@@ -177,12 +175,11 @@ async function resolveAlert(identity, code, classification, now, io) {
     resolved_at: now,
     resolved_by: 'system',
   });
-  io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
 }
 
 export async function evaluateAndPersistLanternFault(
   values = {},
-  { io = null, now = new Date() } = {},
+  { now = new Date() } = {},
 ) {
   const identityKey = canonicalLanternIdentity(values);
   if (!identityKey) throw new Error('Lantern identity is required');
@@ -223,11 +220,11 @@ export async function evaluateAndPersistLanternFault(
     ? { ...state.get({ plain: true }), action: 'held', activate_code: null, resolve_code: null }
     : nextFaultLifecycle(state.get({ plain: true }), classification);
   if (transition.resolve_code)
-    await resolveAlert(identity, transition.resolve_code, classification, now, io);
+    await resolveAlert(identity, transition.resolve_code, classification, now);
   if (transition.activate_code)
-    await activateAlert(identity, transition.activate_code, classification, now, io);
+    await activateAlert(identity, transition.activate_code, classification, now);
   if (transition.action === 'updated' && transition.active_code) {
-    await activateAlert(identity, transition.active_code, classification, now, io);
+    await activateAlert(identity, transition.active_code, classification, now);
   }
   await state.update({
     ...stateIdentity,

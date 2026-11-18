@@ -5,6 +5,7 @@
  * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
  * still exports every name it did, so its importers are unchanged.
  */
+import { fieldIssueOf } from '../../services/fieldIssueTypes.js';
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';
 import {
@@ -16,7 +17,11 @@ import {
   controllerOutputsKey,
   isControllerHoldingLampOff,
 } from '../../services/lampFaultNodeOutputs.js';
-import { clearAtMs, latePowerOnVerdictsFor } from '../../services/latePowerOnService.js';
+import {
+  countFromMs,
+  countsAsLate,
+  latePowerOnVerdictsFor,
+} from '../../services/latePowerOnService.js';
 import {
   installationOf,
   loadInstalledAssets,
@@ -38,6 +43,17 @@ import {
   reportOpenAt,
   underVoltageEventsForNight,
 } from '../../services/historicalAreaStateService.js';
+import { withoutReplacedEntries } from '../../services/replacedRegisterEntries.js';
+import {
+  isQuietForFill,
+  readStoredHourRows,
+  readStoredNight,
+  saveStoredHourRows,
+  saveStoredNight,
+  storedHourStarts,
+  storedNightDates,
+  storeLogicOf,
+} from '../../services/historicalNightStore.js';
 import { historicalWindowOf } from '../../utils/historicalWindow.js';
 import {
   controlTargetAt,
@@ -61,6 +77,7 @@ import {
   nightOperationWindowForDate,
   normalizeParlimenFilter,
 } from './shared.js';
+import { holdsLead } from '../../runtime/leadership.js';
 
 // ---------------------------------------------------------------------------
 // Historical issue-map endpoint
@@ -199,12 +216,20 @@ async function historicalBlackoutGroups(from, to) {
  * the live map (lampFaultNodeOutputs.isControllerHoldingLampOff). Its
  * `node_outputs` is stamped by withHistoricalControllerOutputs.
  */
+// Every fault detected on a node is the lantern's (user rule 6 Nov 2026, "all
+// blame to lantern fault"): the controller's and the sensors' rules are
+// counted and drawn as LANTERN_FAULT, as on the live map. The voltage sensor
+// reading 0 V (R05) and the failed-result-bit rules keep Node degraded.
+const NODE_DEGRADED_RULE_IDS = new Set(['R05', 'R21', 'R22']);
 function historicalV2StatusForRow(row = {}) {
   const ruleId = String(row.night_outcome_rule_id || row.rule_id || '')
     .trim()
     .toUpperCase();
-  if (ruleId === 'R08' && isControllerHoldingLampOff(row.node_outputs)) return 'NODE_FAULT';
-  return historicalV2StatusForRule(ruleId);
+  if (ruleId === 'R08' && isControllerHoldingLampOff(row.node_outputs)) return 'LANTERN_FAULT';
+  const status = historicalV2StatusForRule(ruleId);
+  if ((status === 'NODE_FAULT' || status === 'SENSOR_FAULT') && !NODE_DEGRADED_RULE_IDS.has(ruleId))
+    return 'LANTERN_FAULT';
+  return status;
 }
 
 const isR08Row = (row) =>
@@ -474,7 +499,9 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  *   (a) a V2 ACTIVATED transition stamped inside the hour -- the fault began
  *       here;
  *   (b) a fault that was already ACTIVE when the hour opened and was still
- *       unresolved when it closed, on a lantern that reported inside the hour.
+ *       unresolved when it closed, on a lantern that reported since this
+ *       night's 19:00 (night hours) or inside the hour (08:00-18:59); see
+ *       historicalCarryFromMs.
  *
  * (b) is the half this used to be missing, and its absence was visible: an R12
  * power loss that latched at 19:00 and was still being re-confirmed by a
@@ -483,19 +510,48 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  * the same lantern read "R12 - Power loss - ACTIVE, ongoing since 19:00".
  * An hour is a state of the network, not a list of the minute's new alarms.
  *
- * The reporting probe is what keeps (b) honest, and it is the whole reason
- * this is not simply "every unresolved activation". A lantern that has gone
- * silent carries its last known fault in the event log forever; counting that
- * would put a fault on the map for an hour in which nobody observed anything.
- * So a carried-in fault has to be backed by an observation the engine actually
- * ingested in that hour. The probe applies to (b) ONLY, which makes this
- * strictly additive: nothing the activation window already counted can be
- * removed by it.
+ * Until 17 Nov 2026 (b) also needed a reading INSIDE the hour, so a lantern
+ * that went silent after its fault dropped off every later hour of the night
+ * (7360: R08 re-confirmed at 23:42, absent at 00:00). The user's rule: through
+ * the night a lantern keeps its last state; by day only fresh heartbeats count.
  *
  * Still true, and still the point of the "v2" in the name: no raw SELMOS
  * status or voltage reading may manufacture a fault. Every row here is a V2
  * rule activation the engine persisted.
  */
+/*
+ * When a silent lantern keeps its last fault (user, 17 Nov 2026).
+ *
+ *  - Night, 19:00 to 07:59 Malaysia time: a lantern keeps the last state its
+ *    heartbeats showed TONIGHT. A fault carried into an hour needs a reading
+ *    since this night's 19:00 and must not have been resolved since; e.g. an
+ *    R08 re-confirmed at 23:42 still shows at 00:00 with nothing heard then.
+ *  - Day, 08:00 to 18:59: no carrying. A fault shows only on a lantern that
+ *    reported inside that hour, so the day is judged on fresh heartbeats.
+ *
+ * At 19:00 the carry starts again from nothing: last night's faults need a
+ * heartbeat from the new night before they count.
+ */
+const HISTORICAL_CARRY_NIGHT_FROM_HOUR = 19;
+const HISTORICAL_CARRY_NIGHT_TO_HOUR = 8;
+const HISTORICAL_MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+const HISTORICAL_DAY_MS = 24 * 60 * 60 * 1000;
+
+// The earliest reading that can keep a fault standing in the window that
+// starts at `fromMs`: this night's 19:00 at night, the window's own start by day.
+export function historicalCarryFromMs(fromMs) {
+  const local = fromMs + HISTORICAL_MYT_OFFSET_MS;
+  const hour = new Date(local).getUTCHours();
+  if (hour >= HISTORICAL_CARRY_NIGHT_TO_HOUR && hour < HISTORICAL_CARRY_NIGHT_FROM_HOUR) {
+    return fromMs;
+  }
+  let since =
+    Math.floor(local / HISTORICAL_DAY_MS) * HISTORICAL_DAY_MS +
+    HISTORICAL_CARRY_NIGHT_FROM_HOUR * 60 * 60 * 1000;
+  if (since > local) since -= HISTORICAL_DAY_MS;
+  return since - HISTORICAL_MYT_OFFSET_MS;
+}
+
 const HISTORICAL_V2_MAP_COUNT_SEMANTICS = 'hourly_v2_standing_or_activated_faults';
 
 /*
@@ -621,12 +677,11 @@ async function historicalV2EventsOutcomeRows(
       ? new Date(new Date(to).getTime() - lookbackMs)
       : from;
 
-  // Still ACTIVE at the end of the window, and the lantern reported inside it.
-  //
-  // Probed on `source_timestamp`, the same clock the hour itself is measured
-  // on (see HISTORICAL_V2_OBSERVED_AT): the question is whether the lantern
-  // was reporting DURING that hour, not whether we happened to ingest
-  // something during it.
+  // Still ACTIVE at the end of the window, and the lantern reported between
+  // historicalCarryFromMs(from) and the window's end: since this night's 19:00
+  // at night, inside the window by day (user, 17 Nov 2026). Probed on
+  // `source_timestamp`, the clock the hour itself is measured on
+  // (HISTORICAL_V2_OBSERVED_AT).
   const carriedStanding = intersecting
     ? `OR coalesce(e.superseded_at, 'infinity'::timestamptz) > :from`
     : carryStanding
@@ -636,7 +691,7 @@ async function historicalV2EventsOutcomeRows(
           SELECT 1
           FROM canonical_node_observations o
           WHERE o.identity_key = e.identity_key
-            AND o.source_timestamp >= :from
+            AND o.source_timestamp >= :carryFrom
             AND o.source_timestamp <= :to
         )
       )`
@@ -758,6 +813,9 @@ async function historicalV2EventsOutcomeRows(
         from,
         to,
         eventsFrom,
+        ...(carryStanding && !intersecting
+          ? { carryFrom: new Date(historicalCarryFromMs(new Date(from).getTime())) }
+          : {}),
         ...(freshTelemetrySeconds
           ? { freshFrom: new Date(new Date(to).getTime() - freshTelemetrySeconds * 1000) }
           : {}),
@@ -815,6 +873,45 @@ const hourRowsCacheMaxOf = (ctx) =>
 
 const slimHourRow = ({ evidence, ...row }) => row;
 
+// The code a kept hour's rows came from (historicalNightStore.js).
+const HISTORICAL_HOUR_ROWS_STORE_LOGIC = storeLogicOf(historicalV2EventsOutcomeRows, slimHourRow);
+
+// A whole hour (not a 15/30-minute part), judged to its end, that ended over 6
+// hours ago: it no longer changes unless re-judged, so its rows are kept.
+function isKeepableHour(ctx, snapshotAsOf) {
+  if (ctx?.span && ctx.span < 60) return false;
+  if (snapshotAsOf.getTime() < ctx.snapshotAt.getTime()) return false;
+  return Date.now() - ctx.snapshotAt.getTime() > HISTORICAL_SETTLED_AFTER_MS;
+}
+
+async function keptOrBuiltHourRows(ctx, snapshotAsOf) {
+  const keepable = isKeepableHour(ctx, snapshotAsOf);
+  const builtAt = new Date(Date.now() - 60_000);
+  const key = { hourStart: ctx.hourStart, snapshotAt: ctx.snapshotAt };
+  if (keepable) {
+    const kept = await readStoredHourRows({
+      ...key,
+      logic: HISTORICAL_HOUR_ROWS_STORE_LOGIC,
+    }).catch((error) => {
+      console.warn('[historical-store] hour rows unreadable:', error.message);
+      return null;
+    });
+    if (kept) return kept;
+  }
+  const rows = (
+    await historicalV2EventsOutcomeRows(ctx.hourStart, snapshotAsOf, {
+      includeLocations: true,
+      carryStanding: true,
+    })
+  ).map(slimHourRow);
+  if (keepable) {
+    saveStoredHourRows({ ...key, logic: HISTORICAL_HOUR_ROWS_STORE_LOGIC, builtAt, rows }).catch(
+      (error) => console.warn('[historical-store] hour rows not kept:', error.message),
+    );
+  }
+  return rows;
+}
+
 function historicalV2HourRowsTtlMs(ctx, snapshotAsOf) {
   if (snapshotAsOf.getTime() < ctx.snapshotAt.getTime()) return HISTORICAL_V2_ROWS_TTL_TODAY_MS;
   return Date.now() - ctx.snapshotAt.getTime() > HISTORICAL_SETTLED_AFTER_MS
@@ -825,12 +922,8 @@ function historicalV2HourRowsTtlMs(ctx, snapshotAsOf) {
 function refreshHistoricalV2HourRows(ctx, snapshotAsOf, cacheKey) {
   const pending = historicalV2HourRowsInFlight.get(cacheKey);
   if (pending) return pending;
-  const build = historicalV2EventsOutcomeRows(ctx.hourStart, snapshotAsOf, {
-    includeLocations: true,
-    carryStanding: true,
-  })
-    .then((rows) => {
-      const slim = rows.map(slimHourRow);
+  const build = keptOrBuiltHourRows(ctx, snapshotAsOf)
+    .then((slim) => {
       const ttl = historicalV2HourRowsTtlMs(ctx, snapshotAsOf);
       const cache = hourRowsCacheOf(ctx);
       cache.delete(cacheKey);
@@ -1149,8 +1242,9 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
     WITH hours AS (
       SELECT * FROM unnest(
         ARRAY[:hourStarts]::timestamptz[],
-        ARRAY[:hourEnds]::timestamptz[]
-      ) AS h(h_start, h_end)
+        ARRAY[:hourEnds]::timestamptz[],
+        ARRAY[:carryFroms]::timestamptz[]
+      ) AS h(h_start, h_end, carry_from)
     ),
     window_events AS (
       SELECT e.identity_key, e.rule_id, e.transition, e.id,
@@ -1174,29 +1268,6 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
         -- HISTORICAL_V2_FAULT_RULES and the map's query.
         AND rule_id IN ('R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17', 'R18', 'R19', 'R20')
     ),
-    -- Which lanterns the engine actually ingested something from, per hour.
-    -- received_at, not source_timestamp: see the note on the map's probe.
-    --
-    -- MATERIALIZED is load-bearing, not a hint. This CTE is referenced once,
-    -- so Postgres inlines it by default -- and inlined into the carried-in
-    -- branch below it became a per-candidate-row re-run of the whole
-    -- hours x observations join: 82s for one day's trend against 1.4s
-    -- materialized.
-    --
-    -- The constant day bounds are load-bearing too. They are implied by the
-    -- join, but the planner cannot see through unnest(), so without them it
-    -- parallel-seq-scanned all 11GB of observations on every call (~0.7s
-    -- and ~330MB of index reads with them). Those scans evicted the page
-    -- cache and saturated the disk: the 2026-09-25 afternoon VM stalls.
-    reported AS MATERIALIZED (
-      SELECT DISTINCT h.h_start, o.identity_key
-      FROM hours h
-      JOIN canonical_node_observations o
-        ON o.source_timestamp >= h.h_start
-       AND o.source_timestamp <= h.h_end
-      WHERE o.source_timestamp >= :dayStart
-        AND o.source_timestamp <= :dayEnd
-    ),
     -- The two halves of the measure, kept apart so each is a plain join the
     -- planner can hash rather than one OR it has to evaluate row by row.
     -- UNION, not UNION ALL: a fault that both started in an hour and was
@@ -1210,7 +1281,10 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
        AND a.observed_at <= h.h_end
       UNION
       -- (b) already standing when the hour opened, still unresolved at its
-      -- close, and the lantern reported inside it.
+      -- close, and the lantern reported between the hour's carry_from and its
+      -- close (historicalCarryFromMs: this night's 19:00 at night, the hour's
+      -- own start by day). One index probe per candidate on
+      -- (identity_key, source_timestamp), the map's own condition.
       SELECT h.h_start, a.identity_key, a.rule_id
       FROM hours h
       JOIN activations a
@@ -1220,9 +1294,13 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
        -- later hour count faults the map itself excludes.
        AND a.observed_at >= h.h_start - CAST(:lookbackDays AS int) * interval '1 day'
        AND coalesce(a.superseded_at, 'infinity'::timestamptz) > h.h_end
-      JOIN reported r
-        ON r.h_start = h.h_start
-       AND r.identity_key = a.identity_key
+      WHERE EXISTS (
+        SELECT 1
+        FROM canonical_node_observations o
+        WHERE o.identity_key = a.identity_key
+          AND o.source_timestamp >= h.carry_from
+          AND o.source_timestamp <= h.h_end
+      )
     )${locationCte}
     SELECT i.h_start, i.identity_key, i.rule_id
     FROM issues i
@@ -1236,6 +1314,9 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
         dayEnd,
         hourStarts: windows.map((entry) => entry.hourStart.toISOString()),
         hourEnds: windows.map((entry) => entry.snapshotAt.toISOString()),
+        carryFroms: windows.map((entry) =>
+          new Date(historicalCarryFromMs(entry.hourStart.getTime())).toISOString(),
+        ),
         lookbackDays: HISTORICAL_V2_STANDING_LOOKBACK_DAYS,
         ...(scoped ? { parlimen: normalizeParlimenFilter(parlimen) } : {}),
       },
@@ -1573,20 +1654,23 @@ function historicalNightWindows(opDate, now) {
   }).filter((window) => window.ctx && !window.ctx.isFuture && window.ctx.hourStart);
 }
 
-async function loadHistoricalNight(opDate) {
-  const now = new Date();
-  const windows = historicalNightWindows(opDate, now);
-  if (!windows.length) return { opDate, windows, finished: false };
-  const fromMs = windows[0].ctx.hourStart.getTime();
-  const toMs = Math.min(windows[windows.length - 1].ctx.snapshotAt.getTime(), now.getTime());
+/*
+ * A night's inputs that belong to the night itself -- its readings, faults,
+ * events and verdicts -- and so never change once it has settled (unless it is
+ * re-judged; see historicalNightStore.js). These are what a cold night spends
+ * its time on, and what is kept in the database for a settled night.
+ * `track.incomplete` is set when any of them fell back to an empty answer: such
+ * a night is drawn, as before, but never kept.
+ */
+async function loadHistoricalNightInputs(opDate, windows, fromMs, toMs, now, track) {
   const settled = (promise, fallback, label) =>
     promise.catch((error) => {
+      track.incomplete = true;
       console.warn(`[historical-night] ${label} unavailable:`, error.message);
       return fallback;
     });
   const evenings = [addDaysToMalaysiaDate(opDate, -1), opDate];
   const [
-    lanterns,
     heardHours,
     readingsByHour,
     underEvents,
@@ -1594,14 +1678,8 @@ async function loadHistoricalNight(opDate) {
     reports,
     issuesByHour,
     groups,
-    profiles,
-    states,
-    assets,
-    settings,
-    replacements,
     ...lateLists
   ] = await Promise.all([
-    loadAreaLanterns({}),
     readingHoursForNight(fromMs, toMs),
     hourlyReadingsForNight(fromMs, toMs),
     settled(underVoltageEventsForNight(fromMs, toMs), new Map(), 'under-voltage'),
@@ -1614,11 +1692,6 @@ async function loadHistoricalNight(opDate) {
       })),
     ),
     settled(historicalBlackoutGroups(new Date(fromMs), new Date(toMs)), [], 'blackout groups'),
-    settled(loadControlProfiles(), null, 'control profiles'),
-    settled(loadLanternStates(), new Map(), 'lantern states'),
-    settled(loadInstalledAssets(), new Map(), 'installed assets'),
-    settled(loadAssetLifecycleSettings(), null, 'lifecycle settings'),
-    settled(loadRecentReplacements(), new Map(), 'replacements'),
     ...evenings.map((evening) =>
       settled(latePowerOnVerdictsFor(evening), new Map(), 'late power ON'),
     ),
@@ -1636,20 +1709,130 @@ async function loadHistoricalNight(opDate) {
   const outputs = r08Pairs.length
     ? await settled(controllerOutputsAt(r08Pairs), new Map(), 'controller outputs')
     : new Map();
-  // Each evening's late lanterns: `minutes` from 21:00, `beforeClear` with the
-  // ones cleared at 21:00 too (latePowerOnService), for the hours before it.
+  return {
+    heardHours,
+    readingsByHour,
+    underEvents,
+    transitions,
+    reports,
+    issuesByHour,
+    groups,
+    outputs,
+    lateLists,
+  };
+}
+
+// What may legitimately change after the night (the register, profiles,
+// install dates, settings): read fresh every time, kept or not.
+function loadHistoricalNightCurrent() {
+  const settled = (promise, fallback, label) =>
+    promise.catch((error) => {
+      console.warn(`[historical-night] ${label} unavailable:`, error.message);
+      return fallback;
+    });
+  return Promise.all([
+    // A silent entry on a pole another node now reports from is not drawn
+    // (replacedRegisterEntries.js, 10 Nov).
+    loadAreaLanterns({}).then(withoutReplacedEntries),
+    settled(loadControlProfiles(), null, 'control profiles'),
+    settled(loadLanternStates(), new Map(), 'lantern states'),
+    settled(loadInstalledAssets(), new Map(), 'installed assets'),
+    settled(loadAssetLifecycleSettings(), null, 'lifecycle settings'),
+    settled(loadRecentReplacements(), new Map(), 'replacements'),
+  ]).then(([lanterns, profiles, states, assets, settings, replacements]) => ({
+    lanterns,
+    profiles,
+    states,
+    assets,
+    settings,
+    replacements,
+  }));
+}
+
+// The code a kept night's inputs came from (historicalNightStore.js).
+const HISTORICAL_NIGHT_STORE_LOGIC = storeLogicOf(
+  loadHistoricalNightInputs,
+  readingHoursForNight,
+  hourlyReadingsForNight,
+  underVoltageEventsForNight,
+  operatingTransitionsForNight,
+  fieldReportsForNight,
+  historicalV2IssuesByHourCached,
+  historicalV2IssuesByHour,
+  historicalBlackoutGroups,
+  latePowerOnVerdictsFor,
+  controllerOutputsAt,
+);
+
+// A night is kept once it is complete and ended over 6 hours ago -- the point
+// after which late readings stop landing (HISTORICAL_SETTLED_AFTER_MS).
+function isKeepableNight(windows, nowMs) {
+  if (windows.length !== HISTORICAL_NIGHT_HOURS.length) return false;
+  const endMs = windows[windows.length - 1].ctx.snapshotAt.getTime();
+  return nowMs - endMs > HISTORICAL_SETTLED_AFTER_MS;
+}
+
+async function loadHistoricalNight(opDate, { keep = true, awaitKeep = false } = {}) {
+  const now = new Date();
+  const windows = historicalNightWindows(opDate, now);
+  if (!windows.length) return { opDate, windows, finished: false };
+  const fromMs = windows[0].ctx.hourStart.getTime();
+  const toMs = Math.min(windows[windows.length - 1].ctx.snapshotAt.getTime(), now.getTime());
+  const keepable = keep && isKeepableNight(windows, now.getTime());
+  // A minute's margin, so a re-judge that commits while this builds is never
+  // older than the build it should invalidate.
+  const builtAt = new Date(now.getTime() - 60_000);
+  const currentPromise = loadHistoricalNightCurrent();
+  let inputs = null;
+  if (keepable) {
+    inputs = await readStoredNight({ opDate, logic: HISTORICAL_NIGHT_STORE_LOGIC }).catch(
+      (error) => {
+        console.warn(`[historical-store] night ${opDate} unreadable:`, error.message);
+        return null;
+      },
+    );
+  }
+  if (!inputs) {
+    const track = { incomplete: false };
+    inputs = await loadHistoricalNightInputs(opDate, windows, fromMs, toMs, now, track);
+    if (keepable && !track.incomplete) {
+      const keeping = saveStoredNight({
+        opDate,
+        logic: HISTORICAL_NIGHT_STORE_LOGIC,
+        fromMs,
+        toMs,
+        builtAt,
+        inputs,
+      }).catch((error) =>
+        console.warn(`[historical-store] night ${opDate} not kept:`, error.message),
+      );
+      if (awaitKeep) await keeping;
+    }
+  }
+  const { lanterns, profiles, states, assets, settings, replacements } = await currentPromise;
+  const {
+    heardHours,
+    readingsByHour,
+    underEvents,
+    transitions,
+    reports,
+    issuesByHour,
+    groups,
+    outputs,
+    lateLists,
+  } = inputs;
+  const evenings = [addDaysToMalaysiaDate(opDate, -1), opDate];
+  // Each evening's late lanterns, shown from 20:00 on (user, 18 Nov 2026):
+  // first heard at or after 20:00 (countsAsLate, which reads the 'cleared'
+  // verdicts kept before that day too); the hours before 20:00 show none.
   const lateByEvening = new Map(
     evenings.map((evening, index) => {
       const minutes = new Map();
-      const beforeClear = new Map();
       for (const [identity, verdict] of lateLists[index] || []) {
-        if (verdict?.status !== 'late' && verdict?.status !== 'cleared') continue;
-        const key = String(identity).toUpperCase();
-        const late = Math.round(Number(verdict.delayMinutes) || 0);
-        beforeClear.set(key, late);
-        if (verdict.status === 'late') minutes.set(key, late);
+        if (!countsAsLate(verdict, evening)) continue;
+        minutes.set(String(identity).toUpperCase(), Math.round(Number(verdict.delayMinutes) || 0));
       }
-      return [evening, { minutes, beforeClear, clearAt: clearAtMs(evening) }];
+      return [evening, { minutes, countFrom: countFromMs(evening) }];
     }),
   );
   // Everything about a lantern that does not change from hour to hour, found
@@ -1834,6 +2017,102 @@ export function startHistoricalWarmup({ firstDelayMs = 3 * 60_000, everyMs = 10 
   };
 }
 
+/*
+ * Keeps the last 30 settled nights in the database before anyone opens them
+ * (historicalNightStore.js). One step per run -- a night's inputs, or the
+ * hours of a night already kept -- and only in quiet time: the operators'
+ * heavy-job windows, no backup, load and disk low (isQuietForFill). A cold night
+ * is ~50 s of reading, its hours ~2-5 s each, with a pause between hours. It
+ * builds outside the in-memory caches, so it never pushes out the nights the
+ * operators are looking at. A night older than 30 is kept on its first visit.
+ */
+const HISTORICAL_STORE_FILL_NIGHTS = 30;
+const HISTORICAL_STORE_FILL_HOUR_PAUSE_MS = 3000;
+let historicalStoreFillRunning = false;
+export async function fillHistoricalStore({ nights = HISTORICAL_STORE_FILL_NIGHTS } = {}) {
+  if (historicalStoreFillRunning) return { skipped: 'already running' };
+  historicalStoreFillRunning = true;
+  try {
+    const quiet = await isQuietForFill();
+    if (!quiet.quiet) return { skipped: quiet.why };
+    const shifted = new Date(Date.now() + 8 * 60 * 60_000);
+    const today = shifted.toISOString().slice(0, 10);
+    const latest = shifted.getUTCHours() >= 18 ? today : addDaysToMalaysiaDate(today, -1);
+    const keptNights = await storedNightDates({ logic: HISTORICAL_NIGHT_STORE_LOGIC });
+    for (let back = 0; back <= nights; back += 1) {
+      const opDate = addDaysToMalaysiaDate(latest, -back);
+      const windows = historicalNightWindows(opDate, new Date());
+      if (!isKeepableNight(windows, Date.now())) continue;
+      if (!keptNights.has(opDate)) {
+        const started = Date.now();
+        await loadHistoricalNight(opDate, { awaitKeep: true });
+        return { night: opDate, ms: Date.now() - started };
+      }
+      const fromMs = windows[0].ctx.hourStart.getTime();
+      const toMs = windows[windows.length - 1].ctx.hourStart.getTime() + 1;
+      const keptHours = await storedHourStarts({
+        fromMs,
+        toMs,
+        logic: HISTORICAL_HOUR_ROWS_STORE_LOGIC,
+      });
+      const missing = windows.filter(({ ctx }) => !keptHours.has(ctx.hourStart.getTime()));
+      if (!missing.length) continue;
+      const started = Date.now();
+      let built = 0;
+      for (const { ctx } of missing) {
+        if (built && built % 6 === 0 && !(await isQuietForFill()).quiet) break;
+        await keptOrBuiltHourRows(ctx, ctx.snapshotAt);
+        built += 1;
+        await new Promise((resolve) => setTimeout(resolve, HISTORICAL_STORE_FILL_HOUR_PAUSE_MS));
+      }
+      return { hours: opDate, built, ms: Date.now() - started };
+    }
+    return { idle: true };
+  } catch (error) {
+    console.warn('[historical-store] fill failed:', error.message);
+    return { error: error.message };
+  } finally {
+    historicalStoreFillRunning = false;
+  }
+}
+
+// First run an hour after start: never heavy work on a freshly started API.
+export function startHistoricalStoreFill({
+  firstDelayMs = 60 * 60_000,
+  everyMs = 10 * 60_000,
+} = {}) {
+  const run = () =>
+    // Only the copy holding the lead (runtime/leadership.js).
+    (holdsLead() ? fillHistoricalStore() : Promise.resolve(null)).then((result) => {
+      if (result?.night || result?.hours) console.log('[historical-store] kept', result);
+    });
+  const first = setTimeout(run, firstDelayMs);
+  const timer = setInterval(run, everyMs);
+  first.unref?.();
+  timer.unref?.();
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
+}
+
+// For the store check script: build a night with or without the kept copy.
+export const loadHistoricalNightForCheck = (opDate, options) =>
+  loadHistoricalNight(opDate, options);
+export const classifyHistoricalNightHourForCheck = (...args) =>
+  classifyHistoricalNightHour(...args);
+export const historicalHourRowsForCheck = async (calendarDate, hour) => {
+  const ctx = getHistoricalV2HourContext(calendarDate, hour, new Date());
+  const live = (
+    await historicalV2EventsOutcomeRows(ctx.hourStart, ctx.snapshotAt, {
+      includeLocations: true,
+      carryStanding: true,
+    })
+  ).map(slimHourRow);
+  await keptOrBuiltHourRows(ctx, ctx.snapshotAt);
+  return { ctx, live, logic: HISTORICAL_HOUR_ROWS_STORE_LOGIC };
+};
+
 // One hour of a night, for the scope: counts, and each lantern when asked.
 // A 15- or 30-minute window (historicalSubHourWindow) brings its own faults,
 // readings and controller outputs; an hour reads the night's.
@@ -1880,11 +2159,8 @@ function classifyHistoricalNightHour(
   const lateOfEvening = night.lateByEvening.get(
     window.hour >= 19 ? hourDate : addDaysToMalaysiaDate(hourDate, -1),
   );
-  const lateMinutes = !lateOfEvening
-    ? new Map()
-    : hourStartMs < lateOfEvening.clearAt
-      ? lateOfEvening.beforeClear
-      : lateOfEvening.minutes;
+  const lateMinutes =
+    !lateOfEvening || hourStartMs < lateOfEvening.countFrom ? new Map() : lateOfEvening.minutes;
   const timetableByProfile = new Map();
   const timetableOf = (lantern) => {
     if (!night.profiles) return null;
@@ -1956,7 +2232,13 @@ function classifyHistoricalNightHour(
     const verdict = classifyHistoricalLantern(
       lantern,
       {
-        lifecycle: report ? LIFECYCLE_OF_REPORT[report.problem_type] || 'PROJECT' : null,
+        // An issue reported by hand keeps the lantern in service and is
+        // counted in its own row (fieldIssueTypes.js).
+        lifecycle:
+          report && !fieldIssueOf(report.problem_type)
+            ? LIFECYCLE_OF_REPORT[report.problem_type] || 'PROJECT'
+            : null,
+        fieldIssue: report ? fieldIssueOf(report.problem_type) : null,
         heardWithin48h: heard,
         reading,
         stored,

@@ -35,7 +35,7 @@ import {
   blackoutClusterRevision,
   loadBlackoutClusterOverlay,
 } from '../../services/blackoutClusterService.js';
-import { isUsableObservationTime } from './shared.js';
+import { isFreshTelemetryTime, isUsableObservationTime, lastReadingMs } from './shared.js';
 import { applyFreshRuleStateOverlay } from './ruleStateOverlay.js';
 import {
   countOverviewOffReason,
@@ -253,7 +253,11 @@ function refreshOverviewZoneCounts(zones, points) {
 // classification) -- most visibly right after a rule-engine fix corrects a
 // wave of previously-latched faults. Recompute both from the same
 // freshly-overlaid points so they can never drift apart again.
-function computeFreshOverviewSummaryCounts(points, previousParliamentBreakdown = []) {
+function computeFreshOverviewSummaryCounts(
+  points,
+  previousParliamentBreakdown = [],
+  nowMs = Date.now(),
+) {
   const statusCounts = points.reduce((counts, point) => {
     counts[overviewStatusCountBucket(point.status)] += 1;
     return counts;
@@ -303,7 +307,8 @@ function computeFreshOverviewSummaryCounts(points, previousParliamentBreakdown =
     if (point.operating_state && bucket.operating_counts[point.operating_state] !== undefined) {
       bucket.operating_counts[point.operating_state] += 1;
     }
-    if (point.data_freshness === 'FRESH') bucket.fresh_count += 1;
+    // Fresh telemetry: reported since the last 18:30 (user, 12 Nov 2026).
+    if (isFreshTelemetryTime(lastReadingMs(point), nowMs)) bucket.fresh_count += 1;
     else bucket.stale_count += 1;
     countOverviewOffReason(bucket.off_reason_counts, point);
     parliamentMap.set(key, bucket);

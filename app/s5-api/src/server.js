@@ -14,14 +14,29 @@ import cron from 'node-cron';
 import log from './config/logger.js';
 import errorHandler from './middleware/error.js';
 import { guardWrites } from './middleware/writeGuard.js';
-import { startCacheSnapshots } from './services/cacheSnapshotService.js';
+import {
+  restoreCacheSnapshotsLogged,
+  startCacheSnapshots,
+} from './services/cacheSnapshotService.js';
+import leadership from './runtime/leadership.js';
+import { installStopHandlers, isStopping, onStop, runStop } from './runtime/shutdown.js';
+import { runStandInWarmup, waitForQuietDisk } from './runtime/standIn.js';
+import { diskBusyPercent } from './services/historicalNightStore.js';
+import mqttClient from './config/mqtt.js';
+import { reloadKafkaHeardNodes } from './services/kafkaHeardNodes.js';
+import { reloadRevokedSessions } from './services/accountSessionRevocation.js';
+import { invalidateLanternOverviewSnapshots } from './services/lanternOverviewRevisionService.js';
 import { connectDB } from './config/db.js';
 import sequelize from './config/db.js';
+import { webReadQueries } from './config/webReadQueries.js';
 import { QueryTypes } from 'sequelize';
 import { startupDdl } from './config/startupDdl.js';
 
-import { startCanonicalHeartbeatConsumer } from './services/canonicalHeartbeatConsumer.js';
-import { initKafka } from './services/kafka_handler.js';
+import {
+  startCanonicalHeartbeatConsumer,
+  stopCanonicalHeartbeatConsumer,
+} from './services/canonicalHeartbeatConsumer.js';
+import { initKafka, stopKafka } from './services/kafka_handler.js';
 import * as mqttHandler from './services/mqttHandler.js';
 import { startScheduleCron } from './services/scheduleCron.js';
 import {
@@ -32,7 +47,10 @@ import { syncSelmosRawTelemetryBatch, syncSelmosStatuses } from './services/selm
 import { isSelmosConfigured, isSelmosIngestEnabled } from './services/selmosService.js';
 import { prewarmBasemapTiles } from './services/basemapTileService.js';
 import { startStreetlightV2MqttObserver } from './services/streetlightV2MqttObserver.js';
-import { startStreetlightV2KafkaObserver } from './services/streetlightV2KafkaObserver.js';
+import {
+  startStreetlightV2KafkaObserver,
+  stopStreetlightV2KafkaObserver,
+} from './services/streetlightV2KafkaObserver.js';
 import { installStreetlightV2AuthorityGuard } from './services/streetlightV2AuthorityGuard.js';
 import {
   expireStaleBlackoutIncidents,
@@ -40,7 +58,7 @@ import {
 } from './services/blackoutService.js';
 import { tickBlackoutClusters } from './services/blackoutClusterService.js';
 import { resetActiveDayBurnersForOperationWindow } from './services/streetlightDayBurnerResetService.js';
-import { startOverviewWarmCron } from './services/overviewWarmCron.js';
+import { startOverviewWarmCron, warmOverviewNow } from './services/overviewWarmCron.js';
 import {
   loadAdoptedCanonicalNodes,
   startCanonicalNodeAdoptionCron,
@@ -56,9 +74,9 @@ import kwhRoutes from './routes/kwhRoutes.js';
 import analyticsRoutes, {
   startNightSummaryWarmup,
   startNightTrendWarmup,
+  warmNightSummary,
 } from './routes/analyticsRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
-import eventRoutes from './routes/eventRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import maintenanceRoutes from './routes/maintenanceRoutes.js';
@@ -86,10 +104,14 @@ import commissionRoutes from './routes/commissioningRoutes.js';
 import commissioningRoutes from './routes/commissioningRoutes.js';
 
 import {
+  expireOverviewSnapshotsForFleetChange,
   lanternOverview,
   restoreOverviewSnapshotsAtStartup,
+  startHistoricalStoreFill,
   startHistoricalWarmup,
   startOverviewSnapshotStore,
+  warmHistoricalNights,
+  warmNightTrends,
 } from './controllers/analyticsController.js';
 import {
   ruleEngineGateStatus,
@@ -105,7 +127,6 @@ import { heavyAnalyticsLane, nightSummaryLane } from './utils/requestLane.js';
 // Explicit model imports ensure Sequelize registers them before sync().
 import './models/Alert.js';
 import './models/DeviceAlert.js';
-import './models/DeviceEvent.js';
 import './models/Schedule.js';
 import './models/CommissionLog.js';
 import './models/NightOperationLanternDaily.js';
@@ -381,12 +402,12 @@ function startBlackoutFreshnessCron(io) {
       // keeping the open ones current, must happen before the one-hour expiry
       // below looks at them (blackoutClusterService).
       try {
-        await tickBlackoutClusters({ io });
+        await tickBlackoutClusters();
       } catch (clusterError) {
         console.error('[blackout-cluster] minute check failed:', clusterError.message);
       }
-      const result = await expireStaleBlackoutIncidents({ io });
-      await reconcileFreshNativeBlackoutGroups({ io });
+      const result = await expireStaleBlackoutIncidents();
+      await reconcileFreshNativeBlackoutGroups();
       if (result.resolved) {
         console.log(
           `[blackout] resolved ${result.resolved} group(s) older than the live one-hour window`,
@@ -493,6 +514,9 @@ app.use(
   }),
 );
 
+// GET requests read through the time-limited web pool (config/webReadQueries.js).
+app.use('/api', webReadQueries());
+
 /**
  * Health check
  */
@@ -504,6 +528,8 @@ app.get('/api/health', async (req, res) => {
       ok: true,
       service: 's5-api',
       db: true,
+      // Lead, stand-in or stopping (runtime/leadership.js, zero-downtime deploys).
+      lead: { ...leadership.status(), stopping: isStopping(), host: process.env.HOSTNAME || null },
       // Readings the rule engine held back although they arrived on time
       // (ruleEngineGateWatchdog); held_on_time should be 0.
       rule_engine_gate: ruleEngineGateStatus(),
@@ -544,7 +570,6 @@ app.use('/api/profiles', profileRoutes);
 app.use('/api/kwh', kwhRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/alerts', alertRoutes);
-app.use('/api/events', eventRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/inventory', inventoryRoutes);
@@ -650,6 +675,149 @@ async function ensurePreSyncCompatibilitySchema() {
 /**
  * Start server
  */
+// The periodic cache warm-ups. Every copy keeps its own caches, so a stand-in
+// runs these too (warmAsStandIn).
+function startPeriodicWarmups() {
+  // The Historical tab's latest night and the one before, built ahead of
+  // the first visit (analyticsController.warmHistoricalNights).
+  startHistoricalWarmup();
+  // Statistics' Last Night summary, kept warm (analyticsRoutes).
+  startNightSummaryWarmup();
+  // Statistics' 7/30-day charts, each night kept once built (analyticsRoutes).
+  startNightTrendWarmup();
+}
+
+/*
+ * A stand-in's warm-up (16 Nov 2026), while the running copy still serves:
+ * the saved caches, the live map, Statistics' last night, Historical's last
+ * two nights and the 7/30-day charts -- one at a time, each once the disk is
+ * quiet (runtime/standIn.js).
+ */
+async function warmAsStandIn() {
+  console.log('[lead] another copy is running; warming up to take over from it');
+  await runStandInWarmup(
+    [
+      ['saved caches', () => restoreCacheSnapshotsLogged('stand-in start')],
+      ['live map', () => warmOverviewNow('stand-in')],
+      ['last night summary', () => warmNightSummary()],
+      ['historical nights', () => warmHistoricalNights()],
+      ['7/30-day charts', () => warmNightTrends()],
+    ],
+    { quiet: () => waitForQuietDisk({ busyPercent: () => diskBusyPercent() }) },
+  );
+  startOverviewWarmCron({ runNow: false });
+  startPeriodicWarmups();
+}
+
+/*
+ * Just after taking over: what the previous copy changed while this one was
+ * warming. Its caches as it stopped; the nodes it adopted (the overview's
+ * SELMOS/Kafka split), the Kafka-heard list and the signed-out sessions,
+ * which are read once and then kept in memory; and the live map, which is
+ * still served while it is rebuilt behind.
+ */
+async function refreshAfterTakeover() {
+  const started = Date.now();
+  await restoreCacheSnapshotsLogged('takeover');
+  const reloads = await Promise.allSettled([
+    loadAdoptedCanonicalNodes(),
+    reloadKafkaHeardNodes(),
+    reloadRevokedSessions(),
+  ]);
+  reloads
+    .filter((result) => result.status === 'rejected')
+    .forEach((result) => console.warn('[lead] reload after takeover failed:', result.reason?.message));
+  expireOverviewSnapshotsForFleetChange();
+  invalidateLanternOverviewSnapshots();
+  // Once more after the previous copy has gone: a sign-out it handled while
+  // finishing its last requests.
+  setTimeout(() => {
+    reloadRevokedSessions().catch((error) =>
+      console.warn('[lead] sign-out reload failed:', error.message),
+    );
+  }, 90_000).unref();
+  console.log(`[lead] caches brought up to date after takeover in ${Date.now() - started} ms`);
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/*
+ * The ordered stop (runtime/shutdown.js). Step 20, saving the caches, is
+ * cacheSnapshotService's own.
+ */
+function registerStopSteps({ server, io }) {
+  let inFlight = 0;
+  server.on('request', (req, res) => {
+    inFlight += 1;
+    res.once('close', () => {
+      inFlight -= 1;
+    });
+  });
+
+  onStop(
+    10,
+    'stop background work',
+    async (context) => {
+      context.wasLead = leadership.holdsLead();
+      context.handover =
+        context.wasLead && (await leadership.successorWaiting().catch(() => false));
+      leadership.stepDown();
+      const tasks = cron.getTasks();
+      for (const task of tasks instanceof Map ? tasks.values() : Object.values(tasks || {})) {
+        task.stop();
+      }
+      await Promise.allSettled([
+        stopKafka(),
+        stopCanonicalHeartbeatConsumer(),
+        stopStreetlightV2KafkaObserver(),
+        new Promise((resolve) => mqttClient.end(false, {}, resolve)),
+      ]);
+    },
+    { timeoutMs: 10_000 },
+  );
+
+  onStop(30, 'let go of the lead', () => leadership.release(), { timeoutMs: 3_000 });
+
+  onStop(
+    40,
+    'hand over',
+    async (context) => {
+      if (!context.handover) return;
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline) {
+        if (await leadership.takenElsewhere().catch(() => false)) {
+          // It starts listening the moment it has the lead.
+          await wait(1_000);
+          console.log('[stop] the new copy has taken over');
+          return;
+        }
+        await wait(200);
+      }
+      console.warn('[stop] no copy took over within 20 s; stopping anyway');
+    },
+    { timeoutMs: 25_000 },
+  );
+
+  onStop(
+    50,
+    'close connections',
+    async (context) => {
+      if (!server.listening) return;
+      // No new connections: the door (s5-api-door) sends them to the new copy.
+      server.close();
+      // Browsers' live connections reconnect, through the door, to the new
+      // copy. Closed at the transport, not with disconnectSockets(): a
+      // server-side disconnect tells socket.io's client not to reconnect, and
+      // the rehearsal's live sockets stayed down after a handover.
+      for (const client of Object.values(io.engine?.clients || {})) client.close();
+      const deadline = Date.now() + (context.handover ? 25_000 : 3_000);
+      while (inFlight > 0 && Date.now() < deadline) await wait(100);
+      if (inFlight > 0) console.warn(`[stop] ${inFlight} request(s) still running; stopping`);
+    },
+    { timeoutMs: 30_000 },
+  );
+}
+
 async function startServer() {
   try {
     console.log('🟡 Connecting to database...');
@@ -909,6 +1077,38 @@ async function startServer() {
       console.log(`🔵 Client connected: ${socket.id}`);
     });
 
+    /*
+     * Lead or stand-in (runtime/leadership.js, 16 Nov 2026). Normally this
+     * copy is the only one and takes the lead at once. During a deploy
+     * (scripts/s5-api-deploy.sh) another copy is still serving: this one warms
+     * its caches first and takes over when that one stops, so the website
+     * never waits for a cold start.
+     */
+    installStopHandlers();
+    registerStopSteps({ server, io });
+    leadership.onLeadLost(() => void runStop('LEAD-LOST'));
+    let standIn = false;
+    try {
+      standIn = !(await leadership.start());
+    } catch (lockError) {
+      // The database is down: start as before, never held up by the lock.
+      console.warn(`[lead] lock unreachable (${lockError.message}); running as the only copy`);
+      leadership.runSolo();
+    }
+    if (standIn) {
+      try {
+        await warmAsStandIn();
+        console.log('[lead] warm; waiting for the running copy to stop');
+        await leadership.waitForLead();
+      } catch (standInError) {
+        if (isStopping()) return;
+        throw standInError;
+      }
+      console.log('[lead] took over from the previous copy');
+    } else {
+      console.log(`[lead] this copy holds the lead (${leadership.status().role})`);
+    }
+
     /**
      * Start listening
      */
@@ -920,6 +1120,7 @@ async function startServer() {
         )
         .catch((error) => console.warn('[basemap] prewarm failed:', error.message));
     });
+    if (standIn) void refreshAfterTakeover();
 
     /**
      * Start background services
@@ -940,25 +1141,26 @@ async function startServer() {
       startSelmosRawTelemetryCron(io);
       startBlackoutFreshnessCron(io);
       startDayBurnerResetCron(io);
-      startOverviewWarmCron();
+      // Caches saved before the last stop, back before the warm-ups below
+      // read through them (cacheSnapshotService, 27 Oct). A stand-in read them
+      // already, and again as it took over (refreshAfterTakeover).
+      await startCacheSnapshots({ restore: !standIn });
+      if (!standIn) {
+        startOverviewWarmCron();
+        startPeriodicWarmups();
+      }
       startCanonicalNodeAdoptionCron();
       startMaintenanceTicketCron();
       // Schedule-triggered lantern state transitions (lanternStateService).
       startLanternStateScheduler({ io });
-      // Caches saved before the last stop, back before the warm-ups below
-      // read through them (cacheSnapshotService, 27 Oct).
-      await startCacheSnapshots();
-      // The Historical tab's latest night and the one before, built ahead of
-      // the first visit (analyticsController.warmHistoricalNights).
-      startHistoricalWarmup();
-      // Statistics' Last Night summary, kept warm (analyticsRoutes).
-      startNightSummaryWarmup();
-      // Statistics' 7/30-day charts, each night kept once built (analyticsRoutes).
-      startNightTrendWarmup();
+      // Past nights kept in the database, so any of the last 30 opens in about a
+      // second; filled in quiet time only, from an hour after start
+      // (historicalNightStore.js, 13 Nov).
+      startHistoricalStoreFill();
       // Flags on-time readings the rule engine's quality gate held back.
       startRuleEngineGateWatchdog();
       // Rebuilds any fault an older ruleset raised, at start-up and every 30 min.
-      startRulesetReconciliation({ io });
+      startRulesetReconciliation();
     }
   } catch (err) {
     console.error('❌ Server startup failed:', err);

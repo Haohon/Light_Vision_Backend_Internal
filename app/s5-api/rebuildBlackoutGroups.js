@@ -83,7 +83,7 @@ async function loadCuts() {
     const window = windows.get(key);
     const arrived = arrivalMs(row);
     const cutMs = cutTimeMs({ sourceTimestamp: row.source_timestamp.toISOString(), receivedAt: new Date(arrived) });
-    if (!isUnexpectedCut(cutMs, window, CLUSTER_RULE)) continue;
+    if (!isUnexpectedCut(cutMs, window)) continue;
     cuts.push({
       identityKey: key,
       observationKey: upper(row.identity_key),
@@ -117,7 +117,7 @@ function groupCuts(cuts) {
     const existing = groups.find((group) => (
       confirmed.some((member) => group.ids.has(member.identityKey))
       || (Math.abs(group.startMs - earliest) <= CLUSTER_RULE.windowMs
-        && group.members.some((a) => confirmed.some((b) => standTogether(a, b, CLUSTER_RULE))))
+        && group.members.some((a) => confirmed.some((b) => standTogether(a, b))))
     ));
     if (existing) {
       for (const member of confirmed) {

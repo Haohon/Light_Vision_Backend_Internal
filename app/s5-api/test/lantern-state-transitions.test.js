@@ -17,6 +17,7 @@ import {
   resolveDisplayState,
   applyLanternStateOverlay,
   isUsableReading,
+  readingFrom,
 } from '../src/services/lanternStateService.js';
 import {
   NEWLY_INSTALLED_DAYS_DEFAULT,
@@ -440,6 +441,24 @@ test('a late heartbeat cannot reverse a newer transition', () => {
     'counter_out_of_order',
   );
   assert.ok(decideReading(heard, reading('2026-10-14', '20:10', { counter: 3 }), TT).fields);
+  // After a long silence a small step back is a restart too (F61D, 7 Nov:
+  // silent since 3 Nov at 10124, back at 10089, held OFF for 8 hours).
+  const f61d = {
+    operating_state: 'ON',
+    state_source: 'SCHEDULE',
+    confirmed: false,
+    state_reason: 'cycle_start',
+    state_since: new Date(MYT('2026-11-07', '19:00')),
+    reading_at: new Date(MYT('2026-11-03', '07:08')),
+    reading_counter: 10124,
+  };
+  const lit = decideReading(
+    f61d,
+    reading('2026-11-07', '19:14', { counter: 10091, power: 165.2, lampCtrl: 1, command: 'ON' }),
+    TT,
+  );
+  assert.equal(lit.skip, undefined);
+  assert.equal(lit.fields.operating_state, 'ON');
 });
 
 test('nothing goes ON before switch-on, and a dark lamp is not ON in the day', () => {
@@ -1242,4 +1261,43 @@ test('a control fault on the bit alone: ON / OFF follows the lamp', () => {
   });
   // A lamp-not-lighting fault (R08) is OFF whatever: the lamp is what failed.
   assert.equal(operatingFromReading(lit, faulty('R08')).state, 'OFF');
+});
+
+// User, 5 Nov: told ON at a lantern fault's voltage and power but under
+// 0.04 A is a normal OFF, so the map draws it OFF.
+test('a told-ON reading the engine judged a normal OFF (no load current) is OFF', () => {
+  const decision = {
+    primary_rule_id: 'R01',
+    evidence: { reason: 'outside_fault_current', effective_command: 'ON', lamp_ctrl: 1 },
+  };
+  const reading = readingFrom(
+    {
+      source_timestamp: '2026-11-05T13:00:00Z',
+      vrms: 235,
+      irms: 0.03,
+      power_w: 7,
+      lamp_ctrl: 1,
+      zcd: 1,
+    },
+    decision,
+  );
+  assert.equal(reading.normalOffByCurrent, true);
+  assert.deepEqual(operatingFromReading(reading, { health_state: 'GOOD' }), {
+    state: 'OFF',
+    reason: 'outside_fault_current',
+  });
+  // The same reading without that verdict follows the command.
+  const plain = readingFrom(
+    {
+      source_timestamp: '2026-11-05T13:00:00Z',
+      vrms: 235,
+      irms: 0.05,
+      power_w: 7,
+      lamp_ctrl: 1,
+      zcd: 1,
+    },
+    { primary_rule_id: 'R08', evidence: { effective_command: 'ON' } },
+  );
+  assert.equal(plain.normalOffByCurrent, false);
+  assert.equal(operatingFromReading(plain, { health_state: 'GOOD' }).state, 'ON');
 });

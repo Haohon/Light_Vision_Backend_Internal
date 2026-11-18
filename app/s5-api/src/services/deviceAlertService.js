@@ -291,7 +291,7 @@ export async function unlinkFromEndedGroup(
   return !group || group.status === 'resolved' ? { merged_into_id: null } : {};
 }
 
-export function deviceAlertToNotification(row) {
+export function deviceAlertView(row) {
   const alert = typeof row?.get === 'function' ? row.get({ plain: true }) : row;
   if (!alert) return null;
   const createdAt = getCreatedAt(alert);
@@ -366,7 +366,7 @@ async function updateActiveTiltAlert(existing, base, now) {
   await existing.update(updatePayload);
 
   return {
-    alert: deviceAlertToNotification(existing),
+    alert: deviceAlertView(existing),
     action: reopening ? 'reopened' : 'updated',
     resolved: false,
   };
@@ -399,7 +399,7 @@ export async function upsertOrResolveTiltAlert({ event, payload } = {}) {
     });
 
     return {
-      alert: deviceAlertToNotification(existing),
+      alert: deviceAlertView(existing),
       action: 'resolved',
       resolved: true,
     };
@@ -419,7 +419,7 @@ export async function upsertOrResolveTiltAlert({ event, payload } = {}) {
       });
 
       return {
-        alert: deviceAlertToNotification(created),
+        alert: deviceAlertView(created),
         action: 'created',
         resolved: false,
       };
@@ -444,7 +444,7 @@ export async function acknowledgeAlertById(id, acknowledgedBy = 'operator') {
       acknowledged_by: acknowledgedBy,
     });
   }
-  return deviceAlertToNotification(alert);
+  return deviceAlertView(alert);
 }
 
 export async function resolveAlertById(id, resolvedBy = 'operator') {
@@ -459,5 +459,5 @@ export async function resolveAlertById(id, resolvedBy = 'operator') {
       resolved_by: resolvedBy,
     });
   }
-  return deviceAlertToNotification(alert);
+  return deviceAlertView(alert);
 }

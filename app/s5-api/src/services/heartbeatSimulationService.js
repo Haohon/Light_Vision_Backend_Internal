@@ -40,7 +40,6 @@ import {
   legacyTelemetryFields,
   processCanonicalHeartbeatEvent,
 } from './canonicalHeartbeatConsumer.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import {
   buildSimulatedCanonicalEvent,
   markSimulatedEvent,
@@ -947,7 +946,7 @@ async function restoreAlertSet(snapshot, where, transaction, notices) {
   // blackout-per-scope slot that a restored alert needs back.
   for (const alert of current) {
     if (before.has(Number(alert.id))) continue;
-    notices.resolved.push(deviceAlertToNotification(alert));
+    notices.resolved.push(alert);
     await alert.destroy({ transaction });
   }
   for (const alert of current) {
@@ -956,8 +955,7 @@ async function restoreAlertSet(snapshot, where, transaction, notices) {
     const { id, ...fields } = stripTimestamps(original);
     alert.set(fields);
     // Only an alert the simulation actually changed is written back and
-    // announced: re-announcing an untouched one would pop a notification for
-    // an old alert in every open browser.
+    // counted as restored.
     if (!alert.changed()) continue;
     await alert.save({ transaction });
     notices.restored.push(alert);
@@ -1135,10 +1133,6 @@ async function undoIdentities(identityKeys, io) {
       classification_change: { simulation_undone: true },
     });
   }
-  notices.resolved.forEach((notice) => io?.emit?.('device_alert_resolved', notice));
-  notices.restored.forEach((alert) =>
-    io?.emit?.('device_alert_update', deviceAlertToNotification(alert)),
-  );
 
   return {
     undone_lanterns: keys.length,

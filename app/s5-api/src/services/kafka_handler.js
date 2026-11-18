@@ -281,7 +281,6 @@ async function resolveLanternState(cacheKey, fkNodeId, data, ackCode) {
       isOnline: true,
       ts_ms: data.ts_ms ?? data.ts ?? data.timestamp ?? data.time_stamp ?? Date.now(),
     },
-    { io: socket },
   );
   console.log(
     `[Lantern] measured evaluate: cacheKey=${cacheKey}, ack=${ackCode}, status=${evaluated.lantern_status}, fault=${evaluated.lantern_fault}, warning=${evaluated.lantern_warning}, reason=${evaluated.lantern_fault_reason || '-'}`,
@@ -626,4 +625,11 @@ export function getLatestKwhReports() {
 
 export function getLatestFindme() {
   return latestFindme;
+}
+
+// An orderly stop (runtime/shutdown.js, 16 Nov 2026): leave the consumer group
+// at once, so a copy taking over gets the partitions without waiting for
+// Kafka to give up on this one (~30 s).
+export async function stopKafka() {
+  await Promise.allSettled([consumer.disconnect(), producer.disconnect()]);
 }

@@ -11,6 +11,12 @@ import {
   normalizeFieldReportIdentity,
 } from '../services/lanternFieldReportService.js';
 import {
+  FIELD_ISSUE_TYPES,
+  INSTALLATION_REPORT_TYPE,
+  LIFECYCLE_REPORT_TYPES,
+  isFieldIssueType,
+} from '../services/fieldIssueTypes.js';
+import {
   LIFECYCLE_PERIODS,
   REVIEWED_REPORT_TYPES,
   currentPeriodDays,
@@ -30,12 +36,56 @@ import {
 // lantern out of service the same way (OFF, out of its fault and site-issue
 // counts); only the row it is listed under differs. Project / Construction
 // and Accident pole also run for a lifecycle period (REVIEWED_REPORT_TYPES).
+//
+// Since 6 Nov 2026 a report can also add one of the right panel's Device
+// faults or Site issues by hand (FIELD_ISSUE_TYPES, fieldIssueTypes.js). Such
+// a report keeps the lantern in service and is counted in its row instead.
 export const FIELD_REPORT_PROBLEM_TYPES = Object.freeze([
-  'project',
-  'accident',
-  'node_issue',
-  'decommissioned',
+  ...LIFECYCLE_REPORT_TYPES,
+  ...Object.keys(FIELD_ISSUE_TYPES),
+  INSTALLATION_REPORT_TYPE,
 ]);
+
+// An installation older than the longest Newly Installed highlight period could
+// never show (loadRecentReplacements looks back as far), so it is refused.
+export const MAX_INSTALLATION_AGE_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/*
+ * The fields of a "Newly installed" report (INSTALLATION_REPORT_TYPE): saved
+ * closed as replaced, closed at the installation time, so Newly Installed runs
+ * from when the lantern went in rather than from when it was recorded. An
+ * optional new node id, as "Replace asset" takes, when the node was changed too.
+ */
+export function installationReportFields({
+  installedAt,
+  nowMs = Date.now(),
+  replacementNodeId = null,
+  user = null,
+  note = null,
+}) {
+  if (installedAt.getTime() < nowMs - MAX_INSTALLATION_AGE_DAYS * DAY_MS) {
+    return {
+      error: `An installation more than ${MAX_INSTALLATION_AGE_DAYS} days ago is past every Newly Installed period`,
+    };
+  }
+  const replacement = normalizeFieldReportIdentity(replacementNodeId);
+  return {
+    fields: {
+      status: 'replaced',
+      closed_at: installedAt,
+      closed_by_id: user?.id || null,
+      closed_by_name: actorName(user),
+      close_note: note,
+      lifecycle_action: 'installed',
+      lifecycle_action_at: new Date(nowMs),
+      lifecycle_action_by_id: user?.id || null,
+      lifecycle_action_by_name: actorName(user),
+      replacement_node_id:
+        replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null,
+    },
+  };
+}
 const CLOSE_OUTCOMES = new Set(['repaired', 'cancelled']);
 const LIST_STATUSES = new Set(['open', 'repaired', 'cancelled', 'restored', 'replaced']);
 // report: evidence of the problem. repair: taken when it was closed.
@@ -212,13 +262,26 @@ export async function createFieldReport(req, res, next) {
       .toLowerCase();
     if (!FIELD_REPORT_PROBLEM_TYPES.includes(problemType))
       throw httpError(400, 'Unknown problem type');
+    // "Node found broken" is no longer offered (user, 6 Nov 2026): a broken
+    // node is a Node fault report. The reports already open keep their type.
+    if (problemType === 'node_issue') throw httpError(400, 'Report a broken node as a Node fault');
 
+    const isInstallation = problemType === INSTALLATION_REPORT_TYPE;
+    const what = isInstallation ? 'When the lantern was installed' : 'When the problem was found';
     const foundAt = new Date(body.found_at || Date.now());
-    if (Number.isNaN(foundAt.getTime()))
-      throw httpError(400, 'When the problem was found is not a valid date');
+    if (Number.isNaN(foundAt.getTime())) throw httpError(400, `${what} is not a valid date`);
     if (foundAt.getTime() > Date.now() + FOUND_AT_FUTURE_TOLERANCE_MS) {
-      throw httpError(400, 'When the problem was found cannot be in the future');
+      throw httpError(400, `${what} cannot be in the future`);
     }
+    const installation = isInstallation
+      ? installationReportFields({
+          installedAt: foundAt,
+          replacementNodeId: text(body.replacement_node_id, 64),
+          user: req.accountUser,
+          note: text(body.note, 2000),
+        })
+      : null;
+    if (installation?.error) throw httpError(400, installation.error);
 
     const selmos = await lookupSelmosContext(nodeId ? nodeId.toUpperCase() : null);
     // A project / construction or accident report runs from its start date
@@ -258,6 +321,8 @@ export async function createFieldReport(req, res, next) {
         status: 'open',
         reported_by_id: req.accountUser?.id || null,
         reported_by_name: actorName(req.accountUser),
+        // A "Newly installed" record is saved already closed (see above).
+        ...(installation ? installation.fields : {}),
       });
       invalidateFieldReportCache();
       return res.status(201).json(serializeReport(report));
@@ -327,6 +392,10 @@ export async function updateFieldReportLifecycle(req, res, next) {
     const report = await LanternFieldReport.findByPk(req.params.id);
     if (!report) throw httpError(404, 'Report not found');
     if (report.status !== 'open') throw httpError(409, 'This report is already closed');
+    // A reported issue has no lifecycle: it is closed as repaired or the
+    // wrong lantern.
+    if (isFieldIssueType(report.problem_type))
+      throw httpError(409, 'A reported issue is closed, not reviewed');
     if (!note) throw httpError(400, 'Operator remarks are required');
     const now = new Date();
     const by = {
@@ -380,7 +449,11 @@ export async function updateFieldReportLifecycle(req, res, next) {
           status: 'restored',
         });
       } else {
-        if (!FIELD_REPORT_PROBLEM_TYPES.includes(status) || status === 'decommissioned') {
+        if (
+          !LIFECYCLE_REPORT_TYPES.includes(status) ||
+          status === 'decommissioned' ||
+          status === 'node_issue'
+        ) {
           throw httpError(400, 'Choose back in service or another condition');
         }
         if (status === report.problem_type)

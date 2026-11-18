@@ -99,6 +99,7 @@ export {
   historicalIssueMap,
   historicalIssueTrend,
   markHistoricalBlackoutRows,
+  startHistoricalStoreFill,
   startHistoricalWarmup,
   warmHistoricalNights,
 } from './analytics/historical.js';

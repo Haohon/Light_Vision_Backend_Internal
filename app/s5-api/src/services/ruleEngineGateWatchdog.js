@@ -19,6 +19,7 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import { DEVICE_CLOCK_AHEAD_TOLERANCE_MS } from '../utils/deviceClock.js';
 import { streetlightConfigForSource } from './streetlightRuleEngineV2.js';
+import { holdsLead } from '../runtime/leadership.js';
 
 const CHECK_EVERY_MS = 10 * 60 * 1000;
 const FIRST_CHECK_AFTER_MS = 2 * 60 * 1000;
@@ -81,8 +82,10 @@ export function ruleEngineGateStatus() {
 }
 
 export function startRuleEngineGateWatchdog() {
+  // Only the copy holding the lead (runtime/leadership.js): during a handover
+  // the stopping copy must not run it beside the one taking over.
   const run = () =>
-    checkRuleEngineGate().catch((error) =>
+    (holdsLead() ? checkRuleEngineGate() : Promise.resolve()).catch((error) =>
       console.warn('[rule-engine-gate] check failed:', error.message),
     );
   setTimeout(run, FIRST_CHECK_AFTER_MS).unref?.();

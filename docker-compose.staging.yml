@@ -4,8 +4,18 @@
 services:
   # Keep API/Web internal (Nginx 5174 is your public entry)
   s5-api:
-    ports:
-      - "127.0.0.1:8181:8081"
+    # Zero-downtime deploys (16 Nov 2026, /opt/s5/staging/bin/s5-api-deploy.sh):
+    # no host port of its own. The front door below owns 127.0.0.1:8181 and
+    # passes each connection to whichever copy holds the lead, so a second
+    # copy can start, warm up and take over beside the running one.
+    #
+    # Node itself gets the stop signal: under `npm start` npm killed it within
+    # 2 s, so nothing it did on a stop (saving caches, leaving the Kafka
+    # groups, finishing requests) ever ran. The ordered stop takes a few
+    # seconds, at most ~70 s when it hands over to another copy.
+    init: true
+    command: ["node", "src/server.js"]
+    stop_grace_period: 90s
     volumes:
       #- /opt/s5/certs/server.crt:/app/certs/server.crt:ro
       - /etc/mosquitto/certs/server.crt:/app/certs/server.crt:ro
@@ -45,6 +55,30 @@ services:
       SELMOS_RAW_REFRESH_MINUTES: "15"
       SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS: "8000"
       SELMOS_RAW_FAILURE_BACKOFF_CAP_MINUTES: "1440"
+
+  # The API's front door (16 Nov 2026): nginx -> 127.0.0.1:8181 -> here ->
+  # whichever s5-api copy is accepting connections (only the one holding the
+  # lead does). While no copy accepts -- a crash, an ordinary restart -- it
+  # holds connections for up to 30 s instead of turning them away. A pinned
+  # local image: rebuilding the API never restarts the door.
+  s5-api-door:
+    image: s5-api-door-node:20-alpine
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    command: ["node", "/door/door.mjs"]
+    working_dir: /door
+    volumes:
+      - /opt/s5/staging/door:/door:ro
+    ports:
+      - "127.0.0.1:8181:8081"
+    environment:
+      DOOR_BACKEND_HOST: s5-api
+      DOOR_BACKEND_PORT: "8081"
+      DOOR_HOLD_MS: "30000"
+    stop_grace_period: 15s
+    networks:
+      - default
 
   s5-web:
     ports:

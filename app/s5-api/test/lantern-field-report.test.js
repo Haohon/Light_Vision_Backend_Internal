@@ -266,3 +266,92 @@ test('a decommissioned lantern hidden from the map is flagged on its point; no o
     [true, false, false, false],
   );
 });
+
+test('an issue reported by hand keeps the lantern in service and travels on its own fields (6 Nov)', () => {
+  const index = buildOpenFieldReportIndex([
+    { id: 7, identity_key: 'AA01', node_id: 'AA01', problem_type: 'node_fault' },
+    { id: 8, identity_key: 'BB02', node_id: 'BB02', problem_type: 'accident' },
+  ]);
+  const [issue, outOfService, plain] = applyFieldReportIndex(
+    [{ node_id: 'AA01' }, { node_id: 'BB02' }, { node_id: 'CC03' }],
+    index,
+  );
+  assert.equal(issue.field_report_id, null);
+  assert.equal(issue.field_report_type, null);
+  assert.equal(issue.field_issue_type, 'node_fault');
+  assert.equal(issue.field_issue_report_id, 7);
+  assert.equal(outOfService.field_report_id, 8);
+  assert.equal(outOfService.field_issue_type, null);
+  assert.equal(plain.field_issue_type, null);
+  assert.equal(plain.field_report_id, null);
+});
+
+test('every Device faults and Site issues row can be reported by hand', async () => {
+  const { FIELD_REPORT_PROBLEM_TYPES } =
+    await import('../src/controllers/fieldReportController.js');
+  const { FIELD_ISSUE_TYPES } = await import('../src/services/fieldIssueTypes.js');
+  for (const type of [
+    'lantern_fault',
+    'node_fault',
+    'node_degraded',
+    'group_power_loss',
+    'supply_loss',
+    'late_power_on',
+    'under_voltage',
+    'over_voltage',
+  ]) {
+    assert.ok(FIELD_REPORT_PROBLEM_TYPES.includes(type), type);
+    assert.ok(FIELD_ISSUE_TYPES[type], type);
+  }
+  for (const type of ['project', 'accident', 'node_issue', 'decommissioned'])
+    assert.ok(FIELD_REPORT_PROBLEM_TYPES.includes(type), type);
+});
+
+// "Newly installed" (user, 16 Nov 2026): "Faulty lantern replaced on
+// 8/11/2026 2:01am" is recorded closed as replaced at that time, so the
+// lantern is Newly Installed from then and stays in service.
+test('a newly installed record is saved closed, at the installation time', async () => {
+  const { installationReportFields, FIELD_REPORT_PROBLEM_TYPES, MAX_INSTALLATION_AGE_DAYS } =
+    await import('../src/controllers/fieldReportController.js');
+  assert.ok(FIELD_REPORT_PROBLEM_TYPES.includes('newly_installed'));
+  const installedAt = new Date('2026-11-07T18:01:00Z'); // 8 Nov 02:01 MYT
+  const nowMs = Date.parse('2026-11-16T01:00:00Z');
+  const { fields, error } = installationReportFields({
+    installedAt,
+    nowMs,
+    user: { id: 'u1', display_name: 'Ops' },
+    note: 'Faulty lantern replaced',
+    replacementNodeId: ' 9a01 ',
+  });
+  assert.equal(error, undefined);
+  assert.equal(fields.status, 'replaced');
+  assert.equal(fields.closed_at.getTime(), installedAt.getTime());
+  assert.equal(fields.lifecycle_action, 'installed');
+  assert.equal(fields.closed_by_name, 'Ops');
+  assert.equal(fields.close_note, 'Faulty lantern replaced');
+  assert.equal(fields.replacement_node_id, '9A01');
+  // Placeholder ids are never a replacement node.
+  assert.equal(
+    installationReportFields({ installedAt, nowMs, replacementNodeId: 'default' }).fields
+      .replacement_node_id,
+    null,
+  );
+  // Older than any Newly Installed period: refused.
+  const tooOld = new Date(nowMs - (MAX_INSTALLATION_AGE_DAYS + 1) * 86400000);
+  assert.match(installationReportFields({ installedAt: tooOld, nowMs }).error, /180 days/);
+});
+
+test('an installation recorded that way makes the lantern Newly Installed from then', async () => {
+  const { installationOf } = await import('../src/services/lanternStateService.js');
+  const replacedAt = Date.parse('2026-11-07T18:01:00Z');
+  // First heard long ago; the replacement is newer, so it wins.
+  const state = { first_heard_source: 'baseline', first_heard_at: '2026-09-01T00:00:00Z' };
+  const at = (iso) => installationOf(state, null, { nowMs: Date.parse(iso), days: 90, replacedAt });
+  assert.deepEqual(at('2026-11-16T01:00:00Z'), {
+    installedAt: replacedAt,
+    source: 'replaced',
+    isNew: true,
+  });
+  // 90 days later the highlight ends on its own.
+  assert.equal(at('2027-02-06T18:02:00Z').isNew, false);
+});

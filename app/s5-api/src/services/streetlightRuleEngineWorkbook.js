@@ -102,8 +102,12 @@ export const WORKBOOK_CONFIG = Object.freeze({
    * WORKBOOK_EXACT_CONFIG turns both back to the workbook as written.
    */
   fieldThresholds: true,
-  lampDarkMaxExclusive: 15,
-  lampClearMinExclusive: 20,
+  // Lit from 21 W since 11 Nov 2026 (user: "maximum threshold is 20, now we
+  // made it 21"); from 20 W on 6 Nov (D14A told ON at 15.9-16.9 W shown ON),
+  // 15 W before. 5 to under 21 W is a lantern fault or a normal OFF, never
+  // lit, so the lit line meets the lamp-fault clear line.
+  lampDarkMaxExclusive: 21,
+  lampClearMinExclusive: 21,
   /*
    * The same band in current, for a reading whose power is not trusted (a
    * failed voltage sensor or zero-cross). Measured 20-22 Oct at a healthy
@@ -121,19 +125,61 @@ export const WORKBOOK_CONFIG = Object.freeze({
    * reading's own numbers, the first that matches wins; the control path
    * (the ON / OFF / DIM result bits) is not checked for now:
    *   1 Lantern fault (R08 told ON, R09 told DIM)
-   *       206-260 V, 0.1-0.2 A, 5-15 W, ZCD not 0, lamp_ctrl not 0
-   *   2 Node fault, the lamp failed to turn on (R17, a warning)
-   *       206-260 V, under 0.1 A, under 5 W, ZCD not 0, lamp_ctrl not 0
+   *       206-260 V, 0.04-0.2 A, 5 W to under 20 W, ZCD not 0, lamp_ctrl not 0
+   *   2 Node fault, the lamp failed to turn on (R17) -- DISABLED 6 Nov 2026
+   *       (user: "We disable R17, since Isen also can't provide a reliable
+   *       status for node fault"; a node fault is reported by hand from the
+   *       Field report tab). Under 5 W is judged by layer 1's current rule.
    *   3 Node degraded, the voltage sensor failed (R05, a warning)
    *       0 V, 0 W, ZCD not 0 (mains is there), any lamp_ctrl
-   * Each clears on a reading that shows it ended: the lamp lit above 20 W
-   * (layers 1-2) or another layer's fault, a voltage read again (layer 3).
+   * Layer 1 since 5 Nov (user): 0.04-0.2 A (was the power alone from 4 Nov,
+   * 0.1-0.2 A before that) and up to under 20 W (was 15 W inclusive); 20 W
+   * and over clears a lantern fault. A told-ON reading at 5-20 W outside
+   * 0.04-0.2 A is a normal OFF, not a fault (user, 5 Nov: "if irms < 0.04,
+   * it will make it as normal off, not lantern fault"; over 0.2 A "normal
+   * off, since ... follow the threshold strictly, only those value within the
+   * threshold only we set it as the specific fault"). Layer 2 is still the
+   * power alone.
+   *
+   * The newest reading decides (user, 4 Nov): a told-ON reading that can
+   * judge the lamp (lampJudgedBy) keeps a lamp fault only if it is in that
+   * fault's layer itself, and ends it otherwise. Before, it ended only on a
+   * reading above 20 W or in the other layer, and anything else held the
+   * fault an older reading had raised: 855B's 4.5 W reading at 19:30 stood
+   * through 7.9 W at 19:47 (3 Nov). Layer 3 clears on a voltage read again.
+   */
+  /*
+   * 6 Nov 2026 (user): R17 is disabled. A lantern fault is a told-ON / DIM
+   * reading inside the power band AND at 0.04-0.2 A; every other reading under
+   * the band's top -- below its bottom at any current, or inside it outside
+   * 0.04-0.2 A -- is a normal OFF, never a fault. The band was 5 to under 20 W
+   * ("lantern fault is power between 5 to 20"); 6 to under 21 W on 11 Nov
+   * 2026 (user: "from 5 for minimum to 6", maximum "20 ... to 21"); back to
+   * 5 to under 21 W since 12 Nov 2026 (user: "change back to 5 to 21").
    */
   deviceFaultLayers: true,
-  lanternFaultIrmsMin: 0.1, // min_irms_lantern_fault_threshold, inclusive
-  lanternFaultIrmsMax: 0.2, // max_irms_lantern_fault_threshold, inclusive
   lanternFaultPowerMin: 5, // min_lantern_fault_threshold, inclusive
-  lanternFaultPowerMax: 15, // max_lantern_fault_threshold, inclusive
+  // max_lantern_fault_threshold, exclusive: a fault is raised under 21 W.
+  lanternFaultPowerMaxExclusive: 21,
+  /*
+   * 18 Nov 2026 (user): "for lantern fault clearance, set the threshold from
+   * 21 to 50 for power ... in between we put on monitor state". A lantern
+   * fault (R08 / R09) clears only on a reading of 50 W or more. A judging
+   * reading at 21 to under 50 W holds it, marked monitoring (evidence
+   * `lamp_monitoring`): still a Lantern fault in every count, with a
+   * Monitoring tag where it is shown. A lantern with no fault at 21-50 W is a
+   * normal ON (user, the same day); the lit line stays at 21 W.
+   */
+  lanternFaultClearPowerMin: 50,
+  /*
+   * 12 Nov 2026 (user): "for lantern fault detection, we ignore current value
+   * for checking". A told-ON / DIM reading at 206-260 V inside the power band
+   * is a lantern fault whatever its current. The 0.04-0.2 A window (user,
+   * 5 Nov) is kept here, unused, should it be wanted back.
+   */
+  lanternFaultChecksCurrent: false,
+  lanternFaultIrmsMin: 0.04, // inclusive, only when lanternFaultChecksCurrent
+  lanternFaultIrmsMax: 0.2, // inclusive, only when lanternFaultChecksCurrent
   /*
    * Readings to raise and to clear every fault (user, 21 Oct: "still one ...
    * other issue just 1 sequence"), the operators' rule since 2 Oct: the first
@@ -639,6 +685,29 @@ export function observedLampState(signals, suppliedConfig = {}) {
 }
 
 /*
+ * Whether a reading can judge the lamp for layers 1-2: told ON or DIM, at a
+ * normal voltage, with the zero-cross seeing mains and the voltage, current
+ * and power all read. (A power-up or power-cut message cannot either; the
+ * caller checks that.) Such a reading is in layer 1, in layer 2, or shows
+ * the lamp lit from 20 W.
+ */
+export function lampJudgedBy(signals = {}, command = null, suppliedConfig = {}) {
+  const config = { ...WORKBOOK_CONFIG, ...suppliedConfig };
+  const v = signals.vrms ?? null;
+  const zeroCross =
+    signals.zcd_signal !== null && signals.zcd_signal !== undefined && signals.zcd_signal !== 0;
+  return (
+    zeroCross &&
+    v !== null &&
+    (signals.irms ?? null) !== null &&
+    (signals.power ?? null) !== null &&
+    (command === 'ON' || command === 'DIM') &&
+    v >= config.vNormalMin &&
+    v <= config.vNormalMax
+  );
+}
+
+/*
  * The device fault layer a reading falls in (user, 29 Oct), first match wins:
  * 'LANTERN' (lantern fault), 'NODE' (the lamp failed to turn on), 'VSEN' (the
  * voltage sensor failed), or null. `command` is the applied lamp_ctrl
@@ -652,26 +721,22 @@ export function deviceFaultLayerOf(signals = {}, command = null, suppliedConfig 
   const zeroCross =
     signals.zcd_signal !== null && signals.zcd_signal !== undefined && signals.zcd_signal !== 0;
   if (!zeroCross || v === null || i === null || p === null) return null;
-  const toldOn = command === 'ON' || command === 'DIM';
-  const voltageNormal = v >= config.vNormalMin && v <= config.vNormalMax;
-  if (
-    toldOn &&
-    voltageNormal &&
-    i >= config.lanternFaultIrmsMin &&
-    i <= config.lanternFaultIrmsMax &&
-    p >= config.lanternFaultPowerMin &&
-    p <= config.lanternFaultPowerMax
-  )
-    return 'LANTERN';
-  if (
-    toldOn &&
-    voltageNormal &&
-    i >= 0 &&
-    i < config.lanternFaultIrmsMin &&
-    p >= 0 &&
-    p < config.lanternFaultPowerMin
-  )
-    return 'NODE';
+  if (lampJudgedBy(signals, command, config)) {
+    const currentInWindow =
+      !config.lanternFaultChecksCurrent ||
+      (i >= config.lanternFaultIrmsMin && i <= config.lanternFaultIrmsMax);
+    if (
+      p >= config.lanternFaultPowerMin &&
+      p < config.lanternFaultPowerMaxExclusive &&
+      currentInWindow
+    )
+      return 'LANTERN';
+    // Under the band's bottom (5 W) at any current is a normal OFF -- and, only
+    // while lanternFaultChecksCurrent is on, the band's power at a current
+    // outside 0.04-0.2 A too (user, 5 Nov; the current is ignored since
+    // 12 Nov). No 'NODE' layer since 6 Nov: R17 is not raised.
+    if (p >= 0 && p < config.lanternFaultPowerMaxExclusive) return 'OFF';
+  }
   if (v === 0 && i >= 0 && p === 0) return 'VSEN';
   return null;
 }
@@ -957,10 +1022,24 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     loadEvidence({
       device_fault_layer: faultLayer,
       vsensor: vsensorBit,
+      // This reading decides the lamp faults (recoveryProven): told ON or DIM,
+      // judgeable, and not a power-up / power-cut message.
+      lamp_judged:
+        !supplyTransient && lampJudgedBy(signals, commandApplied ? command : null, config),
+      // From 50 W the lamp is lit enough for its fault to clear (user, 18 Nov;
+      // 21 W from 11 Nov, 20 W from 5 Nov). With no power, by the current.
       lamp_seen_lit:
         watts !== null
-          ? watts > config.lampClearMinExclusive
+          ? watts >= config.lanternFaultClearPowerMin
           : signals.irms !== null && signals.irms > config.currentLitMinExclusive,
+      // A judging reading at 21 to under 50 W: too bright for a fault, not
+      // bright enough to clear one -- an open lantern fault is held, monitored.
+      lamp_monitoring:
+        watts !== null &&
+        watts >= config.lanternFaultPowerMaxExclusive &&
+        watts < config.lanternFaultClearPowerMin &&
+        !supplyTransient &&
+        lampJudgedBy(signals, commandApplied ? command : null, config),
     });
   }
   // The control path is the first layer (user, 26 Oct, on the S-Protocol:
@@ -1061,10 +1140,13 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
       // Device fault layers 1-3 (WORKBOOK_CONFIG.deviceFaultLayers). Not on a
       // power-up / power-cut message: the supply is still coming or going.
       if (!supplyTransient && faultLayer === 'LANTERN') add(command === 'DIM' ? 'R09' : 'R08');
-      if (!supplyTransient && faultLayer === 'NODE')
-        add('R17', { reason: 'lamp_failed_to_turn_on' });
       if (!supplyTransient && faultLayer === 'VSEN')
         add('R05', { reason: 'voltage_sensor_failed' });
+      // Told ON / DIM at a lantern fault's voltage but under the band's power
+      // (or, while the current is checked, outside 0.04-0.2 A): a normal OFF.
+      // The reason keeps its 5 Nov name. Its R01 keeps the normal rows
+      // (R02 / R03) out below, and as the newest reading it ends a lamp fault.
+      if (!supplyTransient && faultLayer === 'OFF') add('R01', { reason: 'outside_fault_current' });
     } else {
       // Step 11: the lamp or driver, once sensors and actuator are ruled out.
       const actuatorProven = relay.state === 'OK';
@@ -1187,7 +1269,9 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   const fixed = primary ? WORKBOOK_RULE_CATALOG[primary.rule_id].operating_state : null;
   const seen = observed.state === 'ON' && command === 'DIM' ? 'DIM' : observed.state;
   const operatingState =
-    fixed || (['ON', 'OFF', 'DIM'].includes(seen) && relay.state !== 'FAIL' ? seen : 'UNKNOWN');
+    primary?.rule_id === 'R01' && primary.evidence?.reason === 'outside_fault_current'
+      ? 'OFF'
+      : fixed || (['ON', 'OFF', 'DIM'].includes(seen) && relay.state !== 'FAIL' ? seen : 'UNKNOWN');
   return {
     ...base,
     status: primary ? 'CANDIDATE' : 'HELD',
@@ -1232,13 +1316,19 @@ export function recoveryProven(ruleId, decision = {}, suppliedConfig = {}) {
   const vrms = finite(ev.vrms);
   if (config.deviceFaultLayers === true) {
     switch (ruleId) {
-      // Layers 1-2: the lamp seen lit, or the reading now in the other layer.
+      // Layers 1-2: the newest reading that can judge the lamp decides -- the
+      // fault stays only if that reading names it again (user, 4 Nov). One
+      // that cannot judge it (told OFF, a power-up or power-cut message, no
+      // zero-cross, the voltage out of range) leaves it as the last one did,
+      // unless it shows the lamp lit from 50 W. One at 21 to under 50 W holds
+      // it too, monitored (user, 18 Nov).
       case 'R08':
-        return ev.lamp_seen_lit === true || named.has('R17') || named.has('R09');
       case 'R09':
-        return ev.lamp_seen_lit === true || named.has('R17') || named.has('R08');
       case 'R17':
-        return ev.lamp_seen_lit === true || named.has('R08') || named.has('R09');
+        return (
+          ev.lamp_seen_lit === true ||
+          (ev.lamp_judged === true && !named.has(ruleId) && ev.lamp_monitoring !== true)
+        );
       // Layer 3: the sensor reads a voltage again, or the node's vsensor bit
       // reads OK -- on any reading, a power-cut message included.
       case 'R05':

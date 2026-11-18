@@ -330,3 +330,34 @@ test('a controller that will not switch the lamp on opens its own urgent ticket;
   for (const rule of ['R05', 'R06', 'R07', 'R10', 'R19'])
     assert.equal(plan({ faults: [state('A1', rule)] }).create.length, 0, rule);
 });
+
+// 13 Nov: the per-minute sync rewrote every open ticket with the values it
+// already had. Only fields that differ are written now.
+test('a ticket is only rewritten where a value actually changed', async () => {
+  const { changedTicketFields } = await import('../src/services/maintenanceTicketService.js');
+  const seen = new Date('2026-11-13T08:00:00Z');
+  const stored = {
+    fault_last_seen_at: new Date(seen),
+    last_reading_at: '2026-11-13T08:00:00.000Z',
+    rule_id: 'R08',
+    // jsonb hands keys back in its own order.
+    lanterns: [{ node_id: '6224', active: true, identity_key: '6224' }],
+  };
+  const same = {
+    fault_last_seen_at: new Date(seen),
+    last_reading_at: new Date(seen),
+    rule_id: 'R08',
+    lanterns: [{ identity_key: '6224', node_id: '6224', active: true }],
+  };
+  assert.deepEqual(changedTicketFields(stored, same), {});
+  const later = new Date(seen.getTime() + 60_000);
+  const changed = changedTicketFields(stored, {
+    ...same,
+    fault_last_seen_at: later,
+    lanterns: [{ identity_key: '6224', node_id: '6224', active: false }],
+  });
+  assert.deepEqual(Object.keys(changed).sort(), ['fault_last_seen_at', 'lanterns']);
+  // A model instance is read through get().
+  const instance = { get: (field) => stored[field] };
+  assert.deepEqual(changedTicketFields(instance, same), {});
+});

@@ -100,16 +100,25 @@ test('one fault reading raises it: no candidate is left pending', () => {
   assert.equal(state.candidate_rule_id, null);
 });
 
-test('the lamp fault keeps the 15-20 W band: 15-20 W neither raises nor clears it', () => {
+// The newest reading decides (user, 4 Nov): 17 W is no lamp fault, so it no
+// longer holds one up until a reading above 20 W.
+// User, 5 Nov: a lantern fault runs to under 20 W, and 20 W or more clears it.
+test('5 to under 21 W is a lantern fault; 21-50 W holds it, monitored; 50 W ends it', () => {
   const band = { irms: 0.1, power_w: 17 };
-  assert.deepEqual(run({}, [['20:00', band]]).actions, ['normal']);
+  assert.deepEqual(run({}, [['20:00', band]]).actions, ['activated']);
   const { state, actions } = run({}, [
     ['20:00', dark],
     ['20:01', band],
-    ['20:02', {}],
+    ['20:02', { irms: 0.12, power_w: 21 }],
+    ['20:03', { irms: 0.2, power_w: 49.9 }],
+    ['20:04', { irms: 0.22, power_w: 50 }],
+    ['20:05', {}],
   ]);
-  assert.deepEqual(actions, ['activated', 'updated', 'resolved']);
+  assert.deepEqual(actions, ['activated', 'updated', 'updated', 'updated', 'resolved', 'normal']);
   assert.equal(state.active_rule_id, null);
+  // A lantern with no fault at 21-50 W is a normal ON (user, 18 Nov).
+  const healthy = run({}, [['20:00', { irms: 0.15, power_w: 30 }]]);
+  assert.equal(healthy.state.active_rule_id, null);
 });
 
 test('a fault stored before the switch carries over and clears by the workbook', () => {
@@ -128,14 +137,16 @@ test('a fault stored before the switch carries over and clears by the workbook',
   assert.equal(state.status, 'NORMAL');
 });
 
-test('stuck OFF replaces a lamp fault, written to the log as a replacement', () => {
+// Since 6 Nov (R17 disabled): told ON with no current is a normal OFF, and as
+// the newest reading it ends the lamp fault.
+test('no current at all ends a lamp fault: a normal OFF, never R17', () => {
   const { state, actions } = run({}, [
     ['20:00', dark],
     ['20:01', heldOff],
     ['20:02', heldOff],
   ]);
-  assert.deepEqual(actions, ['activated', 'replaced', 'updated']);
-  assert.equal(state.active_rule_id, 'R17');
+  assert.deepEqual(actions.slice(0, 2), ['activated', 'resolved']);
+  assert.equal(state.active_rule_id, null);
   assert.deepEqual(state.latest_decision.secondary_rule_ids, []);
 });
 

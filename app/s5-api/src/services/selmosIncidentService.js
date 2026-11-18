@@ -3,7 +3,6 @@ import sequelize from '../config/db.js';
 import BlackoutState from '../models/BlackoutState.js';
 import DeviceAlert from '../models/DeviceAlert.js';
 import LanternFaultState from '../models/LanternFaultState.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import { isDarkByPower } from './engineLampBand.js';
 import { nextFaultLifecycle } from './lanternFaultClassifier.js';
 import {
@@ -142,12 +141,12 @@ function devicePayload(row = {}, rule = {}, previous = {}, now = new Date()) {
   };
 }
 
-async function createDeviceAlert(row, rule, now, io) {
+async function createDeviceAlert(row, rule, now) {
   const nodeId = text(row.node_id || row.lantern_id);
   const observedAt = row.refresh_time || row.generate_time || now;
   const alertKey = selmosDeviceAlertKey(row, rule);
   const reusable = await DeviceAlert.findOne({ where: { alert_key: alertKey } });
-  if (reusable) return updateDeviceAlert(reusable, row, rule, now, io);
+  if (reusable) return updateDeviceAlert(reusable, row, rule, now);
   const alert = await DeviceAlert.create({
     alert_key: alertKey,
     type: rule.type,
@@ -165,11 +164,10 @@ async function createDeviceAlert(row, rule, now, io) {
     count: 1,
     latest_payload: devicePayload(row, rule, {}, now),
   });
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   return alert;
 }
 
-async function updateDeviceAlert(alert, row, rule, now, io) {
+async function updateDeviceAlert(alert, row, rule, now) {
   const previous = alert.latest_payload || {};
   const nextPayload = devicePayload(row, rule, previous, now);
   const distinctObservation = nextPayload.observed_at !== previous.observed_at;
@@ -192,10 +190,9 @@ async function updateDeviceAlert(alert, row, rule, now, io) {
     resolved_by: null,
     latest_payload: nextPayload,
   });
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
 }
 
-async function resolveDeviceAlert(alert, now, io) {
+async function resolveDeviceAlert(alert, now) {
   await alert.update({
     status: 'resolved',
     state: 'cleared',
@@ -204,10 +201,9 @@ async function resolveDeviceAlert(alert, now, io) {
     resolved_by: 'system',
     latest_payload: { ...(alert.latest_payload || {}), resolved_at: now.toISOString() },
   });
-  io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
 }
 
-export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(), io = null } = {}) {
+export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date() } = {}) {
   const [openAlerts, faultStates] = await Promise.all([
     DeviceAlert.findAll({
       where: {
@@ -238,7 +234,7 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
     seenScopes.add(scope);
     // A stored SELMOS status is historical evidence once its telemetry is one
     // hour old. Treat it as offline so stale fault labels cannot keep device
-    // alerts or notification cards active.
+    // alerts active.
     const rawStatus = isFreshSelmosObservation(row, now)
       ? text(row.status).toLowerCase()
       : 'offline';
@@ -307,7 +303,7 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
 
     if (!rule) {
       if (existing) {
-        await resolveDeviceAlert(existing, now, io);
+        await resolveDeviceAlert(existing, now);
         resolved += 1;
       }
       continue;
@@ -319,19 +315,19 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
         where: { alert_key: selmosDeviceAlertKey(row, rule) },
       });
       if (stable && stable.id !== existing.id) {
-        await resolveDeviceAlert(existing, now, io);
-        await updateDeviceAlert(stable, row, rule, now, io);
+        await resolveDeviceAlert(existing, now);
+        await updateDeviceAlert(stable, row, rule, now);
         resolved += 1;
       } else {
-        await updateDeviceAlert(existing, row, rule, now, io);
+        await updateDeviceAlert(existing, row, rule, now);
       }
       updated += 1;
     } else {
       if (existing) {
-        await resolveDeviceAlert(existing, now, io);
+        await resolveDeviceAlert(existing, now);
         resolved += 1;
       }
-      await createDeviceAlert(row, rule, now, io);
+      await createDeviceAlert(row, rule, now);
       created += 1;
     }
   }
@@ -340,7 +336,7 @@ export async function reconcileSelmosDeviceAlerts(rows = [], { now = new Date(),
     const scope = alert.latest_payload?.scope_key;
     if (!scope || !seenScopes.has(scope) || activeScopes.has(scope)) continue;
     if (alert.status !== 'resolved') {
-      await resolveDeviceAlert(alert, now, io);
+      await resolveDeviceAlert(alert, now);
       resolved += 1;
     }
   }
@@ -446,7 +442,7 @@ function payloadFor(group, previous = {}, now = new Date()) {
   };
 }
 
-async function createIncident(group, now, io, transaction = null) {
+async function createIncident(group, now, transaction = null) {
   const incidentId = `BO-SELMOS-${slug(group.parlimen)}-${slug(group.group_id)}-${now.getTime()}`;
   const latestPayload = payloadFor(group, { incident_id: incidentId }, now);
   const supportingObservedAt = group.latest_supporting_observation_at || now;
@@ -471,11 +467,10 @@ async function createIncident(group, now, io, transaction = null) {
     },
     { transaction },
   );
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
   return alert;
 }
 
-async function updateIncident(alert, group, now, io, transaction = null, reopening = false) {
+async function updateIncident(alert, group, now, transaction = null, reopening = false) {
   const supportingObservedAt = group.latest_supporting_observation_at || alert.last_seen_at;
   await alert.update(
     {
@@ -499,10 +494,9 @@ async function updateIncident(alert, group, now, io, transaction = null, reopeni
     },
     { transaction },
   );
-  io?.emit?.('device_alert_update', deviceAlertToNotification(alert));
 }
 
-async function resolveIncident(alert, group, now, io, transaction = null) {
+async function resolveIncident(alert, group, now, transaction = null) {
   const fallback = alert.latest_payload || {};
   const snapshot = group || {
     key: fallback.scope_key,
@@ -525,12 +519,11 @@ async function resolveIncident(alert, group, now, io, transaction = null) {
     },
     { transaction },
   );
-  io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
 }
 
 export async function reconcileSelmosBlackoutIncidents(
   rows = [],
-  { now = new Date(), io = null } = {},
+  { now = new Date() } = {},
 ) {
   const groups = buildSelmosGroupSnapshots(rows, now);
   const openAlerts = await DeviceAlert.findAll({
@@ -615,18 +608,18 @@ export async function reconcileSelmosBlackoutIncidents(
       }
       if (transition.action === 'activated') {
         if (existing) {
-          await updateIncident(existing, group, now, io, transaction, true);
+          await updateIncident(existing, group, now, transaction, true);
           updated += 1;
         } else {
-          existing = await createIncident(group, now, io, transaction);
+          existing = await createIncident(group, now, transaction);
           created += 1;
         }
         openByScope.set(stableScope, existing);
       } else if (transition.action === 'updated' && existing) {
-        await updateIncident(existing, group, now, io, transaction);
+        await updateIncident(existing, group, now, transaction);
         updated += 1;
       } else if (transition.action === 'resolved' && existing) {
-        await resolveIncident(existing, group, now, io, transaction);
+        await resolveIncident(existing, group, now, transaction);
         openByScope.delete(stableScope);
         resolved += 1;
       }

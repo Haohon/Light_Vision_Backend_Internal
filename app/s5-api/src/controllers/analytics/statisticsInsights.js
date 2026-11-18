@@ -201,7 +201,6 @@ export async function repeatedFaultLocations(req, res, next) {
           source_counts: {},
           source_affected_lanterns: {},
           latest_warning_at: null,
-          linked_event_ids: new Set(),
           linked_alert_ids: new Set(),
         });
       }
@@ -216,7 +215,6 @@ export async function repeatedFaultLocations(req, res, next) {
       if (warning.lantern_id || warning.eui64)
         row.affected_lanterns.add(warning.lantern_id || warning.eui64);
       row.warning_types[warning.warning_type] = (row.warning_types[warning.warning_type] || 0) + 1;
-      if (warning.linked_event_id) row.linked_event_ids.add(warning.linked_event_id);
       if (warning.linked_alert_id) row.linked_alert_ids.add(warning.linked_alert_id);
       if (
         !row.latest_warning_at ||
@@ -278,7 +276,6 @@ export async function repeatedFaultLocations(req, res, next) {
         ),
         top_warning_type: topWarningType(row.warning_types),
         latest_warning_at: row.latest_warning_at,
-        linked_event_ids: [...row.linked_event_ids],
         linked_alert_ids: [...row.linked_alert_ids],
       }))
       .sort((a, b) => b.occurrences - a.occurrences || a.zone.localeCompare(b.zone));

@@ -30,7 +30,8 @@ import {
   controllerOutputsKey,
   isControllerHoldingLampOff,
 } from './lampFaultNodeOutputs.js';
-import { latePowerOnVerdictsFor } from './latePowerOnService.js';
+import { countsAsLate, latePowerOnVerdictsFor } from './latePowerOnService.js';
+import { fieldIssueOf } from './fieldIssueTypes.js';
 
 export const LIFECYCLE_OF_REPORT = Object.freeze({
   project: 'PROJECT',
@@ -83,12 +84,21 @@ export async function nightControllerFaults(rows = [], { lookup = controllerOutp
   return faults;
 }
 
-export function deviceFaultOf(row = {}, controllerFaults = new Map()) {
+/*
+ * Every device fault the system detected is the lantern's (user rule 6 Nov
+ * 2026, "all blame to lantern fault"): the lamp, the controller holding it
+ * off, R17, R18, sensors, day burners alike. Node fault is only what an
+ * operator reported by hand (fieldIssueTypes.js), added in classifyNightLantern.
+ */
+// The voltage sensor reading 0 V (R05) and the failed-result-bit rules keep
+// Node degraded, as on the live map; the night stores them as warnings.
+const NODE_DEGRADED_RULES = new Set(['R05', 'R21', 'R22']);
+
+export function deviceFaultOf(row = {}) {
   const state = String(row.worst_state || '').toLowerCase();
-  if (state === 'lantern_fault')
-    return controllerFaults.has(upper(row.identity_key)) ? 'NODE' : 'LANTERN';
-  if (state === 'asset_fault') return 'LANTERN';
-  if (NODE_STATES.has(state)) return 'NODE';
+  if (NODE_DEGRADED_RULES.has(upper(row.night_outcome_rule_id))) return 'NODE_DEGRADED';
+  if (state === 'lantern_fault' || state === 'asset_fault') return 'LANTERN';
+  if (NODE_STATES.has(state)) return 'LANTERN';
   return null;
 }
 
@@ -115,15 +125,27 @@ export function lifecycleOf(row = {}, reports = new Map()) {
   return null;
 }
 
-// Everything one lantern's night is, on the four lines.
+// The issue an operator reported by hand on this lantern during the night:
+// { section, row } (fieldIssueTypes.js), or null.
+export function fieldIssueOfRow(row = {}, issues = new Map()) {
+  for (const key of keysOf(row)) {
+    if (issues.has(key)) return issues.get(key);
+  }
+  return null;
+}
+
+// Everything one lantern's night is, on the four lines. An issue reported by
+// hand wins its section over what the system detected.
 export function classifyNightLantern(row = {}, context = {}) {
   const lifecycle = lifecycleOf(row, context.reports);
   const controller = context.controllerFaults?.get(upper(row.identity_key)) || null;
+  const issue = lifecycle ? null : fieldIssueOfRow(row, context.issues);
   return {
     operating: operatingStateOf(row),
-    device: lifecycle ? null : deviceFaultOf(row, context.controllerFaults),
-    site: lifecycle ? null : siteConditionOf(row, context),
+    device: lifecycle ? null : issue?.section === 'device' ? issue.row : deviceFaultOf(row),
+    site: lifecycle ? null : issue?.section === 'site' ? issue.row : siteConditionOf(row, context),
     lifecycle,
+    field_issue: issue ? issue.row : null,
     node_outputs: controller?.nodeOutputs ?? null,
     late_power_on_min: context.lateMinutes?.get(upper(row.identity_key)) ?? null,
   };
@@ -139,15 +161,19 @@ async function fieldReportsDuring(window) {
   `,
     { replacements: { from: window.from, to: window.to }, type: QueryTypes.SELECT },
   );
+  // Asset conditions (out of service) and the issues added by hand, apart.
   const reports = new Map();
+  const issues = new Map();
   for (const row of rows) {
-    const lifecycle = LIFECYCLE_OF_REPORT[row.problem_type] || 'PROJECT';
+    const issue = fieldIssueOf(row.problem_type);
+    const target = issue ? issues : reports;
+    const value = issue || LIFECYCLE_OF_REPORT[row.problem_type] || 'PROJECT';
     // On the node, never the lantern id (lanternFieldReportService).
     for (const key of [row.identity_key, row.node_id].map(upper).filter(Boolean)) {
-      if (!reports.has(key)) reports.set(key, lifecycle);
+      if (!target.has(key)) target.set(key, value);
     }
   }
-  return reports;
+  return { reports, issues };
 }
 
 /*
@@ -168,7 +194,8 @@ export async function nightClassificationContext({
   try {
     const verdicts = await latePowerOnVerdictsFor(evening);
     for (const [identity, verdict] of verdicts || []) {
-      if (verdict?.status === 'late')
+      // First heard at or after 20:00 (user, 18 Nov 2026).
+      if (countsAsLate(verdict, evening))
         lateMinutes.set(upper(identity), Math.round(Number(verdict.delayMinutes) || 0));
     }
   } catch (error) {
@@ -176,8 +203,9 @@ export async function nightClassificationContext({
     console.warn('[night-dimensions] late power ON unavailable:', error.message);
   }
   let reports = new Map();
+  let issues = new Map();
   try {
-    reports = await fieldReportsDuring(window);
+    ({ reports, issues } = await fieldReportsDuring(window));
   } catch (error) {
     console.warn('[night-dimensions] field reports unavailable:', error.message);
   }
@@ -192,6 +220,7 @@ export async function nightClassificationContext({
     lateReady,
     lateMinutes,
     reports,
+    issues,
     groupKeys,
     controllerFaults: controllerFaults || new Map(),
   };
@@ -211,7 +240,7 @@ export async function nightStateDimensions({
   window = null,
 }) {
   const lateKeys = [...context.lateMinutes.keys()];
-  const reportKeys = [...context.reports.keys()];
+  const reportKeys = [...context.reports.keys(), ...(context.issues?.keys() || [])];
   const [[totals], candidates] = await Promise.all([
     sequelize.query(
       `
@@ -233,7 +262,7 @@ export async function nightStateDimensions({
         AND (
           d.worst_state IN ('lantern_fault', 'asset_fault', 'node_fault', 'sensor_fault', 'day_burner',
                             'critical', 'power_cut', 'blackout', 'supply_fault')
-          OR d.night_outcome_rule_id = 'R10'
+          OR d.night_outcome_rule_id IN ('R10', 'R05', 'R21', 'R22')
           OR upper(d.identity_key) IN (:dimension_keys)
           OR upper(coalesce(d.node_id, '')) IN (:dimension_keys)
         )
@@ -249,7 +278,7 @@ export async function nightStateDimensions({
   const dimensions = {
     total: Number(totals?.total || 0),
     operating: { ON: 0, OFF: 0, UNKNOWN: 0 },
-    device: { LANTERN: 0, NODE: 0 },
+    device: { LANTERN: 0, NODE: 0, NODE_DEGRADED: 0 },
     site: {
       GROUP_POWER_LOSS: 0,
       POWER_LOSS: 0,
@@ -270,24 +299,30 @@ export async function nightStateDimensions({
 
   const lateStreets = new Set();
   const deviceByIdentity = new Map();
+  // Reported by hand: a group power loss is one group of its own.
+  let reportedGroups = 0;
   for (const row of candidates) {
     const verdict = classifyNightLantern(row, context);
     if (verdict.lifecycle) dimensions.lifecycle[verdict.lifecycle] += 1;
     if (verdict.device) {
-      dimensions.device[verdict.device] += 1;
-      deviceByIdentity.set(upper(row.identity_key), verdict.device);
+      dimensions.device[verdict.device] = (dimensions.device[verdict.device] || 0) + 1;
+      // A fault reported by hand is not one the engine raised that night.
+      if (verdict.field_issue !== verdict.device)
+        deviceByIdentity.set(upper(row.identity_key), verdict.device);
     }
     if (verdict.site) dimensions.site[verdict.site] += 1;
+    if (verdict.field_issue === 'GROUP_POWER_LOSS') reportedGroups += 1;
     if (verdict.site === 'LATE_POWER_ON')
       lateStreets.add(upper(row.group_id) || upper(row.identity_key));
   }
+  dimensions.blackout_groups += reportedGroups;
   dimensions.late_power_on.lanterns = dimensions.site.LATE_POWER_ON;
   dimensions.late_power_on.streets = lateStreets.size;
 
   // New this night or carried in (the specification's first safeguard): a
   // device fault the engine raised inside the night window is new; one it was
   // already holding at dusk was carried over from an earlier night.
-  dimensions.device_new = { LANTERN: 0, NODE: 0 };
+  dimensions.device_new = { LANTERN: 0, NODE: 0, NODE_DEGRADED: 0 };
   if (window?.from && window?.to && deviceByIdentity.size) {
     try {
       const raised = await sequelize.query(

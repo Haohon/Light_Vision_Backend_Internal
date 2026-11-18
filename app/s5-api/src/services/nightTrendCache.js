@@ -26,6 +26,12 @@ import sequelize from '../config/db.js';
  */
 const ROWS = 'night_trend_row_cache';
 const CHANGES = 'night_trend_changes';
+// Each night's live-map section counts per area (10 Nov), kept by the night
+// summary that computes them and read back by the 7/30-day trend.
+const SECTIONS = 'night_section_counts';
+// Each night's late power ON lanterns (11 Nov): the Incidents tab's late
+// power ON card, read per lantern without re-judging the evening.
+const LATE = 'night_late_power_on';
 const RETRY_SETUP_MS = 5 * 60_000;
 
 let setup = null;
@@ -52,6 +58,28 @@ async function createCache() {
     )
   `);
   await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS ${SECTIONS} (
+      scope text NOT NULL,
+      logic text NOT NULL,
+      operation_date date NOT NULL,
+      changes integer NOT NULL,
+      built_at timestamptz NOT NULL DEFAULT now(),
+      dimensions jsonb NOT NULL,
+      PRIMARY KEY (scope, logic, operation_date)
+    )
+  `);
+  await sequelize.query(`
+    CREATE TABLE IF NOT EXISTS ${LATE} (
+      operation_date date NOT NULL,
+      identity_key text NOT NULL,
+      late_minutes integer NOT NULL,
+      PRIMARY KEY (operation_date, identity_key)
+    )
+  `);
+  await sequelize.query(
+    `CREATE INDEX IF NOT EXISTS ${LATE}_identity ON ${LATE} (identity_key, operation_date)`,
+  );
+  await sequelize.query(`
     CREATE OR REPLACE FUNCTION night_trend_mark_changed() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF TG_OP <> 'INSERT' THEN
@@ -67,6 +95,7 @@ async function createCache() {
     CREATE OR REPLACE FUNCTION night_trend_forget_all() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       DELETE FROM ${ROWS};
+      DELETE FROM ${SECTIONS};
       RETURN NULL;
     END $$
   `);
@@ -182,5 +211,91 @@ export async function forgetOtherLogic(logic) {
   await sequelize.query(
     `DELETE FROM ${ROWS} WHERE logic <> :logic AND built_at < now() - interval '1 day'`,
     { replacements: { logic } },
+  );
+}
+
+/*
+ * A night's live-map section counts (nightStateDimensions) for one area, kept
+ * when the night summary has computed them -- the morning warm-up does every
+ * area -- so the 7/30-day trend only reads them. Computing them for a past
+ * night re-judges that evening's late power ON, minutes of disk reads each:
+ * done per night inside the trend on 10 Nov it saturated the disk.
+ */
+export async function keepNightSections({ scope, logic, date, changes, dimensions }) {
+  if (!dimensions || !(await nightTrendCacheReady())) return;
+  await sequelize.query(
+    `
+    INSERT INTO ${SECTIONS} (scope, logic, operation_date, changes, built_at, dimensions)
+    VALUES (:scope, :logic, :date, :changes, now(), CAST(:dimensions AS jsonb))
+    ON CONFLICT (scope, logic, operation_date) DO UPDATE
+      SET changes = excluded.changes, built_at = excluded.built_at, dimensions = excluded.dimensions
+  `,
+    { replacements: { scope, logic, date, changes, dimensions: JSON.stringify(dimensions) } },
+  );
+}
+
+// date -> section counts, for the nights whose kept counts are still good.
+export async function readNightSections({ scope, logic, dates }) {
+  if (!dates.length || !(await nightTrendCacheReady())) return new Map();
+  const rows = await sequelize.query(
+    `
+    SELECT c.operation_date::text AS operation_date, c.dimensions
+    FROM ${SECTIONS} c
+    WHERE c.scope = :scope
+      AND c.logic = :logic
+      AND c.operation_date IN (:dates)
+      AND c.changes = (SELECT count(*) FROM ${CHANGES} x WHERE x.operation_date = c.operation_date)
+  `,
+    { replacements: { scope, logic, dates }, type: QueryTypes.SELECT },
+  );
+  return new Map(rows.map((row) => [row.operation_date, row.dimensions]));
+}
+
+/*
+ * A night's late power ON lanterns (identity -> minutes after the timetable
+ * switch-on), kept when the night summary has judged that evening
+ * (nightClassificationContext.lateMinutes). The verdicts are city-wide, so
+ * whichever scope computes them first writes the whole list; later writes
+ * replace it.
+ */
+export async function keepNightLatePowerOn({ date, lateMinutes }) {
+  if (!date || !(lateMinutes instanceof Map) || !(await nightTrendCacheReady())) return;
+  const keys = [...lateMinutes.keys()];
+  await sequelize.transaction(async (transaction) => {
+    await sequelize.query(`DELETE FROM ${LATE} WHERE operation_date = :date`, {
+      replacements: { date },
+      transaction,
+    });
+    if (!keys.length) return;
+    await sequelize.query(
+      `
+      INSERT INTO ${LATE} (operation_date, identity_key, late_minutes)
+      SELECT :date, k, m FROM unnest(CAST(:keys AS text[]), CAST(:minutes AS int[])) AS t(k, m)
+      ON CONFLICT (operation_date, identity_key) DO UPDATE SET late_minutes = excluded.late_minutes
+    `,
+      {
+        replacements: {
+          date,
+          keys: `{${keys.map((key) => `"${String(key).replace(/["\\]/g, '')}"`).join(',')}}`,
+          minutes: `{${keys.map((key) => Math.round(Number(lateMinutes.get(key)) || 0)).join(',')}}`,
+        },
+        transaction,
+      },
+    );
+  });
+}
+
+// One lantern's late power ON nights in [fromDate, toDate]: [{ date, minutes }].
+export async function readLatePowerOnNights({ identities, fromDate, toDate }) {
+  if (!identities?.length || !(await nightTrendCacheReady())) return [];
+  return sequelize.query(
+    `
+    SELECT operation_date::text AS date, max(late_minutes)::int AS minutes
+    FROM ${LATE}
+    WHERE identity_key IN (:identities) AND operation_date BETWEEN :fromDate AND :toDate
+    GROUP BY operation_date
+    ORDER BY operation_date
+  `,
+    { replacements: { identities, fromDate, toDate }, type: QueryTypes.SELECT },
   );
 }

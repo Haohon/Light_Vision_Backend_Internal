@@ -55,7 +55,9 @@ test('every area is warmed too, one at a time, after the city', () => {
     /for \(const parlimen of await nightAreaFilters\(\)\) await warmNightSummary\(parlimen\);/,
   );
   assert.match(routes, /\.then\(\(\) => nightSummaryRoute\.whenSettled\(url\)\)/);
-  assert.match(routes, /setTimeout\(warmAreaNightSummaries, firstDelayMs \+ 30_000\)/);
+  // Out of the start-up rush (4 Nov: the restart's rebuilds froze the API).
+  assert.match(routes, /areasFirstDelayMs = 15 \* 60_000/);
+  assert.match(routes, /setTimeout\(warmAreaNightSummaries, areasFirstDelayMs\)/);
   // Its own lane: never queued behind the heavy dashboard reports (3 Nov).
   assert.match(routes, /sharedJsonResponse\(nightSummaryLane\(nightOperationSummary\)/);
 });

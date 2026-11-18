@@ -3,7 +3,6 @@ import sequelize from '../config/db.js';
 import DeviceAlert from '../models/DeviceAlert.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import {
   LANTERN_FAULT_RULE_IDS,
   RULESET_VERSION,
@@ -151,7 +150,6 @@ export async function resetActiveDayBurnersForOperationWindow({
         active_rule_id: transition.active_rule_id,
         status: transition.status,
         decision,
-        alerts,
       });
     }
   });
@@ -161,15 +159,11 @@ export async function resetActiveDayBurnersForOperationWindow({
   // raised as a reading would raise it (the live path's own alert sync).
   const { syncNodeAlert } = await import('./streetlightLiveEvaluationService.js');
   for (const update of updates) {
-    for (const alert of update.alerts) {
-      io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
-    }
     if (update.active_rule_id) {
       await syncNodeAlert(
         { node_id: update.node_id, lantern_id: update.identity_key, group_id: update.group_id },
         update.decision,
         evaluatedAt,
-        io,
       ).catch((error) => console.warn('[day-burner-reset] alert sync failed:', error.message));
     }
     io?.emit?.('streetlight:classification-update', {

@@ -70,6 +70,7 @@ import LatestHeartbeat from '../models/LatestHeartbeat.js';
 import Otbr from '../models/OTBR.js';
 import { expireOverviewSnapshotsForFleetChange } from '../controllers/analyticsController.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
+import { holdsLead } from '../runtime/leadership.js';
 
 const isOn = (value, fallback) =>
   !['0', 'false', 'no', 'off'].includes(
@@ -538,8 +539,10 @@ export function startCanonicalNodeAdoptionCron() {
     );
     return;
   }
+  // Only the copy holding the lead (runtime/leadership.js): during a handover
+  // the stopping copy must not run it beside the one taking over.
   const run = () =>
-    runCanonicalNodeAdoption().catch((error) =>
+    (holdsLead() ? runCanonicalNodeAdoption() : Promise.resolve()).catch((error) =>
       console.warn('[canonical-adopt] run failed:', error.message),
     );
   setTimeout(() => {

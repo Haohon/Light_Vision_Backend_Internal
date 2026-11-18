@@ -46,6 +46,7 @@ import {
 import { currentNewlyInstalledDays } from './assetLifecycleSettingsService.js';
 import { isAheadOfClock } from '../utils/deviceClock.js';
 import { isLitByCurrent, isLitByPower } from './engineLampBand.js';
+import { holdsLead } from '../runtime/leadership.js';
 
 export const MAINS_MIN_VRMS = 120;
 // Health older than this is UNKNOWN to the display (the map's retention).
@@ -102,6 +103,12 @@ const hasPowerLossFault = (state = {}) =>
 // A counter that steps back by at most this is a message delivered out of
 // order (a late burst); further back is a node that restarted.
 const COUNTER_RESET_STEP = 50;
+// ...but only within this long of the last reading. After a longer silence a
+// lower counter is a node that restarted, however small the step: F61D was
+// silent from 3 Nov 07:08 (counter 10124) and came back on 7 Nov at 18:46 at
+// 10089, and every reading was held as out of order until 03:28 -- OFF all
+// evening while lit at 151 W (user, 10 Nov).
+const COUNTER_ORDER_WINDOW_MS = 60 * 60 * 1000;
 
 // Rules whose ACTIVE state is a fault. R10 under-voltage is a warning, R01-R03
 // are the normal states.
@@ -284,6 +291,10 @@ export function readingFrom(canonical = {}, decision = {}, fallbackAt = null) {
     lampCtrl: finite(canonical.lamp_ctrl ?? evidence.lamp_ctrl),
     command: upper(evidence.effective_command ?? canonical.effective_command),
     ack: upper(canonical.ack_code_raw ?? canonical.ack_code ?? raw.ack_code ?? decision.ack_code),
+    // The engine judged this told-ON reading a normal OFF: a lantern fault's
+    // voltage and power but the current outside 0.04-0.2 A (user, 5 Nov).
+    normalOffByCurrent:
+      upper(decision.primary_rule_id) === 'R01' && evidence.reason === 'outside_fault_current',
     counter: finite(String(canonical.message_id ?? raw.msg_id ?? '').replace(/\D/g, '') || null),
     valid: isUsableReading(
       decision.quality,
@@ -355,6 +366,9 @@ export function operatingFromReading(reading = {}, state = {}) {
       return { state: 'OFF', reason: 'dark_with_control_fault' };
     return { state: 'ON', reason: 'stuck_on_fault' };
   }
+  // Told ON, but the engine judged it a normal OFF: a lantern fault's power
+  // with the current outside 0.04-0.2 A (user, 5 Nov).
+  if (reading.normalOffByCurrent) return { state: 'OFF', reason: 'outside_fault_current' };
   if (['ON', 'DIM'].includes(reading.command) || reading.lampCtrl === 1 || reading.lampCtrl === 2) {
     return { state: 'ON', reason: 'switched_on' };
   }
@@ -446,7 +460,9 @@ export function decideReading(state = {}, reading = {}, window = {}) {
     lastCounter !== null &&
     reading.counter !== null &&
     reading.counter < lastCounter &&
-    lastCounter - reading.counter <= COUNTER_RESET_STEP
+    lastCounter - reading.counter <= COUNTER_RESET_STEP &&
+    Number.isFinite(lastReadingMs) &&
+    reading.at - lastReadingMs <= COUNTER_ORDER_WINDOW_MS
   ) {
     return { skip: 'counter_out_of_order' };
   }
@@ -1594,6 +1610,8 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
   const run = async () => {
     // A pass slower than the interval is not overlapped by the next one.
     if (running) return;
+    // Only the copy holding the lead (runtime/leadership.js).
+    if (!holdsLead()) return;
     running = true;
     const startedMs = Date.now();
     try {
@@ -1648,7 +1666,7 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
     // their first-heard record from the engine's history within the hour.
     setInterval(
       () =>
-        backfillFirstHeard().catch((error) =>
+        (holdsLead() ? backfillFirstHeard() : Promise.resolve()).catch((error) =>
           console.warn('[lantern-state] first-heard fill failed:', error.message),
         ),
       60 * 60 * 1000,

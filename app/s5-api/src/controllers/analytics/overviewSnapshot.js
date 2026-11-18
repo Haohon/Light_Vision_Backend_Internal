@@ -11,7 +11,16 @@ import {
 } from '../../services/overviewSnapshotStore.js';
 import { getLanternOverviewRevision } from '../../services/lanternOverviewRevisionService.js';
 import { normalizeParlimenFilter } from './shared.js';
+// The map's hex grid, shared with the late power ON peers.
+import {
+  MAP_HEX_MID_LAT,
+  MAP_HEX_ORIGIN_LAT,
+  MAP_HEX_ORIGIN_LNG,
+  MAP_HEX_RADIUS_METERS,
+  mapHexCoordinates,
+} from '../../utils/mapHexGrid.js';
 import { OVERVIEW_ISSUE_STATUS_BUCKET_SET, overviewStatusCountBucket } from './overviewStatus.js';
+import { holdsLead } from '../../runtime/leadership.js';
 
 // The warm cron below refreshes 12 fixed slots (unscoped + 11 KL
 // parliaments) every cycle, but a cycle's own build time varies with
@@ -187,6 +196,10 @@ const MAP_LANTERN_POINT_FIELDS = [
   'field_report_id',
   // Its type -- which Asset conditions row the lantern is in.
   'field_report_type',
+  // An issue an operator added by hand (a Device faults or Site issues row,
+  // fieldIssueTypes.js) and its report; null on every other point.
+  'field_issue_type',
+  'field_issue_report_id',
   // Its project / construction / accident period has ended and an operator
   // is asked to extend it or decommission the lantern (lifecycle review).
   'field_report_review_due',
@@ -258,13 +271,6 @@ const MAP_OVERVIEW_ZONE_FIELDS = [
   'center',
   'latest_update',
 ];
-const MAP_DENSITY_RADIUS_METERS = 45;
-const MAP_DENSITY_ORIGIN_LNG = 101.4;
-const MAP_DENSITY_ORIGIN_LAT = 2.9;
-const MAP_DENSITY_MID_LAT = 3.14;
-const MAP_DENSITY_METERS_PER_DEGREE_LAT = 111320;
-const MAP_DENSITY_METERS_PER_DEGREE_LNG =
-  MAP_DENSITY_METERS_PER_DEGREE_LAT * Math.cos((MAP_DENSITY_MID_LAT * Math.PI) / 180);
 
 function isUnscopedOverviewQuery(query = {}) {
   return OVERVIEW_DATA_QUERY_FIELDS.every((field) => {
@@ -585,26 +591,11 @@ async function saveChangedOverviewSnapshots() {
 
 export function startOverviewSnapshotStore({ everyMs = OVERVIEW_STORE_SAVE_EVERY_MS } = {}) {
   const timer = setInterval(() => {
-    void saveChangedOverviewSnapshots();
+    // Only the copy holding the lead writes (runtime/leadership.js): a copy
+    // waiting to take over reads these rows and must not add its own.
+    if (holdsLead()) void saveChangedOverviewSnapshots();
   }, everyMs);
   timer.unref?.();
-}
-
-function mapDensityHexCoordinates(lng, lat, radiusMeters = MAP_DENSITY_RADIUS_METERS) {
-  const dx = (lng - MAP_DENSITY_ORIGIN_LNG) * MAP_DENSITY_METERS_PER_DEGREE_LNG;
-  const dy = (lat - MAP_DENSITY_ORIGIN_LAT) * MAP_DENSITY_METERS_PER_DEGREE_LAT;
-  const q = ((Math.sqrt(3) / 3) * dx - (1 / 3) * dy) / radiusMeters;
-  const r = ((2 / 3) * dy) / radiusMeters;
-  const s = -q - r;
-  let roundedQ = Math.round(q);
-  let roundedR = Math.round(r);
-  const roundedS = Math.round(s);
-  const qDiff = Math.abs(roundedQ - q);
-  const rDiff = Math.abs(roundedR - r);
-  const sDiff = Math.abs(roundedS - s);
-  if (qDiff > rDiff && qDiff > sDiff) roundedQ = -roundedR - roundedS;
-  else if (rDiff > sDiff) roundedR = -roundedQ - roundedS;
-  return [roundedQ, roundedR];
 }
 
 function buildMapDensitySnapshot(points = []) {
@@ -613,7 +604,7 @@ function buildMapDensitySnapshot(points = []) {
     const lng = Number(point.lng);
     const lat = Number(point.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-    const [q, r] = mapDensityHexCoordinates(lng, lat);
+    const [q, r] = mapHexCoordinates(lng, lat);
     const key = `${q},${r}`;
     const existing = counts.get(key);
     if (existing) existing[2] += 1;
@@ -621,10 +612,10 @@ function buildMapDensitySnapshot(points = []) {
   }
   return {
     version: 1,
-    radius_meters: MAP_DENSITY_RADIUS_METERS,
-    origin_lng: MAP_DENSITY_ORIGIN_LNG,
-    origin_lat: MAP_DENSITY_ORIGIN_LAT,
-    mid_lat: MAP_DENSITY_MID_LAT,
+    radius_meters: MAP_HEX_RADIUS_METERS,
+    origin_lng: MAP_HEX_ORIGIN_LNG,
+    origin_lat: MAP_HEX_ORIGIN_LAT,
+    mid_lat: MAP_HEX_MID_LAT,
     total_points: points.length,
     bins: [...counts.values()].sort((left, right) => left[0] - right[0] || left[1] - right[1]),
   };
@@ -644,6 +635,13 @@ function buildMapDensitySnapshot(points = []) {
 export function isOverviewIssuePoint(point = {}) {
   return OVERVIEW_ISSUE_STATUS_BUCKET_SET.has(overviewStatusCountBucket(point.status));
 }
+
+// The city view's points: the issues, plus every lantern with an issue an
+// operator added by hand from a field report (fieldIssueTypes.js) -- the
+// browser counts its rows from these points, and such a lantern may have no
+// detected issue at all.
+const isCityViewPoint = (point = {}) =>
+  isOverviewIssuePoint(point) || Boolean(point.field_issue_type);
 
 function buildLanternOverviewWireResponse(snapshot, query = {}) {
   const includePoints = query.include_points !== 'false';
@@ -677,7 +675,7 @@ function buildLanternOverviewWireResponse(snapshot, query = {}) {
   if (!includePoints) return payload;
 
   const responsePoints =
-    pointScope === 'issues' ? snapshot.points.filter(isOverviewIssuePoint) : snapshot.points;
+    pointScope === 'issues' ? snapshot.points.filter(isCityViewPoint) : snapshot.points;
 
   if (packedPoints) {
     const pointFields =

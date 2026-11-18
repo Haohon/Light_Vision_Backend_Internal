@@ -3,7 +3,6 @@
 import Device from './Device.js';
 import DeviceAlert from './DeviceAlert.js';
 import DeviceFaultEpisode from './DeviceFaultEpisode.js';
-import DeviceEvent from './DeviceEvent.js';
 import LatestHeartbeat from './LatestHeartbeat.js';
 import Heartbeat from './Heartbeat.js';
 import ActiveProfileSchedule from './ActiveProfileSchedule.js';
@@ -62,7 +61,6 @@ export {
   Device,
   DeviceAlert,
   DeviceFaultEpisode,
-  DeviceEvent,
   LatestHeartbeat,
   Heartbeat,
   ActiveProfileSchedule,

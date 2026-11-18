@@ -28,42 +28,59 @@
  * streets at 19:25, 20:15 and 22:35.
  *
  * Evening E's cycle runs from E 12:00 to E+1 12:00 (Malaysia time). The live
- * map shows tonight's cycle from 19:15 (the default switch-on plus the grace)
- * and last night's before that, so last night's late streets stay visible
- * through the working day. A lantern's count of late nights over the last
+ * map shows tonight's cycle from 19:00 (the default switch-on) and last
+ * night's before that, so last night's late streets stay visible through the
+ * working day, and at 19:00 the count starts again from 0 for the new night
+ * (user, 12 Nov 2026: "at 7pm, we count that from start as a new day"; it
+ * was 19:15, the switch-on plus the grace, before). A lantern's count of late nights over the last
  * seven says whether a street's supply timer is simply set late.
  *
  * SELMOS lanterns are not in the canonical heartbeat stream; they are not judged.
  *
- * 9 pm clear (user rule 4 Nov, replacing the 2 Nov "if it reported normally
- * since"): a lantern whose supply came late before 21:00 is shown late as soon
- * as it powers up, and at 21:00 it is cleared, whatever it sent after. C8B2
- * (SP_S2/137C, 3 Nov) powered up at 19:15:02 and was next heard at 21:44; the
- * 2.5-hour gap kept it late all night under the old condition. A lantern whose
- * FIRST heartbeat of the cycle comes at or after 21:00 is late from then on
- * and stays until the next evening is shown. Only that first heartbeat is ever
- * judged (queryPowerUps): a lantern heard at 19:15 is never judged again on
- * its 21:44 message, however long it was silent in between. A power-up at or
- * after the timetable's switch-off (07:00) is not late power ON: the lantern
- * was not due to light. A cleared lantern still counts in its
- * nights-late-of-seven, since its supply did come late.
+ * Counted from 20:00 (user rule 18 Nov 2026, replacing the 4 Nov 9 pm clear:
+ * "for late power on, only count and show on map after 8 for both live and
+ * historical map view; 9PM clearance can disable"): a lantern whose FIRST
+ * heartbeat of the cycle comes at or after 20:00 is late from then on and
+ * stays until the next evening is shown. One first heard before 20:00 is never
+ * late power ON ('not_counted'), however far past its grace -- not on the map,
+ * not in the count, not in its nights-late-of-seven. Nothing is cleared any
+ * more. Only that first heartbeat is ever judged (queryPowerUps): a lantern
+ * heard at 19:15 is never judged again on its 21:44 message, however long it
+ * was silent in between. A power-up at or after the timetable's switch-off
+ * (07:00) is not late power ON: the lantern was not due to light. Verdicts
+ * kept before 18 Nov say 'cleared' for 19:15-21:00 power-ups; countsAsLate
+ * reads every verdict, old or new, by its power-up time alone.
  *
- * Late lanterns whose supply came together -- one late supply timer or feeder
- * -- are grouped the way blackout groups are (user, 2 Nov): power-ups within a
- * minute of each other, each lantern within 100 m of another, at least 3
- * lanterns (blackoutClusterService CLUSTER_RULE and clusterAround). On 1 Nov
- * that put 250 of the 260 late lanterns in 18 groups, each group's power-ups
- * within 5-60 s. A lantern late on its own stays late, in no group.
+ * Late lanterns whose supply came together -- one late supply timer, feeder
+ * or gateway -- are one group (LATE_POWER_ON_CLUSTER_RULE, user 5 Nov: "group
+ * as a whole group, since they are all almost together"). Two late lanterns
+ * are linked when their power-ups are within 15 minutes of each other AND
+ * they stand near -- the same cell of the map's hex grid (utils/mapHexGrid.js,
+ * 45 m, the cells of the 3D issue columns) or a cell at most two cells away,
+ * a gap of up to two empty cells -- or they were first heard through the same
+ * gateway. A group is every lantern linked to it, link by link, so a stream
+ * of lanterns rejoining over two hours stays one group as long as no quarter
+ * of an hour passes without one; at least 3 lanterns. A lantern the map
+ * cannot place joins by its street. A lantern late on its own stays late, in
+ * no group.
+ *
+ * Why: on the night of 4 Nov the 15-minute window counted from each group's
+ * first lantern cut s3-gw-108's lanterns in Bandar Tun Razak -- first heard
+ * one after another from 01:09 to 02:49, 182 of 191 on that one gateway --
+ * into 20 groups standing over each other on the same streets. The rule
+ * before 5 Nov: touching cells only, the window counted from the earliest
+ * member (blackoutClusterService.clusterAround, which blackout groups still
+ * use); until 4 Nov, 60 s and 100 m.
  */
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import {
   CLUSTER_RULE,
-  clusterAround,
   clusterName,
   majorityParlimen,
   streetCounts,
 } from './blackoutClusterService.js';
+import { mapHexCoordinates, mapHexDistance } from '../utils/mapHexGrid.js';
 import { DEFAULT_SWITCH_ON_MINUTE, resolveSwitchWindow } from './nodeSwitchWindowService.js';
 
 const envMinutes = (name, fallback) => {
@@ -75,7 +92,7 @@ export const LATE_POWER_ON_GRACE_MINUTES = envMinutes('LATE_POWER_ON_GRACE_MINUT
 export const MIN_SILENCE_MS = 4 * 60 * 60 * 1000;
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 export const REPEAT_WINDOW_EVENINGS = 7;
-export const LATE_POWER_ON_CLEAR_MINUTE = envMinutes('LATE_POWER_ON_CLEAR_MINUTE', 21 * 60);
+export const LATE_POWER_ON_COUNT_FROM_MINUTE = envMinutes('LATE_POWER_ON_COUNT_FROM_MINUTE', 20 * 60);
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Tonight's cycle is refreshed this often while it is the one shown.
@@ -89,13 +106,11 @@ export const cycleWindow = (evening) => {
 };
 
 // The evening the live map shows at `nowMs`: tonight from the default
-// switch-on plus the grace, last night until then.
-export function displayEvening(
-  nowMs = Date.now(),
-  { onMinute = DEFAULT_SWITCH_ON_MINUTE, graceMinutes = LATE_POWER_ON_GRACE_MINUTES } = {},
-) {
+// switch-on (19:00), last night until then. The grace still decides who is
+// late; it no longer delays the new night's count (user, 12 Nov 2026).
+export function displayEvening(nowMs = Date.now(), { onMinute = DEFAULT_SWITCH_ON_MINUTE } = {}) {
   const today = mytDate(nowMs);
-  const shownFrom = Date.parse(`${today}T00:00:00+08:00`) + (onMinute + graceMinutes) * 60 * 1000;
+  const shownFrom = Date.parse(`${today}T00:00:00+08:00`) + onMinute * 60 * 1000;
   return nowMs >= shownFrom ? today : addDays(today, -1);
 }
 
@@ -108,9 +123,36 @@ export function expectedOnMs(evening, onMinute) {
   return Date.parse(`${date}T00:00:00+08:00`) + minute * 60 * 1000;
 }
 
-// 21:00 of evening E: late power-ups before it are cleared from then on.
-export const clearAtMs = (evening, clearMinute = LATE_POWER_ON_CLEAR_MINUTE) =>
-  expectedOnMs(evening, clearMinute);
+// 20:00 of evening E: only a power-up at or after it counts as late.
+export const countFromMs = (evening, fromMinute = LATE_POWER_ON_COUNT_FROM_MINUTE) =>
+  expectedOnMs(evening, fromMinute);
+
+// Whether a verdict of evening E is late power ON under the 20:00 rule. Reads
+// the kept verdicts of before 18 Nov too, whose 19:15-21:00 power-ups say
+// 'cleared': late past the grace AND first heard at or after 20:00.
+export function countsAsLate(verdict, evening) {
+  if (verdict?.status !== 'late' && verdict?.status !== 'cleared') return false;
+  const powerUpMs = Date.parse(verdict.powerUpAt || '');
+  const fromMs = countFromMs(evening);
+  if (!Number.isFinite(powerUpMs) || !Number.isFinite(fromMs)) return verdict.status === 'late';
+  return powerUpMs >= fromMs;
+}
+
+// Every verdict of evening E brought under the 20:00 rule: late or not
+// counted, never cleared.
+function countFromEight(verdicts, evening) {
+  for (const [identity, verdict] of verdicts) {
+    if (verdict?.status !== 'late' && verdict?.status !== 'cleared') continue;
+    const { clearedAt: _cleared, ...rest } = verdict;
+    verdicts.set(
+      identity,
+      countsAsLate(verdict, evening)
+        ? { ...rest, status: 'late' }
+        : { ...rest, status: 'not_counted', reason: 'before_count_from' },
+    );
+  }
+  return verdicts;
+}
 
 /*
  * One lantern's verdict for one evening. `powerUp` is its first heartbeat of
@@ -142,23 +184,28 @@ export function judgePowerUp({
 }
 
 // Each node's first heartbeat of the cycle, any ack code, and the message
-// before it. Uses the (data_source, source_timestamp) index for the window and
-// the (identity_key, source_timestamp) index for each previous message.
+// before it. One (identity_key, source_timestamp) index probe per lantern
+// (lantern_states holds every canonical identity, written on its first
+// reading) reads ~4,100 rows; the DISTINCT ON over the cycle's window it
+// replaced (5 Nov) read every heartbeat of the cycle (~160,000 rows, each
+// with its payload) and took 33-83 s on the HDD, the heaviest regular query.
+// Two readings in the same second: the one received first.
 async function queryPowerUps({ from, to }) {
   return sequelize.query(
     `
-    WITH firsts AS (
-      SELECT DISTINCT ON (identity_key)
-        identity_key, node_id, source_timestamp, received_at,
-        canonical_payload -> 'raw_input' ->> 'ack_code' AS ack_code,
-        nullif(btrim(coalesce(canonical_payload -> 'raw_input' ->> 'gateway_id', canonical_payload ->> 'gateway_id')), '') AS gateway_id
-      FROM canonical_node_observations
-      WHERE data_source = 'CANONICAL_HEARTBEAT_V1'
-        AND source_timestamp >= :from AND source_timestamp < :to
-      ORDER BY identity_key, source_timestamp
-    )
     SELECT f.*, p.source_timestamp AS previous_timestamp
-    FROM firsts f
+    FROM lantern_states l
+    CROSS JOIN LATERAL (
+      SELECT o.identity_key, o.node_id, o.source_timestamp, o.received_at,
+        o.canonical_payload -> 'raw_input' ->> 'ack_code' AS ack_code,
+        nullif(btrim(coalesce(o.canonical_payload -> 'raw_input' ->> 'gateway_id', o.canonical_payload ->> 'gateway_id')), '') AS gateway_id
+      FROM canonical_node_observations o
+      WHERE o.identity_key = l.identity_key
+        AND o.data_source = 'CANONICAL_HEARTBEAT_V1'
+        AND o.source_timestamp >= :from AND o.source_timestamp < :to
+      ORDER BY o.source_timestamp, o.received_at, o.id
+      LIMIT 1
+    ) f
     LEFT JOIN LATERAL (
       SELECT o.source_timestamp
       FROM canonical_node_observations o
@@ -192,8 +239,8 @@ const timetableOnMinute = async (row) => {
 /*
  * Every judged lantern of evening E: Map<identity, verdict>, where a verdict
  * is { status, reason, delayMinutes, powerUpAt, expectedOnAt, onMinute,
- * offMinute, timetableSource, gatewayId, clearedAt }. Status 'cleared' is a
- * lantern late before 21:00, once `nowMs` has passed 21:00.
+ * offMinute, timetableSource, gatewayId }. A lantern late past its grace but
+ * first heard before 20:00 is 'not_counted' (countFromEight).
  */
 export async function detectLatePowerOn(
   evening,
@@ -201,7 +248,8 @@ export async function detectLatePowerOn(
     query = queryPowerUps,
     onMinuteOf = timetableOnMinute,
     graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
-    nowMs = Date.now(),
+    // No longer read (nothing clears with the hour); callers still pass it.
+    nowMs: _nowMs = Date.now(),
     // Timetables already looked up for this evening (the last pass's
     // verdicts): a profile is read once per evening, not on every refresh.
     known = null,
@@ -242,19 +290,7 @@ export async function detectLatePowerOn(
       gatewayId: row.gateway_id || null,
     });
   }
-  clearEarlyLate(verdicts, evening, { nowMs });
-  return verdicts;
-}
-
-// From 21:00, every lantern late before it is 'cleared'.
-function clearEarlyLate(verdicts, evening, { nowMs }) {
-  const clearAt = clearAtMs(evening);
-  if (!Number.isFinite(clearAt) || nowMs < clearAt) return;
-  const clearedAt = new Date(clearAt).toISOString();
-  for (const [identity, verdict] of verdicts) {
-    if (verdict.status === 'late' && Date.parse(verdict.powerUpAt || '') < clearAt)
-      verdicts.set(identity, { ...verdict, status: 'cleared', clearedAt });
-  }
+  return countFromEight(verdicts, evening);
 }
 
 /*
@@ -278,9 +314,6 @@ const needsRefresh = (evening, nowMs, shownEvening) => {
   const entry = evenings.get(evening);
   if (!entry) return true;
   if (evening !== shownEvening) return false; // a past evening does not change
-  // Judged again as soon as 21:00 passes, for the clear.
-  const clearAt = clearAtMs(evening);
-  if (entry.at < clearAt && nowMs >= clearAt) return true;
   const { to } = cycleWindow(evening);
   return nowMs < to + LIVE_REFRESH_MS && nowMs - entry.at >= LIVE_REFRESH_MS;
 };
@@ -327,24 +360,166 @@ const REPORT_EVENINGS_MAX = 40;
 const reportEvenings = new Map(); // evening -> verdicts
 const reportInFlight = new Map();
 
+/*
+ * A finished evening's verdicts kept in the database too (user, 11 Nov 2026:
+ * "Go to 5 Nov" hung the system). The in-memory cache above is empty after
+ * every restart, so opening an old night in Historical judged its evening
+ * again: one lantern_states x readings probe per lantern, minutes of disk on
+ * a cold night. Kept here, any later reader -- Historical, the night summary,
+ * the 7/30-day fill -- reads ~400 rows back instead.
+ *
+ * Only what the readers use is kept: the late and cleared lanterns with their
+ * delay. An evening that was judged is marked even when nobody was late, so it
+ * is never judged twice. A failure here never fails the verdicts: the evening
+ * is judged as before.
+ */
+const STORED_EVENINGS = 'late_power_on_evenings';
+const STORED_VERDICTS = 'late_power_on_verdicts';
+const KEPT_STATUSES = new Set(['late', 'cleared']);
+let storeReady = null;
+
+function ensureVerdictStore() {
+  if (!storeReady) {
+    storeReady = (async () => {
+      await sequelize.query(`
+        CREATE TABLE IF NOT EXISTS ${STORED_EVENINGS} (
+          evening date PRIMARY KEY,
+          judged_at timestamptz NOT NULL DEFAULT now(),
+          kept integer NOT NULL
+        )
+      `);
+      await sequelize.query(`
+        CREATE TABLE IF NOT EXISTS ${STORED_VERDICTS} (
+          evening date NOT NULL,
+          identity_key text NOT NULL,
+          status text NOT NULL,
+          delay_minutes integer,
+          power_up_at timestamptz,
+          cleared_at timestamptz,
+          PRIMARY KEY (evening, identity_key)
+        )
+      `);
+      return true;
+    })().catch((error) => {
+      console.warn('[late-power-on] verdict store unavailable:', error.message);
+      storeReady = null;
+      return false;
+    });
+  }
+  return storeReady;
+}
+
+export async function readStoredVerdicts(evening) {
+  if (!(await ensureVerdictStore())) return null;
+  const [marker] = await sequelize.query(
+    `SELECT kept FROM ${STORED_EVENINGS} WHERE evening = :evening`,
+    { replacements: { evening }, type: QueryTypes.SELECT },
+  );
+  if (!marker) return null;
+  const rows = await sequelize.query(
+    `SELECT identity_key, status, delay_minutes, power_up_at, cleared_at
+       FROM ${STORED_VERDICTS} WHERE evening = :evening`,
+    { replacements: { evening }, type: QueryTypes.SELECT },
+  );
+  return countFromEight(
+    new Map(
+      rows.map((row) => [
+        row.identity_key,
+        {
+          status: row.status,
+          delayMinutes: row.delay_minutes,
+          ...(row.power_up_at ? { powerUpAt: new Date(row.power_up_at).toISOString() } : {}),
+          ...(row.cleared_at ? { clearedAt: new Date(row.cleared_at).toISOString() } : {}),
+        },
+      ]),
+    ),
+    evening,
+  );
+}
+
+export async function storeVerdicts(evening, verdicts) {
+  if (!(verdicts instanceof Map) || !(await ensureVerdictStore())) return;
+  const kept = [...verdicts].filter(([, verdict]) => KEPT_STATUSES.has(verdict?.status));
+  const isoOrNull = (value) => {
+    const ms = Date.parse(value ?? '');
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  };
+  await sequelize.transaction(async (transaction) => {
+    await sequelize.query(`DELETE FROM ${STORED_VERDICTS} WHERE evening = :evening`, {
+      replacements: { evening },
+      transaction,
+    });
+    if (kept.length) {
+      await sequelize.query(
+        `
+        INSERT INTO ${STORED_VERDICTS} (evening, identity_key, status, delay_minutes, power_up_at, cleared_at)
+        SELECT :evening, r.identity_key, r.status, r.delay_minutes, r.power_up_at, r.cleared_at
+        FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r(
+          identity_key text, status text, delay_minutes int, power_up_at timestamptz, cleared_at timestamptz)
+        ON CONFLICT (evening, identity_key) DO NOTHING
+      `,
+        {
+          replacements: {
+            evening,
+            rows: JSON.stringify(
+              kept.map(([identity, verdict]) => ({
+                identity_key: String(identity),
+                status: verdict.status,
+                delay_minutes: Number.isFinite(Number(verdict.delayMinutes))
+                  ? Math.round(Number(verdict.delayMinutes))
+                  : null,
+                power_up_at: isoOrNull(verdict.powerUpAt),
+                cleared_at: isoOrNull(verdict.clearedAt),
+              })),
+            ),
+          },
+          transaction,
+        },
+      );
+    }
+    await sequelize.query(
+      `INSERT INTO ${STORED_EVENINGS} (evening, judged_at, kept) VALUES (:evening, now(), :kept)
+       ON CONFLICT (evening) DO UPDATE SET judged_at = excluded.judged_at, kept = excluded.kept`,
+      { replacements: { evening, kept: kept.length }, transaction },
+    );
+  });
+}
+
 export async function latePowerOnVerdictsFor(
   evening,
-  { nowMs = Date.now(), detect = detectLatePowerOn } = {},
+  {
+    nowMs = Date.now(),
+    detect = detectLatePowerOn,
+    readStored = readStoredVerdicts,
+    store = storeVerdicts,
+  } = {},
 ) {
   const live = evenings.get(evening);
   if (live?.verdicts) return live.verdicts;
   if (reportEvenings.has(evening)) return reportEvenings.get(evening);
   if (reportInFlight.has(evening)) return reportInFlight.get(evening);
-  const build = detect(evening)
-    .then((verdicts) => {
-      if (nowMs >= cycleWindow(evening).to) {
-        reportEvenings.set(evening, verdicts);
-        while (reportEvenings.size > REPORT_EVENINGS_MAX)
-          reportEvenings.delete(reportEvenings.keys().next().value);
-      }
-      return verdicts;
-    })
-    .finally(() => reportInFlight.delete(evening));
+  const finished = nowMs >= cycleWindow(evening).to;
+  const keep = (verdicts) => {
+    reportEvenings.set(evening, verdicts);
+    while (reportEvenings.size > REPORT_EVENINGS_MAX)
+      reportEvenings.delete(reportEvenings.keys().next().value);
+    return verdicts;
+  };
+  const build = (async () => {
+    if (finished) {
+      const stored = await readStored(evening).catch((error) => {
+        console.warn('[late-power-on] stored verdicts unreadable:', error.message);
+        return null;
+      });
+      if (stored) return keep(stored);
+    }
+    const verdicts = await detect(evening);
+    if (!finished) return verdicts;
+    store(evening, verdicts).catch((error) =>
+      console.warn('[late-power-on] verdicts not kept:', error.message),
+    );
+    return keep(verdicts);
+  })().finally(() => reportInFlight.delete(evening));
   reportInFlight.set(evening, build);
   return build;
 }
@@ -355,12 +530,10 @@ const PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2']);
 // The late lanterns of an evening's verdicts, by identity: a handful, so the
 // overlay below looks each of ~40k points up in a small map and touches only
 // the ones that match (a property added to every city point costs real time).
-// `withCleared` takes in the ones cleared at 21:00 too: their supply was late.
-const lateIndex = (verdicts, { withCleared = false } = {}) => {
+const lateIndex = (verdicts) => {
   const index = new Map();
   for (const [identity, verdict] of verdicts || []) {
-    if (verdict?.status === 'late' || (withCleared && verdict?.status === 'cleared'))
-      index.set(identity, verdict);
+    if (verdict?.status === 'late') index.set(identity, verdict);
   }
   return index;
 };
@@ -385,41 +558,95 @@ const finiteNumber = (value) =>
 /*
  * The groups among an evening's late lanterns, largest first. `late` is one
  * entry per late lantern: { identityKey, powerUpMs, delayMinutes, lat, lon,
- * groupId (its street), parlimen }. Seeded from the earliest lantern not yet
- * in a group, as the blackout minute tick seeds from each pending cut.
+ * groupId (its street), gatewayId, parlimen }. Each group is a connected set
+ * of links (see the head of this file); every lantern is in at most one.
  */
-export function groupLatePowerUps(late = [], evening = null, rule = CLUSTER_RULE) {
-  const pending = late
+export const LATE_POWER_ON_CLUSTER_RULE = Object.freeze({
+  ...CLUSTER_RULE,
+  windowMs: 15 * 60 * 1000,
+  // Cells apart that still stand near: 2 = up to two empty cells between.
+  maxCellGap: 2,
+  sameGatewayLinks: true,
+});
+
+// The streets a group's name lists before "+ N more".
+const GROUP_NAME_STREETS = 3;
+
+const upperKey = (value) =>
+  value === null || value === undefined || value === '' ? null : String(value).trim().toUpperCase();
+
+const placed = (entry) => finiteNumber(entry.lat) !== null && finiteNumber(entry.lon) !== null;
+
+function lateLinked(a, b, rule) {
+  if (a.cell && b.cell && mapHexDistance(a.cell, b.cell) <= rule.maxCellGap + 1) return true;
+  if ((!a.cell || !b.cell) && a.street && a.street === b.street) return true;
+  return Boolean(rule.sameGatewayLinks && a.gateway && a.gateway === b.gateway);
+}
+
+export function groupLatePowerUps(late = [], evening = null, rule = LATE_POWER_ON_CLUSTER_RULE) {
+  const entries = late
     .filter((entry) => entry?.identityKey && Number.isFinite(entry.powerUpMs))
-    .map((entry) => ({ ...entry, cutMs: entry.powerUpMs }))
-    .sort((a, b) => a.cutMs - b.cutMs || a.identityKey.localeCompare(b.identityKey));
-  const grouped = new Set();
+    .sort((a, b) => a.powerUpMs - b.powerUpMs || a.identityKey.localeCompare(b.identityKey))
+    .map((entry) => ({
+      entry,
+      cell: placed(entry) ? mapHexCoordinates(Number(entry.lon), Number(entry.lat)) : null,
+      street: upperKey(entry.groupId),
+      gateway: upperKey(entry.gatewayId),
+    }));
+  // Union-find over the links; sorted by power-up, so each lantern is only
+  // compared with the ones up to a window after it.
+  const parent = entries.map((_, index) => index);
+  const root = (index) => {
+    let at = index;
+    while (parent[at] !== at) {
+      parent[at] = parent[parent[at]];
+      at = parent[at];
+    }
+    return at;
+  };
+  for (let i = 0; i < entries.length; i += 1) {
+    for (let j = i + 1; j < entries.length; j += 1) {
+      if (entries[j].entry.powerUpMs - entries[i].entry.powerUpMs > rule.windowMs) break;
+      if (lateLinked(entries[i], entries[j], rule)) parent[root(j)] = root(i);
+    }
+  }
+  const sets = new Map();
+  entries.forEach(({ entry }, index) => {
+    const key = root(index);
+    if (!sets.has(key)) sets.set(key, []);
+    sets.get(key).push(entry);
+  });
+
   const groups = [];
-  for (const seed of pending) {
-    if (grouped.has(seed.identityKey)) continue;
-    const members = clusterAround(
-      seed,
-      pending.filter((entry) => !grouped.has(entry.identityKey)),
-      rule,
-    );
-    if (!members) continue;
-    members.forEach((member) => grouped.add(member.identityKey));
+  for (const members of sets.values()) {
+    if (members.length < rule.minLanterns) continue;
     const streets = streetCounts(members);
     const delays = members.map((member) => member.delayMinutes).filter(Number.isFinite);
+    const gateways = [...new Set(members.map((member) => member.gatewayId).filter(Boolean))].sort();
+    const named = clusterName(streets.slice(0, GROUP_NAME_STREETS));
     groups.push({
       id: `late:${evening || 'evening'}:${members[0].identityKey}`,
-      name: clusterName(streets),
+      name:
+        streets.length > GROUP_NAME_STREETS
+          ? `${named} + ${streets.length - GROUP_NAME_STREETS} more`
+          : named,
       streets,
       member_count: members.length,
       member_ids: members.map((member) => member.identityKey),
-      power_up_at: new Date(members[0].cutMs).toISOString(),
+      power_up_at: new Date(members[0].powerUpMs).toISOString(),
+      last_power_up_at: new Date(members[members.length - 1].powerUpMs).toISOString(),
       late_minutes: delays.length ? Math.round(Math.min(...delays)) : null,
+      late_minutes_max: delays.length ? Math.round(Math.max(...delays)) : null,
+      gateways,
       parlimen: majorityParlimen(members.map((member) => member.parlimen)),
       parliaments: [...new Set(members.map((member) => member.parlimen).filter(Boolean))],
       // [lng, lat] of each member the map can place, for the outline.
       positions: members
-        .filter((member) => member.lat !== null && member.lon !== null)
-        .map((member) => [Number(member.lon.toFixed(6)), Number(member.lat.toFixed(6))]),
+        .filter(placed)
+        .map((member) => [
+          Number(Number(member.lon).toFixed(6)),
+          Number(Number(member.lat).toFixed(6)),
+        ]),
     });
   }
   return groups.sort(
@@ -464,7 +691,7 @@ export function applyLatePowerOnOverlay(
   const pastLate = [];
   for (let back = 1; back < REPEAT_WINDOW_EVENINGS; back += 1) {
     const judged = evenings.get(addDays(shown, -back));
-    if (judged) pastLate.push(lateIndex(judged.verdicts, { withCleared: true }));
+    if (judged) pastLate.push(lateIndex(judged.verdicts));
   }
   const streets = new Set();
   for (const point of points) {
@@ -488,6 +715,8 @@ export function applyLatePowerOnOverlay(
       lat: lat !== null && lon !== null ? lat : null,
       lon: lat !== null && lon !== null ? lon : null,
       groupId: point.group_id || point.jalan || null,
+      // The gateway that heard its first heartbeat; else the one it is on.
+      gatewayId: match.found.gatewayId || point.otbr_id || null,
       parlimen: point.parlimen || null,
     });
   }

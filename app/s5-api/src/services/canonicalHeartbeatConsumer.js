@@ -225,7 +225,7 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
       isOnline: true,
       ts_ms,
     },
-    { io: socket, now: receivedAt },
+    { now: receivedAt },
   );
 
   const merged = { ...evaluated, ...powerState };
@@ -255,7 +255,7 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
           receivedAt: clusterAt,
           profileInput: { eui64, lantern_id: lanternId, node_id: nodeId, group_id: groupId },
         },
-        { now: clusterAt, io: socket },
+        { now: clusterAt },
       );
     } else {
       await recordMainsReading(
@@ -264,7 +264,7 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
           vrms: normalized.vrms,
           gateway: event.gateway_id || device?.otbr_id || null,
         },
-        { now: clusterAt, io: socket },
+        { now: clusterAt },
       );
     }
   } catch (clusterError) {
@@ -418,7 +418,7 @@ async function handleOtbrHeartbeat(event, normalized, receivedAt) {
       isOnline: true,
       ts_ms,
     },
-    { io: socket, now: receivedAt },
+    { now: receivedAt },
   );
 
   const heartbeatSnapshot = { ...normalized, ...evaluated, ...powerState };

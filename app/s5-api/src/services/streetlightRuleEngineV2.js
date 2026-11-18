@@ -714,14 +714,23 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
 
   const receivedAt = options.receivedAt ?? new Date();
   const transportMs = finite(options.kafkaTimestampMs) ?? new Date(receivedAt).getTime();
-  // Received = when the reading reached our Kafka broker, not when our consumer
-  // got round to it. Behind a backlog those were hours apart (19 Oct: 6AE8's
-  // 07:14:28 reading stored as received 10:36:41), and every reader of this
-  // field -- Last Seen, ONLINE, Fresh telemetry, history -- took the lantern
-  // for one heard minutes ago. Both clocks are ours, so this trusts no device.
-  const arrivedAt = Math.min(transportMs, new Date(receivedAt).getTime());
+  // When our MQTT ingestion received the message (source.received_at): the
+  // earliest of our clocks. The Kafka CreateTime is when the normalizer passed
+  // it on, which behind a normalizer outage is hours later: on 5 Nov it
+  // replayed 22 h of readings (from 4 Nov 11:05) all stamped 08:57, and every
+  // one was taken for a reading of that morning. Ignored when absent or later
+  // than the CreateTime, which a real one never is.
+  const ingestedMs = new Date(source.received_at || NaN).getTime();
+  const referenceMs =
+    Number.isFinite(ingestedMs) && ingestedMs <= transportMs ? ingestedMs : transportMs;
+  // Received = when the reading reached us, not when our consumer got round to
+  // it. Behind a backlog those were hours apart (19 Oct: 6AE8's 07:14:28
+  // reading stored as received 10:36:41), and every reader of this field --
+  // Last Seen, ONLINE, Fresh telemetry, history -- took the lantern for one
+  // heard minutes ago. All three clocks are ours, so this trusts no device.
+  const arrivedAt = Math.min(referenceMs, new Date(receivedAt).getTime());
   const deviceTimestampRaw = raw.device_timestamp ?? null;
-  const reconstructed = reconstructDeviceTimestamp(deviceTimestampRaw, transportMs);
+  const reconstructed = reconstructDeviceTimestamp(deviceTimestampRaw, referenceMs);
 
   // A device clock that stays far from the transport timestamp after both zone
   // conventions have been tried is simply wrong, not a rollover we mis-guessed.
@@ -732,7 +741,7 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
     reconstructed !== null &&
     reconstructed.distance <= 36 * 60 * 60 * 1000 &&
     reconstructed.ahead <= DEVICE_CLOCK_AHEAD_TOLERANCE_MS;
-  const sourceTimestamp = iso(deviceClockUsable ? reconstructed.ms : transportMs);
+  const sourceTimestamp = iso(deviceClockUsable ? reconstructed.ms : referenceMs);
   const timestampSource = deviceClockUsable ? 'device' : 'transport';
 
   // The ingestion normalizer publishes its own readiness verdict. Trust it: if
@@ -823,6 +832,7 @@ export function normalizeCanonicalHeartbeatV1(event = {}, options = {}) {
     hdop: status.hdop == null ? null : String(status.hdop),
     device_timestamp_raw: deviceTimestampRaw,
     transport_timestamp: iso(transportMs),
+    ingested_at: Number.isFinite(ingestedMs) ? iso(ingestedMs) : null,
     source_context: {
       canonical_topic: options.topic || null,
       canonical_event_id: raw.event_id ?? null,
@@ -903,7 +913,14 @@ function isExplicitPowerCutObservation(observation = {}) {
  */
 export function evaluationClock(observation = {}, now = new Date()) {
   const nowMs = new Date(now).getTime();
-  const deliveredMs = new Date(observation?.transport_timestamp || NaN).getTime();
+  // The earliest of our receive times: the MQTT ingestion's (ingested_at)
+  // when the normalizer forwarded the reading late (5 Nov replay), else the
+  // Kafka CreateTime.
+  const deliveredMs = Math.min(
+    ...[observation?.ingested_at, observation?.transport_timestamp]
+      .map((value) => new Date(value || NaN).getTime())
+      .filter(Number.isFinite),
+  );
   if (Number.isFinite(deliveredMs) && Number.isFinite(nowMs) && deliveredMs <= nowMs) {
     return new Date(deliveredMs);
   }

@@ -11,8 +11,11 @@ import { QueryTypes } from 'sequelize';
 import { generateNightOperationDaily } from '../../services/nightOperationDailyService.js';
 import {
   forgetOtherLogic,
+  keepNightLatePowerOn,
+  keepNightSections,
   nightChangeCounts,
   nightTrendCacheReady,
+  readNightSections,
   readNightTrendRows,
   storeNightTrendRow,
 } from '../../services/nightTrendCache.js';
@@ -342,7 +345,6 @@ function makeWarningRow(type, row = {}, patch = {}) {
     severity: patch.severity || warningSeverity(type),
     expected_state: patch.expected_state || 'ON',
     actual_reading: warningActualReading(row, patch.actual_reading || {}),
-    linked_event_id: row.linked_event_id ?? null,
     linked_alert_id: row.linked_alert_id ?? null,
     source: row.source || patch.source || 's5',
     status: normalizeAlertStatus(row.linked_alert_status || patch.status),
@@ -593,7 +595,6 @@ async function getNightOperationDataset(query = {}, window = nightOperationWindo
         lp_node.active_profile AS node_active_profile,
         lp_group.profiles AS group_profiles,
         lp_group.active_profile AS group_active_profile,
-        linked_event.id AS linked_event_id,
         linked_alert.id AS linked_alert_id,
         linked_alert.status AS linked_alert_status
       FROM classified c
@@ -631,20 +632,6 @@ async function getNightOperationDataset(query = {}, window = nightOperationWindo
         ORDER BY h.created_at DESC
         LIMIT 1
       ) night_hb ON true
-      LEFT JOIN LATERAL (
-        SELECT de.id
-        FROM device_events de
-        WHERE de.created_at >= :from
-          AND de.created_at <= :to
-          AND (
-            upper(coalesce(de.eui64, '')) = upper(coalesce(c.eui64, c.node_id, '')) OR
-            upper(coalesce(de.ftd_eui64, '')) = upper(coalesce(c.eui64, c.node_id, '')) OR
-            upper(coalesce(de.node_id, '')) = upper(coalesce(c.node_id, c.eui64, '')) OR
-            upper(coalesce(de.otbr_id, '')) = upper(coalesce(c.otbr_id, ''))
-          )
-        ORDER BY de.created_at DESC
-        LIMIT 1
-      ) linked_event ON true
       LEFT JOIN LATERAL (
         SELECT da.id, da.status
         FROM device_alerts da
@@ -1562,6 +1549,38 @@ export const wantsNightLanterns = (query = {}) =>
       .toLowerCase(),
   );
 
+/*
+ * A night on the live map's four sections (nightStateDimensions) for one
+ * scope: the context its lanterns are judged in and the counts. Shared by the
+ * night summary and each night of the 7/30-day charts (user, 10 Nov: the trend
+ * showed the old outcomes -- Critical, Supply, Sensor, Day burner, Asset).
+ */
+const lateKeptNights = new Set();
+
+async function nightDimensionsOf(operationDate, stored, query = {}, preloaded = {}) {
+  const rawGroups =
+    preloaded.rawGroups ?? (await nightBlackoutGroupsRaw(stored.window, query).catch(() => []));
+  const blackoutGroupCount =
+    preloaded.blackoutGroupCount ??
+    (await nightBlackoutGroups(operationDate, stored.window, query, rawGroups).catch(() => []))
+      .length;
+  const context = await nightClassificationContext({
+    operationDate,
+    window: stored.window,
+    controllerFaults: stored.controllerFaults,
+    blackoutGroups: rawGroups,
+  });
+  const { whereSql, replacements } = makeDailyNightFilter(query || {});
+  const dimensions = await nightStateDimensions({
+    whereSql,
+    replacements: { ...replacements, operation_date: operationDate },
+    context,
+    blackoutGroupCount,
+    window: stored.window,
+  });
+  return { context, dimensions };
+}
+
 export async function nightOperationSummary(req, res, next) {
   try {
     const withLanterns = wantsNightLanterns(req.query || {});
@@ -1589,26 +1608,44 @@ export async function nightOperationSummary(req, res, next) {
       // counts, and the same verdict on each lantern's row.
       let stateDimensions = null;
       try {
-        const context = await nightClassificationContext({
-          operationDate,
-          window: stored.window,
-          controllerFaults: stored.controllerFaults,
-          blackoutGroups: rawGroups,
-        });
-        const { whereSql, replacements } = makeDailyNightFilter(req.query || {});
-        stateDimensions = await nightStateDimensions({
-          whereSql,
-          replacements: { ...replacements, operation_date: operationDate },
-          context,
+        // Read before counting, as the trend rows do: a rewrite landing in
+        // between leaves the kept counts already out of date, never stale.
+        const changes = stored.complete
+          ? await nightChangeCounts([operationDate]).catch(() => null)
+          : null;
+        const { context, dimensions } = await nightDimensionsOf(operationDate, stored, req.query, {
+          rawGroups,
           blackoutGroupCount: blackoutGroups.length,
-          window: stored.window,
         });
+        stateDimensions = dimensions;
+        // The evening's late power ON lanterns, for each lantern's Incidents
+        // tab (city-wide verdicts: written once per night per process).
+        if (stored.complete && context?.lateReady && !lateKeptNights.has(operationDate)) {
+          lateKeptNights.add(operationDate);
+          keepNightLatePowerOn({ date: operationDate, lateMinutes: context.lateMinutes }).catch(
+            (error) => {
+              lateKeptNights.delete(operationDate);
+              console.warn('[night-late] keep failed:', error.message);
+            },
+          );
+        }
+        if (changes?.has(operationDate) && dimensions) {
+          keepNightSections({
+            scope: nightTrendScopeOf(req.query || {}),
+            logic: NIGHT_SECTIONS_LOGIC,
+            date: operationDate,
+            changes: changes.get(operationDate),
+            dimensions,
+          }).catch((error) => console.warn('[night-sections] keep failed:', error.message));
+        }
         for (const detail of withLanterns ? stored.turn_on_analysis?.lanterns || [] : []) {
           const verdict = classifyNightLantern(detail, context);
           detail.operating_state = verdict.operating;
           detail.device_fault = verdict.device;
           detail.site_condition = verdict.site;
           detail.lifecycle = verdict.lifecycle;
+          // The row an operator reported it under by hand, or null.
+          detail.field_issue = verdict.field_issue;
           if (verdict.late_power_on_min !== null)
             detail.late_power_on_min = verdict.late_power_on_min;
         }
@@ -1924,7 +1961,6 @@ export async function nightOperationWarnings(req, res, next) {
           lp_node.active_profile AS node_active_profile,
           lp_group.profiles AS group_profiles,
           lp_group.active_profile AS group_active_profile,
-          linked_event.id AS linked_event_id,
           linked_alert.id AS linked_alert_id,
           linked_alert.status AS linked_alert_status
         FROM classified c
@@ -1962,20 +1998,6 @@ export async function nightOperationWarnings(req, res, next) {
           ORDER BY h.created_at DESC
           LIMIT 1
         ) night_hb ON true
-        LEFT JOIN LATERAL (
-          SELECT de.id
-          FROM device_events de
-          WHERE de.created_at >= :from
-            AND de.created_at <= :to
-            AND (
-              upper(coalesce(de.eui64, '')) = upper(coalesce(c.eui64, c.node_id, '')) OR
-              upper(coalesce(de.ftd_eui64, '')) = upper(coalesce(c.eui64, c.node_id, '')) OR
-              upper(coalesce(de.node_id, '')) = upper(coalesce(c.node_id, c.eui64, '')) OR
-              upper(coalesce(de.otbr_id, '')) = upper(coalesce(c.otbr_id, ''))
-            )
-          ORDER BY de.created_at DESC
-          LIMIT 1
-        ) linked_event ON true
         LEFT JOIN LATERAL (
           SELECT da.id, da.status
           FROM device_alerts da
@@ -2101,6 +2123,14 @@ const NIGHT_TREND_LOGIC = crypto
   .digest('hex')
   .slice(0, 16);
 
+// The code kept section counts were computed by: a change to how a night is
+// classified retires them (they are counted again when the night is opened).
+const NIGHT_SECTIONS_LOGIC = crypto
+  .createHash('sha1')
+  .update([1, nightDimensionsOf, nightStateDimensions, classifyNightLantern].map(String).join('\n'))
+  .digest('hex')
+  .slice(0, 16);
+
 // The area and filters a night is summed over, as getStoredNightSummary
 // applies them -- so 'Seputeh' and 'P.121 SEPUTEH' share their rows.
 const nightTrendScopeOf = (query = {}) =>
@@ -2145,8 +2175,23 @@ async function nightTrendRows(query = {}, dates = []) {
       );
     }
   }
+  // Each night's live-map sections, as the night summary kept them (one small
+  // read; a night not yet counted is served without them).
+  const sections = await readNightSections({
+    scope,
+    logic: NIGHT_SECTIONS_LOGIC,
+    dates,
+  }).catch((error) => {
+    console.warn('[night-sections] read failed:', error.message);
+    return new Map();
+  });
   // Dates with no stored night are dropped.
-  return dates.map((date) => rowsByDate.get(date)).filter(Boolean);
+  return dates
+    .map((date) => {
+      const row = rowsByDate.get(date);
+      return row ? { ...row, state_dimensions: sections.get(date) || null } : row;
+    })
+    .filter(Boolean);
 }
 
 export async function nightOperationTrend(req, res, next) {

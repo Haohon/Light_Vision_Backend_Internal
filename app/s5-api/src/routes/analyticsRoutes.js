@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { lanternIncidents } from '../controllers/analytics/lanternIncidents.js';
 import { sharedJsonResponse } from '../utils/sharedJsonResponse.js';
 import { heavyAnalyticsLane as heavy, nightSummaryLane } from '../utils/requestLane.js';
 import {
@@ -38,6 +39,7 @@ import {
   incidentNightDates,
 } from '../controllers/incidentNightMapController.js';
 import { historicalLanternSnapshot } from '../controllers/historicalLanternSnapshotController.js';
+import { historicalLanternSearch } from '../controllers/analytics/historicalLanternSearch.js';
 
 const r = Router();
 
@@ -174,13 +176,17 @@ export function startNightTrendWarmup({ firstDelayMs = 3 * 60_000, everyMs = 10 
 export function startNightSummaryWarmup({
   firstDelayMs = 90_000,
   everyMs = 5 * 60_000,
+  areasFirstDelayMs = 15 * 60_000,
   areasEveryMs = 15 * 60_000,
 } = {}) {
   const warmCity = () => warmNightSummary();
   const first = setTimeout(warmCity, firstDelayMs);
   const timer = setInterval(warmCity, everyMs);
-  // After the city's first build, not beside it.
-  const firstAreas = setTimeout(warmAreaNightSummaries, firstDelayMs + 30_000);
+  // Well after start-up, not in its rush: a restart empties every cache and
+  // the overview, Historical, ruleset and late power ON rebuilds all read the
+  // disk at once. On 4 Nov they saturated it (load 102 at 11:11) and the API
+  // froze from 11:04 to 11:14. Until a first pass an area click builds its own.
+  const firstAreas = setTimeout(warmAreaNightSummaries, areasFirstDelayMs);
   const areaTimer = setInterval(warmAreaNightSummaries, areasEveryMs);
   [first, timer, firstAreas, areaTimer].forEach((handle) => handle.unref?.());
   return () => {
@@ -226,11 +232,16 @@ r.get('/night-operation-insights', heavy(nightOperationInsights));
 r.get('/lantern-overview', lanternOverview);
 r.get('/lantern-heartbeat-history', lanternHeartbeatHistory);
 r.get('/lantern-rule-timeline', lanternRuleTimeline);
+// The Historical drawer's Incidents tab (11 Nov 2026).
+r.get('/lantern-incidents', lanternIncidents);
 r.get('/lantern-visualization', heavy(lanternVisualization));
 r.get('/lantern-visualization/replay', heavy(lanternVisualizationReplay));
 r.get('/historical-issue-map', heavy(historicalIssueMap));
 r.get('/historical-area-state', heavy(historicalAreaState));
 r.get('/historical-area-series', heavy(historicalAreaSeries));
+// Groups and lanterns for Historical's search box: an in-memory filter of the
+// lantern register, light enough to answer as the user types.
+r.get('/historical-lantern-search', historicalLanternSearch);
 
 /*
 |--------------------------------------------------------------------------

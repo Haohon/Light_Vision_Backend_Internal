@@ -1,3 +1,4 @@
+import { isFieldIssueType } from './fieldIssueTypes.js';
 import LanternFieldReport from '../models/LanternFieldReport.js';
 
 /*
@@ -215,6 +216,13 @@ export function applyFieldReportIndex(points, index, nowMs = Date.now()) {
         if (report) break;
       }
     }
+    // An issue added by hand (fieldIssueTypes.js, 6 Nov) keeps the lantern in
+    // service: it travels on its own two fields and leaves field_report_id,
+    // which means "out of service" everywhere, empty.
+    const issue = report && isFieldIssueType(report.problem_type) ? report : null;
+    point.field_issue_type = issue ? issue.problem_type : null;
+    point.field_issue_report_id = issue ? issue.id : null;
+    if (issue) report = null;
     point.field_report_id = report ? report.id : null;
     // Which lifecycle exception it is (FIELD_REPORT_PROBLEM_TYPES). A scalar,
     // like the id.

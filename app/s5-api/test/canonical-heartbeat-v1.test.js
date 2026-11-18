@@ -533,3 +533,33 @@ test('received is never later than our own clock, whatever Kafka stamped', () =>
   });
   assert.equal(observation.received_at, handled.toISOString());
 });
+
+/*
+ * 5 Nov: the ingestion normalizer was down for 22 h, then replayed its backlog.
+ * Every message got a fresh CreateTime (08:57 MYT); its source.received_at
+ * (when our MQTT ingestion got it) stayed the real time. The reading is dated
+ * and judged at that, not at the replay.
+ */
+test('a reading the normalizer forwarded late keeps its MQTT receive time', () => {
+  const ingested = Date.parse('2026-09-13T23:10:29.000Z');
+  const replayedAt = ingested + 22 * 60 * 60 * 1000;
+  const observation = normalizeCanonicalHeartbeatV1(
+    { ...ZIGBEE_EVENT, source: { ...ZIGBEE_EVENT.source, received_at: new Date(ingested).toISOString() } },
+    { kafkaTimestampMs: replayedAt, receivedAt: new Date(replayedAt + 1000) },
+  );
+  assert.equal(observation.received_at, new Date(ingested).toISOString());
+  assert.equal(observation.source_timestamp, '2026-09-13T23:10:28.000Z', 'the device clock still reads');
+  assert.equal(observation.source_context.timestamp_source, 'device');
+  assert.equal(observation.ingested_at, new Date(ingested).toISOString());
+  assert.equal(
+    evaluationClock(observation, new Date(replayedAt + 1000)).toISOString(),
+    new Date(ingested).toISOString(),
+    'judged at its real arrival, not the replay',
+  );
+  // A receive time later than the CreateTime is not believed.
+  const odd = normalizeCanonicalHeartbeatV1(
+    { ...ZIGBEE_EVENT, source: { received_at: new Date(replayedAt + 60_000).toISOString() } },
+    { kafkaTimestampMs: replayedAt, receivedAt: new Date(replayedAt + 1000) },
+  );
+  assert.equal(odd.received_at, new Date(replayedAt).toISOString());
+});

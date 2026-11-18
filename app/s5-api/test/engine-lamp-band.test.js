@@ -8,6 +8,7 @@ import { WORKBOOK_CONFIG } from '../src/services/streetlightRuleEngineWorkbook.j
 import {
   LAMP_DARK_BELOW_W,
   LAMP_LIT_ABOVE_W,
+  LANTERN_FAULT_CLEAR_W,
   isDarkByPower,
   isLitByCurrent,
   isLitByPower,
@@ -34,15 +35,24 @@ test("the band is the engine's own setting, and the browser mirrors it", () => {
   // places say the same.
   assert.deepEqual(
     [LAMP_DARK_BELOW_W, LAMP_LIT_ABOVE_W],
-    [15, 20],
+    [21, 21],
     "the engine band changed: update the browser's src/utils/engineLampBand.js and its test to match",
-  );
+  );  // A lantern fault clears only from 50 W (user, 18 Nov 2026); the browser
+  // mirrors it as LANTERN_FAULT_CLEAR_W for the Monitoring tag.
+  assert.equal(LANTERN_FAULT_CLEAR_W, WORKBOOK_CONFIG.lanternFaultClearPowerMin);
+  assert.equal(LANTERN_FAULT_CLEAR_W, 50);
 });
 
 test('lit and dark as the engine reads a lamp (observedLampState)', () => {
   assert.equal(isLitByPower(13), false, '6AA9 all night: a powered driver, lamp dark');
   assert.equal(isDarkByPower(13), true);
-  assert.equal(isLitByPower(15), true);
+  // Lit from 21 W since 11 Nov (20 W from 6 Nov, 15 W before): D14A's
+  // 16.9 W told ON is dark, and so is 20 W now.
+  assert.equal(isLitByPower(15), false);
+  assert.equal(isLitByPower(16.9), false);
+  assert.equal(isLitByPower(20), false);
+  assert.equal(isLitByPower(20.9), false);
+  assert.equal(isLitByPower(21), true);
   assert.equal(isLitByPower(171), true);
   assert.equal(isLitByPower(null), false);
   assert.equal(isDarkByPower(null), false, 'no reading is neither');
@@ -96,7 +106,7 @@ test('the overview shows a day burner only where the engine has one', () => {
       ...base,
       effective_command: 'ON',
       expected_on: true,
-      pwr: 16,
+      pwr: 21,
       lifecycle_status: 'NORMAL',
       rule_id: 'R02',
     }),

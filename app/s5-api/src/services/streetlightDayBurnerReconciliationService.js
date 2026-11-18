@@ -4,7 +4,6 @@ import CanonicalNodeObservation from '../models/CanonicalNodeObservation.js';
 import DeviceAlert from '../models/DeviceAlert.js';
 import StreetlightRuleEvent from '../models/StreetlightRuleEvent.js';
 import StreetlightRuleState from '../models/StreetlightRuleState.js';
-import { deviceAlertToNotification } from './deviceAlertService.js';
 import { invalidateLanternOverviewSnapshots } from './lanternOverviewRevisionService.js';
 import { RULE_ENGINE_VERSION, classifyStreetlight } from './streetlightRuleEngine.js';
 
@@ -30,7 +29,7 @@ async function latestObservation(identityKey, transaction) {
   });
 }
 
-async function resolveState(state, observation, decision, now, transaction, io) {
+async function resolveState(state, observation, decision, now, transaction) {
   const previousDecision = state.latest_decision || {};
   const evidence = {
     ...decision,
@@ -94,7 +93,6 @@ async function resolveState(state, observation, decision, now, transaction, io) 
       },
       { transaction },
     );
-    io?.emit?.('device_alert_resolved', deviceAlertToNotification(alert));
   }
   return {
     previous_rule_id: previousDecision.active_rule_id || 'R04',
@@ -106,7 +104,6 @@ export async function reconcileActiveDayBurners({
   apply = false,
   identityKeys = [],
   limit = null,
-  io = null,
   now = new Date(),
 } = {}) {
   const where = { active_rule_id: 'R04', status: 'ACTIVE' };
@@ -163,7 +160,7 @@ export async function reconcileActiveDayBurners({
         lock: transaction.LOCK.UPDATE,
       });
       if (!locked || locked.active_rule_id !== 'R04' || locked.status !== 'ACTIVE') return null;
-      return resolveState(locked, observation, decision, now, transaction, io);
+      return resolveState(locked, observation, decision, now, transaction);
     });
     if (resolved) {
       result.resolved += 1;

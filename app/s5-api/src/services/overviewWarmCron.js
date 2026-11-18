@@ -128,7 +128,7 @@ async function runOverviewWarmCycle(source) {
   );
 }
 
-export function startOverviewWarmCron() {
+export function startOverviewWarmCron({ runNow = true } = {}) {
   if (!isOverviewWarmEnabled()) {
     console.log('[overview-warm] disabled by ANALYTICS_OVERVIEW_WARM_ENABLED');
     return;
@@ -161,5 +161,9 @@ export function startOverviewWarmCron() {
   });
 
   console.log(`[overview-warm] scheduled with ${expression} (Asia/Kuala_Lumpur)`);
-  void runOverviewWarm('startup');
+  if (runNow) void runOverviewWarm('startup');
 }
+
+// One warm cycle now, awaited: a stand-in copy warms the live map before it
+// takes over (runtime/standIn.js, 16 Nov 2026).
+export const warmOverviewNow = (source = 'now') => runOverviewWarm(source);
