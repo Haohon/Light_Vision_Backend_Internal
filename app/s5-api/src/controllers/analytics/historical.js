@@ -500,8 +500,8 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  *       here;
  *   (b) a fault that was already ACTIVE when the hour opened and was still
  *       unresolved when it closed, on a lantern that reported since this
- *       night's 19:00 (night hours) or inside the hour (08:00-18:59); see
- *       historicalCarryFromMs.
+ *       evening's 18:00 (night hours, 19:00-07:59) or inside the hour
+ *       (08:00-18:59); see historicalCarryFromMs.
  *
  * (b) is the half this used to be missing, and its absence was visible: an R12
  * power loss that latched at 19:00 and was still being re-confirmed by a
@@ -523,22 +523,34 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  * When a silent lantern keeps its last fault (user, 17 Nov 2026).
  *
  *  - Night, 19:00 to 07:59 Malaysia time: a lantern keeps the last state its
- *    heartbeats showed TONIGHT. A fault carried into an hour needs a reading
- *    since this night's 19:00 and must not have been resolved since; e.g. an
- *    R08 re-confirmed at 23:42 still shows at 00:00 with nothing heard then.
+ *    heartbeats showed since THIS EVENING's 18:00. A fault carried into an
+ *    hour needs a reading since 18:00 and must not have been resolved since;
+ *    e.g. an R08 re-confirmed at 23:42 still shows at 00:00 with nothing
+ *    heard then.
  *  - Day, 08:00 to 18:59: no carrying. A fault shows only on a lantern that
  *    reported inside that hour, so the day is judged on fresh heartbeats.
  *
- * At 19:00 the carry starts again from nothing: last night's faults need a
- * heartbeat from the new night before they count.
+ * Why 18:00 and not 19:00 (user, 19 Nov 2026): 7360 held R08 and reported at
+ * 18:50 and 18:55, then not again until 20:04. With the evidence starting at
+ * 19:00 it showed at 18:45, vanished for the whole 19:00 hour and came back at
+ * 20:00. A fault seen in the evening hour now carries straight across 19:00.
+ * 18:00 is where the Historical window and its "Lit 18:00-07:00" band begin.
+ *
+ * Last night's faults still do not carry: they need a heartbeat from this
+ * evening (18:00 onwards) before they count again.
+ *
+ * Listed in both storeLogicOf fingerprints below, so kept nights and hours are
+ * rebuilt whenever this changes.
  */
 const HISTORICAL_CARRY_NIGHT_FROM_HOUR = 19;
 const HISTORICAL_CARRY_NIGHT_TO_HOUR = 8;
+const HISTORICAL_CARRY_EVIDENCE_FROM_HOUR = 18;
 const HISTORICAL_MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const HISTORICAL_DAY_MS = 24 * 60 * 60 * 1000;
 
 // The earliest reading that can keep a fault standing in the window that
-// starts at `fromMs`: this night's 19:00 at night, the window's own start by day.
+// starts at `fromMs`: this evening's 18:00 at night (19:00-07:59), the
+// window's own start by day (08:00-18:59).
 export function historicalCarryFromMs(fromMs) {
   const local = fromMs + HISTORICAL_MYT_OFFSET_MS;
   const hour = new Date(local).getUTCHours();
@@ -547,7 +559,7 @@ export function historicalCarryFromMs(fromMs) {
   }
   let since =
     Math.floor(local / HISTORICAL_DAY_MS) * HISTORICAL_DAY_MS +
-    HISTORICAL_CARRY_NIGHT_FROM_HOUR * 60 * 60 * 1000;
+    HISTORICAL_CARRY_EVIDENCE_FROM_HOUR * 60 * 60 * 1000;
   if (since > local) since -= HISTORICAL_DAY_MS;
   return since - HISTORICAL_MYT_OFFSET_MS;
 }
@@ -678,8 +690,8 @@ async function historicalV2EventsOutcomeRows(
       : from;
 
   // Still ACTIVE at the end of the window, and the lantern reported between
-  // historicalCarryFromMs(from) and the window's end: since this night's 19:00
-  // at night, inside the window by day (user, 17 Nov 2026). Probed on
+  // historicalCarryFromMs(from) and the window's end: since this evening's
+  // 18:00 at night, inside the window by day (user, 17 + 19 Nov 2026). Probed on
   // `source_timestamp`, the clock the hour itself is measured on
   // (HISTORICAL_V2_OBSERVED_AT).
   const carriedStanding = intersecting
@@ -874,7 +886,11 @@ const hourRowsCacheMaxOf = (ctx) =>
 const slimHourRow = ({ evidence, ...row }) => row;
 
 // The code a kept hour's rows came from (historicalNightStore.js).
-const HISTORICAL_HOUR_ROWS_STORE_LOGIC = storeLogicOf(historicalV2EventsOutcomeRows, slimHourRow);
+const HISTORICAL_HOUR_ROWS_STORE_LOGIC = storeLogicOf(
+  historicalV2EventsOutcomeRows,
+  slimHourRow,
+  historicalCarryFromMs,
+);
 
 // A whole hour (not a 15/30-minute part), judged to its end, that ended over 6
 // hours ago: it no longer changes unless re-judged, so its rows are kept.
@@ -1282,8 +1298,8 @@ async function historicalV2IssuesByHour(hourWindows = [], { parlimen = null } = 
       UNION
       -- (b) already standing when the hour opened, still unresolved at its
       -- close, and the lantern reported between the hour's carry_from and its
-      -- close (historicalCarryFromMs: this night's 19:00 at night, the hour's
-      -- own start by day). One index probe per candidate on
+      -- close (historicalCarryFromMs: this evening's 18:00 at night, the
+      -- hour's own start by day). One index probe per candidate on
       -- (identity_key, source_timestamp), the map's own condition.
       SELECT h.h_start, a.identity_key, a.rule_id
       FROM hours h
@@ -1759,6 +1775,7 @@ const HISTORICAL_NIGHT_STORE_LOGIC = storeLogicOf(
   fieldReportsForNight,
   historicalV2IssuesByHourCached,
   historicalV2IssuesByHour,
+  historicalCarryFromMs,
   historicalBlackoutGroups,
   latePowerOnVerdictsFor,
   controllerOutputsAt,
