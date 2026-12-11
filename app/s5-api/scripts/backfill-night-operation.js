@@ -1,11 +1,11 @@
-import sequelize from './src/config/db.js';
+import sequelize from '../src/config/db.js';
 import {
   addDaysToMalaysiaDate,
   generateNightOperationDailyForDate,
   nightWindowForOperationDate,
   resolveOperationDate,
-} from './src/services/nightOperationDailyService.js';
-import { replayNightOperationV2ForDate } from './src/services/nightOperationV2ReplayService.js';
+} from '../src/services/nightOperationDailyService.js';
+import { replayNightOperationV2ForDate } from '../src/services/nightOperationV2ReplayService.js';
 
 function argument(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -40,7 +40,9 @@ async function main() {
   }
   const apply = hasFlag('apply');
   const dates = dateRange(resolveOperationDate(from), resolveOperationDate(to));
-  console.log(`${apply ? 'Applying' : 'Previewing'} Rule Engine V2 for ${dates.length} operation night(s)`);
+  console.log(
+    `${apply ? 'Applying' : 'Previewing'} Rule Engine V2 for ${dates.length} operation night(s)`,
+  );
 
   for (const operationDate of dates) {
     let result;

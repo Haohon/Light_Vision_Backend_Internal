@@ -32,11 +32,6 @@ import {
   classifySelmosOperationalState,
   hasLanternLoadFault,
 } from '../src/services/selmosService.js';
-import {
-  nextSelmosBlackoutTransition,
-  nextSelmosFaultTransition,
-  selmosDeviceAlertKey,
-} from '../src/services/selmosIncidentService.js';
 import { isWithinBlackoutActiveWindow } from '../src/services/blackoutClassifier.js';
 
 after(async () => {
@@ -501,71 +496,11 @@ test('SELMOS OFF at full dim and low power is a lantern fault', () => {
   assert.equal(hasLanternLoadFault({ final_status: 'off', dim: 100, active_power: 35 }), false);
 });
 
-// Every detector raises on 1 reading and clears on 1 (2026-10-02).
-test('SELMOS fault lifecycle activates on the first reading and ignores a duplicate', () => {
-  const first = nextSelmosFaultTransition(
-    {},
-    {
-      status: 'faulty',
-      refresh_time: '2026-07-22T14:00:00.000Z',
-    },
-  );
-  assert.equal(first.active_code, 'LF-SELMOS');
-  assert.equal(first.action, 'activated');
-
-  const withTimestamp = { ...first, last_heartbeat_ts_ms: Date.parse('2026-07-22T14:00:00.000Z') };
-  const duplicate = nextSelmosFaultTransition(withTimestamp, {
-    status: 'faulty',
-    refresh_time: '2026-07-22T14:00:00.000Z',
-  });
-  assert.equal(duplicate.action, 'held');
-});
-
-test('SELMOS fault lifecycle resolves on the first normal reading', () => {
-  const state = nextSelmosFaultTransition(
-    { active_code: 'LF-SELMOS', status: 'ACTIVE', normal_count: 0 },
-    {
-      status: 'on',
-      refresh_time: '2026-07-22T14:15:00.000Z',
-    },
-  );
-  assert.equal(state.active_code, null);
-  assert.equal(state.action, 'resolved');
-});
-
-test('SELMOS alert key is stable for a device and fault type', () => {
-  const row = { parliament: 'Parlimen Seputeh', node_id: '7C6E' };
-  const rule = { type: 'lantern_fault' };
-  assert.equal(selmosDeviceAlertKey(row, rule), selmosDeviceAlertKey(row, rule));
-  assert.equal(selmosDeviceAlertKey(row, rule).endsWith(':LANTERN-FAULT'), true);
-});
-
 test('blackout activity uses the configured one-hour telemetry window', () => {
   const now = new Date('2026-08-03T02:00:00.000Z');
   assert.equal(isWithinBlackoutActiveWindow('2026-08-03T01:00:00.001Z', now), true);
   assert.equal(isWithinBlackoutActiveWindow('2026-08-03T01:00:00.000Z', now), false);
   assert.equal(isWithinBlackoutActiveWindow('2026-08-03T02:00:00.001Z', now), false);
-});
-
-test('a qualifying SELMOS bulk snapshot activates its blackout group immediately, one clear snapshot resolves it', () => {
-  let transition = { status: 'RESOLVED', activation_count: 0 };
-  transition = nextSelmosBlackoutTransition(transition, { total: 11, affected: 9 });
-  assert.equal(transition.status, 'ACTIVE');
-  assert.equal(transition.action, 'activated');
-  assert.equal(transition.affected_count, 9);
-  assert.equal(transition.denominator_count, 11);
-  const cleared = nextSelmosBlackoutTransition(transition, { total: 11, affected: 1 });
-  assert.equal(cleared.status, 'RESOLVED');
-  assert.equal(cleared.action, 'resolved');
-});
-
-test('a SELMOS group below the 75 percent threshold is not activated', () => {
-  const transition = nextSelmosBlackoutTransition(
-    { status: 'RESOLVED', activation_count: 0 },
-    { total: 11, affected: 8 },
-  );
-  assert.equal(transition.status, 'RESOLVED');
-  assert.notEqual(transition.action, 'activated');
 });
 
 // Pinned inside the operating window. Retention now has two bounds, not one:

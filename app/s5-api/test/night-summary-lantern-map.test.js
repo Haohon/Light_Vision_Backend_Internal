@@ -27,7 +27,10 @@ test('lanterns=map still sends rows, and says it is the map cut', () => {
   assert.equal(wantsNightLanternMap({ lanterns: '0' }), false);
   // The rows are built for it (classified as for the full answer).
   assert.equal(wantsNightLanterns({ lanterns: 'map' }), true);
-  assert.match(controller, /lanterns: nightLanternsForMap\(stored\.turn_on_analysis\.lanterns \|\| \[\]\),\s+lanterns_fields: 'map',/);
+  assert.match(
+    controller,
+    /lanterns: nightLanternsForMap\(stored\.turn_on_analysis\.lanterns \|\| \[\]\),\s+lanterns_fields: 'map',/,
+  );
 });
 
 test('a row keeps only the map fields, and none of them empty', () => {
@@ -65,7 +68,10 @@ test('a row keeps only the map fields, and none of them empty', () => {
 
 test('the full answer and lanterns=0 are unchanged', () => {
   assert.match(controller, /: stored\.turn_on_analysis,\s+uptime_by_parlimen/);
-  assert.match(controller, /\{ \.\.\.stored\.turn_on_analysis, lanterns: undefined, lanterns_omitted: true \}/);
+  assert.match(
+    controller,
+    /\{ \.\.\.stored\.turn_on_analysis, lanterns: undefined, lanterns_omitted: true \}/,
+  );
 });
 
 test('the map night is kept warm every 15 min, after the start-up rush', () => {

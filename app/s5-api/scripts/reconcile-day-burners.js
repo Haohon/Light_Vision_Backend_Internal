@@ -1,5 +1,5 @@
-import sequelize from './src/config/db.js';
-import { reconcileActiveLanternFaults } from './src/services/streetlightLanternRecoveryService.js';
+import sequelize from '../src/config/db.js';
+import { reconcileActiveDayBurners } from '../src/services/streetlightDayBurnerReconciliationService.js';
 
 function argument(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -17,7 +17,7 @@ async function main() {
     .filter(Boolean);
   const rawLimit = Number(argument('limit'));
   const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : null;
-  const result = await reconcileActiveLanternFaults({
+  const result = await reconcileActiveDayBurners({
     apply: hasFlag('apply'),
     identityKeys,
     limit,
@@ -33,4 +33,3 @@ main()
   .finally(async () => {
     await sequelize.close();
   });
-

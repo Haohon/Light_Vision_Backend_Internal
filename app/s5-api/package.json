@@ -9,9 +9,9 @@
     "format": "prettier --write \"src/**/*.js\" \"test/**/*.js\"",
     "format:check": "prettier --check \"src/**/*.js\" \"test/**/*.js\"",
     "test": "NODE_ENV=test node --test test/*.test.js",
-    "night:v2:backfill": "node backfillNightOperationV2.js",
-    "streetlight:v2:reconcile-day-burners": "node reconcileStreetlightDayBurners.js",
-    "streetlight:v2:reconcile-lanterns": "node reconcileStreetlightLanternFaults.js"
+    "night:v2:backfill": "node scripts/backfill-night-operation.js",
+    "streetlight:v2:reconcile-day-burners": "node scripts/reconcile-day-burners.js",
+    "streetlight:v2:reconcile-lanterns": "node scripts/reconcile-lantern-faults.js"
   },
   "dependencies": {
     "compression": "^1.8.1",

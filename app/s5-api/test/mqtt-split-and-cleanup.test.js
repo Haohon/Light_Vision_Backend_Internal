@@ -129,7 +129,11 @@ test('mqtt split: old commented-out copies of functions are gone', () => {
 
 test('cleanup: one log line per request, and no test endpoint', () => {
   const server = read('src/server.js');
-  assert.doesNotMatch(server, /from 'pino-http'|pinoHttp\(/, 'the pino-http request logger is gone');
+  assert.doesNotMatch(
+    server,
+    /from 'pino-http'|pinoHttp\(/,
+    'the pino-http request logger is gone',
+  );
   assert.doesNotMatch(server, /console\.log\(`\[REQ\]/, 'the [REQ] console line is gone');
   assert.equal(
     server.match(/app\.use\(\s*morgan\(/g)?.length,
@@ -148,7 +152,7 @@ test('cleanup: dead files and unused packages are gone', () => {
   ]) {
     assert.ok(!exists(path), `${path} is removed`);
   }
-  // Still used by reconcileStreetlightDayBurners.js (npm run streetlight:v2:reconcile-day-burners).
+  // Still used by scripts/reconcile-day-burners.js (npm run streetlight:v2:reconcile-day-burners).
   assert.ok(exists('src/services/streetlightDayBurnerReconciliationService.js'));
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.dependencies['@fastify/cors'], undefined);

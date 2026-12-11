@@ -204,9 +204,7 @@ export function startNightSummaryWarmup({
   // froze from 11:04 to 11:14. Until a first pass an area click builds its own.
   const firstAreas = setTimeout(warmAreaNightSummaries, areasFirstDelayMs);
   const areaTimer = setInterval(warmAreaNightSummaries, areasEveryMs);
-  [first, timer, firstAreas, areaTimer, firstMap, mapTimer].forEach((handle) =>
-    handle.unref?.(),
-  );
+  [first, timer, firstAreas, areaTimer, firstMap, mapTimer].forEach((handle) => handle.unref?.());
   return () => {
     clearTimeout(first);
     clearInterval(timer);

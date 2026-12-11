@@ -22,18 +22,33 @@ test('legacy heartbeats are joined on keys, never with an OR per pair', () => {
   );
   assert.match(source, /legacy_node_keys AS \(/);
   assert.match(source, /legacy_night_heartbeats AS MATERIALIZED \(/);
-  assert.match(source, /JOIN legacy_night_heartbeats h ON h\.node_key = k\.key\s+WHERE NOT k\.on_otbr/);
+  assert.match(
+    source,
+    /JOIN legacy_night_heartbeats h ON h\.node_key = k\.key\s+WHERE NOT k\.on_otbr/,
+  );
   assert.match(source, /JOIN legacy_night_heartbeats h ON h\.otbr_key = k\.key\s+WHERE k\.on_otbr/);
   // The night's heartbeats are read once, inside the window.
-  assert.match(source, /FROM heartbeats h\s+WHERE h\.created_at >= :from\s+AND h\.created_at <= :to/);
+  assert.match(
+    source,
+    /FROM heartbeats h\s+WHERE h\.created_at >= :from\s+AND h\.created_at <= :to/,
+  );
 });
 
 test('the same keys as before: node_id and eui64, and a gateway lantern by its otbr_id', () => {
-  const keys = source.slice(source.indexOf('legacy_node_keys AS ('), source.indexOf('legacy_night_heartbeats AS'));
+  const keys = source.slice(
+    source.indexOf('legacy_node_keys AS ('),
+    source.indexOf('legacy_night_heartbeats AS'),
+  );
   assert.match(keys, /\(upper\(coalesce\(n\.node_id, ''\)\), false\)/);
   assert.match(keys, /\(upper\(coalesce\(n\.eui64, ''\)\), false\)/);
-  assert.match(keys, /CASE WHEN n\.node_class = 'node-otbr' THEN upper\(coalesce\(n\.otbr_id, ''\)\) END, false/);
-  assert.match(keys, /CASE WHEN n\.node_class = 'node-otbr' THEN upper\(coalesce\(n\.otbr_id, ''\)\) END, true/);
+  assert.match(
+    keys,
+    /CASE WHEN n\.node_class = 'node-otbr' THEN upper\(coalesce\(n\.otbr_id, ''\)\) END, false/,
+  );
+  assert.match(
+    keys,
+    /CASE WHEN n\.node_class = 'node-otbr' THEN upper\(coalesce\(n\.otbr_id, ''\)\) END, true/,
+  );
   // A pair matched by two keys counts once, as the OR did.
   assert.match(source, /WHERE NOT k\.on_otbr\s+UNION\s+SELECT/);
 });
