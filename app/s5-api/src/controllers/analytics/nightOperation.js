@@ -1550,6 +1550,40 @@ export const wantsNightLanterns = (query = {}) =>
   );
 
 /*
+ * `lanterns=map`: the rows cut to what the Analytic map reads (user, 7 Dec
+ * 2026: "for someone new to the website ... it takes very long time to load").
+ * The page keeps 11 of a row's ~50 fields and no empty ones; the night of
+ * 6 -> 7 Dec then weighs 7.1 MB instead of 48.7 MB, and the page's figures
+ * come out identical (checked field for field). Built from the same night as
+ * the full answer, and served from the cache like `lanterns=0`.
+ */
+export const NIGHT_LANTERN_MAP_FIELDS = Object.freeze([
+  'identity_key',
+  'node_id',
+  'lantern_id',
+  'eui64',
+  'parlimen',
+  'group_id',
+  'operating_state',
+  'device_fault',
+  'site_condition',
+  'lifecycle',
+  'worst_state',
+]);
+export const wantsNightLanternMap = (query = {}) =>
+  String(query.lanterns ?? '')
+    .trim()
+    .toLowerCase() === 'map';
+export const nightLanternsForMap = (rows = []) =>
+  rows.map((row) => {
+    const slim = {};
+    for (const field of NIGHT_LANTERN_MAP_FIELDS) {
+      if (row?.[field] !== null && row?.[field] !== undefined) slim[field] = row[field];
+    }
+    return slim;
+  });
+
+/*
  * A night on the live map's four sections (nightStateDimensions) for one
  * scope: the context its lanterns are judged in and the counts. Shared by the
  * night summary and each night of the 7/30-day charts (user, 10 Nov: the trend
@@ -1665,10 +1699,17 @@ export async function nightOperationSummary(req, res, next) {
         source: 'night_operation_lantern_daily',
         operation_date: operationDate,
         summary: stored.summary,
-        turn_on_analysis:
-          withLanterns || !stored.turn_on_analysis
-            ? stored.turn_on_analysis
-            : { ...stored.turn_on_analysis, lanterns: undefined, lanterns_omitted: true },
+        turn_on_analysis: !stored.turn_on_analysis
+          ? stored.turn_on_analysis
+          : !withLanterns
+            ? { ...stored.turn_on_analysis, lanterns: undefined, lanterns_omitted: true }
+            : wantsNightLanternMap(req.query || {})
+              ? {
+                  ...stored.turn_on_analysis,
+                  lanterns: nightLanternsForMap(stored.turn_on_analysis.lanterns || []),
+                  lanterns_fields: 'map',
+                }
+              : stored.turn_on_analysis,
         uptime_by_parlimen: stored.uptime_by_parlimen,
         uptime_by_jalan: stored.uptime_by_jalan,
       });

@@ -21,10 +21,11 @@ const client = (() => {
   }
 })();
 
-test('only the summary without rows is served stale', () => {
+test('only the full 48 MB answer is built on the request; the rest are served stale', () => {
+  // lanterns=0 (Statistics) and lanterns=map (the Analytic map, 7 Dec 2026).
   assert.match(
     routes,
-    /staleMs: \(req\) => \(wantsNightLanterns\(req\.query \|\| \{\}\) \? 0 : NIGHT_SUMMARY_STALE_MS\)/,
+    /staleMs: \(req\) =>\s+wantsNightLanterns\(req\.query \|\| \{\}\) && !wantsNightLanternMap\(req\.query \|\| \{\}\)\s+\? 0\s+: NIGHT_SUMMARY_STALE_MS,/,
   );
   assert.match(server, /startNightSummaryWarmup\(\);/);
 });
@@ -33,13 +34,14 @@ test('the warm-up fills the cache under the URL the page asks for', { skip: !cli
   // The area first (as the page's normalised name), then lanterns=0, through
   // URLSearchParams: '?lanterns=0' for the city, '?parlimen=BANDAR+TUN+RAZAK&lanterns=0'
   // for an area.
+  // lanterns '0' unless asked otherwise (the map's warm-up asks for 'map').
   assert.match(
     routes,
-    /const nightSummaryWarmQuery = \(parlimen = ''\) => \(\{\s+\.\.\.\(parlimen \? \{ parlimen \} : \{\}\),\s+lanterns: '0',\s+\}\);/,
+    /const nightSummaryWarmQuery = \(parlimen = '', lanterns = '0'\) => \(\{\s+\.\.\.\(parlimen \? \{ parlimen \} : \{\}\),\s+lanterns,\s+\}\);/,
   );
   assert.match(
     routes,
-    /`\/api\/analytics\/night-operation-summary\?\$\{new URLSearchParams\(nightSummaryWarmQuery\(parlimen\)\)\}`/,
+    /`\/api\/analytics\/night-operation-summary\?\$\{new URLSearchParams\(nightSummaryWarmQuery\(parlimen, lanterns\)\)\}`/,
   );
   // The page's request: the area (no date for the latest night), then lanterns=0.
   assert.match(

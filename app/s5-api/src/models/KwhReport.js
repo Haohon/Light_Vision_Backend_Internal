@@ -96,15 +96,3 @@ const KwhReport = sequelize.define(
 );
 
 export default KwhReport;
-
-/*import mongoose from 'mongoose';
-
-const KwhReport = new mongoose.Schema({
-  node_id: { type: String, index: true },
-  ts: { type: Date, index: true },
-  kwh_total: Number,
-  snapshot_type: { type: String, enum: ['morning','evening','adhoc'], default: 'adhoc' }
-}, { timestamps: true });
-
-export default mongoose.model('KwhReport', KwhReport);
-*/

@@ -316,6 +316,24 @@ export async function invalidateHistoricalStore(from, to, reason = null) {
 }
 
 /*
+ * The rewrites recorded since a moment: what a Historical night's rebuild must
+ * not carry a judged window across (historicalResultCarry.js). Null when the
+ * store is unavailable, so the rebuild carries nothing.
+ */
+export async function historicalStoreRewritesSince(sinceMs) {
+  if (!(await ensureHistoricalStore())) return null;
+  const rows = await sequelize.query(
+    `SELECT from_ts, to_ts, at FROM ${CHANGES} WHERE at >= :since`,
+    { replacements: { since: new Date(sinceMs) }, type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => ({
+    fromMs: new Date(row.from_ts).getTime(),
+    toMs: new Date(row.to_ts).getTime(),
+    atMs: new Date(row.at).getTime(),
+  }));
+}
+
+/*
  * Whether the background fill may do heavy work now: the same quiet windows
  * the operators' heavy-job rule allows (10:30-13:20 and 14:30-17:00 MYT), no
  * backup (pg_dump) running, load under the core count and the disk under 50%.

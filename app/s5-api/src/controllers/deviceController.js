@@ -20,16 +20,6 @@ import {
 import { getFtdFilterOptionsFor, searchFtdDevices } from '../services/ftdSelectionService.js';
 import { Op, fn, col, where as sqlWhere, QueryTypes } from 'sequelize';
 
-// -------------------- Zod Schemas (local, single source) --------------------
-// const deviceCreateSchema = z.object({
-//   eui64: z.string(),
-//   node_id: z.string(),
-//   otbr_id: z.string(),
-//   group_id: z.string().optional().nullable(),
-//   lat: z.number().nullable().optional(),
-//   lon: z.number().nullable().optional(),
-// });
-
 const normalizeEui64 = (v) =>
   String(v || '')
     .trim()
@@ -107,27 +97,6 @@ export async function listDevices(req, res, next) {
     next(err);
   }
 }
-
-// export async function listDevices(req, res, next) {
-//   try {
-//     const { q, group, status } = req.query;
-//     const filter = {};
-
-//     if (q) filter.node_id = { [Op.iLike]: `%${q}%` };
-//     if (group) filter.group_id = group;
-//     if (status) filter.status = status;
-
-//     const devices = await Device.findAll({
-//       where: filter,
-//       order: [['node_id', 'ASC']],
-//       limit: 1000,
-//     });
-
-//     res.json(devices);
-//   } catch (err) {
-//     next(err);
-//   }
-// }
 
 // Get a single device by node_id
 export async function getDevice(req, res, next) {
@@ -241,53 +210,6 @@ export async function updateDevice(req, res, next) {
   }
 }
 
-// export async function updateDevice(req, res, next) {
-//   try {
-//     const body = deviceUpdateSchema.parse(req.body);
-
-//     if (!Object.keys(body).length) {
-//       return res.status(400).json({ error: 'No fields to update' });
-//     }
-
-//     const [updatedCount, updatedRows] = await Device.update(body, {
-//       where: sequelize.where(
-//         sequelize.fn('LOWER', sequelize.col('eui64')),
-//         req.params.eui64.toLowerCase()
-//       ),
-//       returning: true,
-//     });
-
-//     if (updatedCount === 0) {
-//       return res.status(404).json({ error: `Device ${req.params.eui64} not found` });
-//     }
-
-//     res.json({ message: 'Device updated successfully', device: updatedRows[0] });
-//   } catch (err) {
-//     console.error('[updateDevice] Error:', err);
-//     if (err instanceof z.ZodError) {
-//       return res.status(400).json({ error: 'Validation failed', issues: err.issues });
-//     }
-//     res.status(500).json({ error: err.message });
-//   }
-// }
-
-// Delete device by eui64
-// export async function deleteDevice(req, res, next) {
-//   try {
-//     const deletedCount = await Device.destroy({
-//       where: { eui64: req.params.id },
-//     });
-
-//     if (deletedCount === 0) {
-//       return res.status(404).json({ error: `Device ${req.params.id} not found` });
-//     }
-
-//     res.json({ message: `Device ${req.params.id} deleted successfully` });
-//   } catch (err) {
-//     next(err);
-//   }
-// }
-
 // Send a command to a device (stub for MQTT)
 export async function sendCommand(req, res, next) {
   try {
@@ -298,19 +220,6 @@ export async function sendCommand(req, res, next) {
     next(err);
   }
 }
-
-// Fetch node locations from DB
-// export async function getNodeLocations(req, res) {
-//   try {
-//     const devices = await Device.findAll({
-//       attributes: ['node_id', 'eui64', 'status', 'lat', 'lon'],
-//     });
-//     res.json(devices);
-//   } catch (err) {
-//     console.error('Failed to fetch node locations from DB:', err);
-//     res.status(500).json({ error: 'Failed to fetch node locations' });
-//   }
-// }
 
 // helper: convert stage {h,m,d,en} -> { time: "HH:MM", dim: d }
 // - If en === false → hide (time = null, dim = null)
@@ -1616,33 +1525,6 @@ export async function deleteDevice(req, res, next) {
     return next(err);
   }
 }
-// Delete device by eui64 (MQTT -> OTBR first, then DB)
-// export async function deleteDevice(req, res, next) {
-//   try {
-//     const euiUp = req.params.id.toUpperCase();
-
-//     const device = await Device.findOne({ where: { eui64: euiUp } });
-//     if (!device) return res.status(404).json({ error: `Device ${euiUp} not found` });
-
-//     const { otbr_id, node_id } = device;
-
-//     // ask OTBR first, wait for ack (timeout -> 502)
-//     const ack = await requestFTDDeletion({ eui64: euiUp, node_id, otbr_id, timeoutMs: 6000 });
-//     if (!ack.ok) {
-//       return res.status(502).json({
-//         error: 'otbr_delete_failed',
-//         message: `OTBR did not confirm deletion for ${euiUp} (reason: ${ack.reason || 'unknown'})`,
-//       });
-//     }
-
-//     // then delete from DB
-//     const deletedCount = await Device.destroy({ where: { eui64: euiUp } });
-//     if (deletedCount === 0) {
-//       return res.json({ message: `Device ${euiUp} already removed (DB)` });
-//     }
-//     return res.json({ message: `Device ${euiUp} deleted successfully` });
-//   } catch (err) { next(err); }
-// }
 
 //Set Lantern ID for device by EUI64 modal
 // POST /api/devices/set-lantern-id

@@ -55,3 +55,36 @@ test("the warm job's freshness check does not drop a stale snapshot", () => {
   assert.equal(getCachedOverviewSnapshotForTest(query).snapshot?.marker, 'previous');
   clearOverviewSnapshotForTest(key);
 });
+
+/*
+ * A field report written since a view's overlay was built (user, 23 Nov 2026:
+ * "show on map and hide is not working"): the next request waits for the
+ * rebuild instead of being answered from the overlay without it.
+ */
+test('a field report change is never answered from the overlay built before it', async () => {
+  const { overlayServeMode } = await import('../src/controllers/analytics/overviewOverlay.js');
+  const snapshot = { points: [{}] };
+  const revisions = { reportRevision: 4, clusterRevision: 1, lateRevision: 1, stateRevision: 9 };
+  const nowMs = 1_000_000;
+  const entry = { value: { points: [] }, at: nowMs - 5_000, base: snapshot, revisions };
+  assert.equal(overlayServeMode(entry, snapshot, revisions, nowMs), 'current');
+  // A heartbeat moved a lantern: answered at once, rebuilt behind.
+  assert.equal(
+    overlayServeMode(entry, snapshot, { ...revisions, stateRevision: 10 }, nowMs),
+    'stale',
+  );
+  // An operator hid a lantern: wait for the rebuild.
+  assert.equal(
+    overlayServeMode(entry, snapshot, { ...revisions, reportRevision: 5 }, nowMs),
+    'rebuild',
+  );
+  assert.equal(
+    overlayServeMode(
+      { value: null, at: 0, base: null, revisions: null },
+      snapshot,
+      revisions,
+      nowMs,
+    ),
+    'rebuild',
+  );
+});

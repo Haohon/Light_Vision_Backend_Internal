@@ -826,11 +826,11 @@ test('lifecycle: a lamp fault cannot assert while stuck OFF is active', () => {
 });
 
 // ---- Device fault layers (the default; user, 29 Oct) ------------------------
-// 1 Lantern fault: 206-260 V, 5 W to under 21 W, ZCD not 0, told ON / DIM, at
-//   any current since 12 Nov (user: "ignore current value"); 0.04-0.2 A
-//   5-12 Nov, the power alone 4-5 Nov, 0.1-0.2 A / 5-15 W before.
+// 1 Lantern fault: 206-260 V, 2 W to under 21 W (5 W 12-23 Nov), ZCD not 0,
+//   told ON / DIM, at any current since 12 Nov (user: "ignore current value");
+//   0.04-0.2 A 5-12 Nov, the power alone 4-5 Nov, 0.1-0.2 A / 5-15 W before.
 // 2 Node fault (R17, the lamp failed to turn on): DISABLED 6 Nov (user). Under
-//   5 W is a normal OFF.
+//   2 W is a normal OFF (under 5 W until 23 Nov).
 // 3 Node degraded (voltage sensor failed): 0 V, 0 W, ZCD not 0, any command.
 // The control path (ON / OFF / DIM result bits) is not checked.
 
@@ -857,12 +857,12 @@ test(
     // 855B's 7.9 W at 0.093 A.
     assert.equal(layerOf({ irms: 0.093, power: 7.9 }), 'LANTERN');
     // The current is ignored since 12 Nov (user): the band's power is a
-    // lantern fault at any current; under 5 W a normal OFF.
+    // lantern fault at any current; under 2 W a normal OFF.
     assert.equal(layerOf({ irms: 0.039, power: 10 }), 'LANTERN');
-    assert.equal(layerOf({ irms: 0, power: 5 }), 'LANTERN');
+    assert.equal(layerOf({ irms: 0, power: 2 }), 'LANTERN');
     assert.equal(layerOf({ irms: 0.039, power: 10 }, 'DIM'), 'LANTERN');
-    assert.equal(layerOf({ irms: 0.039, power: 4.9 }), 'OFF');
-    // 5 to under 21 W: 20 W is inside the band, 21 W is outside every layer.
+    assert.equal(layerOf({ irms: 0.039, power: 1.9 }), 'OFF');
+    // 2 to under 21 W: 20 W is inside the band, 21 W is outside every layer.
     assert.equal(layerOf({ irms: 0.039, power: 20 }), 'LANTERN');
     assert.equal(layerOf({ irms: 0.039, power: 21 }), null);
     assert.equal(layerOf({ irms: 0.039, power: 10, vrms: 205 }), null);
@@ -883,11 +883,12 @@ test(
     assert.equal(layerChecked({ irms: 0.04 }), 'LANTERN');
     assert.equal(layerChecked({ irms: 0.2 }), 'LANTERN');
     // Under the band's bottom: a normal OFF at any current (5 W since 6 Nov,
-    // 6 W on 11 Nov, 5 W again since 12 Nov).
-    assert.equal(layerOf({ irms: 0.099, power: 4.9 }), 'OFF');
-    assert.equal(layerOf({ irms: 0.099, power: 5 }), 'LANTERN');
-    assert.equal(layerOf({ irms: 0.099, power: 5.9 }), 'LANTERN');
-    assert.equal(layerOf({ irms: 0.15, power: 4.9 }), 'OFF');
+    // 6 W on 11 Nov, 5 W again 12-23 Nov, 2 W since 23 Nov).
+    assert.equal(layerOf({ irms: 0.099, power: 1.9 }), 'OFF');
+    assert.equal(layerOf({ irms: 0.099, power: 2 }), 'LANTERN');
+    assert.equal(layerOf({ irms: 0.099, power: 4.9 }), 'LANTERN');
+    assert.equal(layerOf({ irms: 0.15, power: 1.9 }), 'OFF');
+    assert.equal(layerOf({ irms: 0.01, power: 1.4 }), 'OFF');
     assert.equal(layerOf({ irms: 0, power: 0 }), 'OFF');
     assert.equal(layerOf({}, 'DIM'), 'LANTERN');
     assert.equal(layerOf({ irms: 0, power: 0 }, 'DIM'), 'OFF');
@@ -943,13 +944,13 @@ test(
       { on_ctrl: 1, dim_ctrl: 1, off_ctrl: 1 },
       { on_ctrl: 0, dim_ctrl: 0, off_ctrl: 1 },
     ]) {
-      const d = standIn('21:00', 'ON', { irms: 0.01, power_w: 2, ...bits });
+      const d = standIn('21:00', 'ON', { irms: 0.01, power_w: 1.4, ...bits });
       assert.deepEqual(ids(d), ['R01'], JSON.stringify(bits));
       assert.equal(d.evidence.reason, 'outside_fault_current');
       assert.equal(d.operating_state, 'OFF');
     }
-    // Under 5 W at 0.04-0.2 A: a normal OFF too.
-    assert.equal(standIn('21:00', 'ON', { irms: 0.06, power_w: 3 }).primary_rule_id, 'R01');
+    // Under 2 W at 0.04-0.2 A: a normal OFF too.
+    assert.equal(standIn('21:00', 'ON', { irms: 0.06, power_w: 1.9 }).primary_rule_id, 'R01');
   }),
 );
 
@@ -1016,10 +1017,10 @@ test(
 );
 
 test(
-  'layers: 5 W to under 21 W at any current is a lantern fault; under 5 W a normal OFF',
+  'layers: 2 W to under 21 W at any current is a lantern fault; under 2 W a normal OFF',
   field(() => {
     assert.ok(ids(standIn('21:00', 'ON', { irms: 0.05, power_w: 8 })).includes('R08'));
-    assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.12, power_w: 3 })), ['R01']);
+    assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.01, power_w: 1.5 })), ['R01']);
     // 15-20 W is now a lantern fault, not the normal ON row (user, 5 Nov).
     const at18 = standIn('21:00', 'ON', { irms: 0.16, power_w: 18 });
     assert.equal(at18.primary_rule_id, 'R08');
@@ -1027,11 +1028,12 @@ test(
     assert.equal(standIn('21:00', 'ON', { irms: 0.2, power_w: 19.9 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 20.9 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 21 }).primary_rule_id, 'R02');
-    // 5 W is the bottom again since 12 Nov (6 W on 11 Nov): 5.5 W and 5 W
-    // are lantern faults, 4.9 W a normal OFF.
-    assert.equal(standIn('21:00', 'ON', { irms: 0.1, power_w: 5.5 }).primary_rule_id, 'R08');
-    assert.equal(standIn('21:00', 'ON', { irms: 0.1, power_w: 5 }).primary_rule_id, 'R08');
-    assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.1, power_w: 4.9 })), ['R01']);
+    // 2 W is the bottom since 23 Nov (5 W 12-23 Nov, 6 W on 11 Nov): 4.7 W
+    // (A0A4, 22 Nov), 3 W and 2 W are lantern faults, 1.9 W a normal OFF.
+    assert.equal(standIn('21:00', 'ON', { irms: 0.075, power_w: 4.7 }).primary_rule_id, 'R08');
+    assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 3 }).primary_rule_id, 'R08');
+    assert.equal(standIn('21:00', 'ON', { irms: 0.05, power_w: 2 }).primary_rule_id, 'R08');
+    assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.02, power_w: 1.9 })), ['R01']);
     // Outside 0.04-0.2 A at 5-20 W: a lantern fault too since 12 Nov (user:
     // "ignore current value"); a normal OFF 5-12 Nov.
     for (const values of [
@@ -1056,9 +1058,13 @@ test(
       reduceWorkbookLifecycle(state, standIn(myt, command, values), {});
     let state = step({}, '19:10', 'ON', { vrms: 236.44, irms: 0.134, power_w: 9.8 });
     assert.equal(state.active_rule_id, 'R08');
-    // 4.5 W: a normal OFF since 6 Nov (no R17), which ends the lantern fault.
+    // 4.5 W: inside the band since 23 Nov (a normal OFF 6-23 Nov, which ended
+    // the fault and let the next reading raise it again), so it holds.
     state = step(state, '19:30', 'ON', { vrms: 235.69, irms: 0.065, power_w: 4.5 });
-    assert.equal(state.active_rule_id, null);
+    assert.equal(state.active_rule_id, 'R08', '4.5 W: still a lantern fault');
+    // Under 2 W while told ON is a normal OFF and ends it.
+    state = step(state, '19:40', 'ON', { vrms: 235.7, irms: 0.01, power_w: 1.4 });
+    assert.equal(state.active_rule_id, null, '1.4 W: a normal OFF');
     state = step(state, '19:47', 'ON', { vrms: 235.82, irms: 0.093, power_w: 7.9 });
     assert.equal(state.active_rule_id, 'R08', '7.9 W: a lantern fault again');
     assert.deepEqual(state.secondary_rule_ids, []);
@@ -1072,7 +1078,9 @@ test(
     state = step(state, '20:25', 'ON', { vrms: 236.46, irms: 0.082, power_w: 6.4 });
     assert.equal(state.active_rule_id, 'R08');
     state = step(state, '20:42', 'ON', { vrms: 236, irms: 0.06, power_w: 4.2 });
-    assert.equal(state.active_rule_id, null, 'under 5 W: a normal OFF');
+    assert.equal(state.active_rule_id, 'R08', '4.2 W: in the band since 23 Nov');
+    state = step(state, '20:50', 'ON', { vrms: 236, irms: 0.01, power_w: 1.9 });
+    assert.equal(state.active_rule_id, null, 'under 2 W: a normal OFF');
   }),
 );
 
@@ -1100,7 +1108,7 @@ test(
     state = step(state, '20:02', 'OFF', { irms: 0.01, power_w: 1 });
     assert.equal(state.active_rule_id, 'R08', 'told OFF holds it');
     state = step(state, '20:03', 'ON', { irms: 0.01, power_w: 1 });
-    assert.equal(state.active_rule_id, null, 'under 5 W: a normal OFF (6 Nov, no R17)');
+    assert.equal(state.active_rule_id, null, 'under 2 W: a normal OFF (6 Nov, no R17)');
     assert.deepEqual(state.secondary_rule_ids, []);
     state = step(state, '20:04', 'ON', { irms: 0.14, power_w: 10 });
     assert.equal(state.active_rule_id, 'R08');
@@ -1195,14 +1203,14 @@ test(
 // normal off, not lantern fault".
 // 12 Nov (user): "for lantern fault detection, we ignore current value".
 test(
-  'layers: a lantern fault reading at any current is a lantern fault; under 5 W a normal OFF',
+  'layers: a lantern fault reading at any current is a lantern fault; under 2 W a normal OFF',
   field(() => {
     for (const command of ['ON', 'DIM']) {
       const d = standIn('21:00', command, { irms: 0.03, power_w: 7 });
       assert.equal(d.primary_rule_id, command === 'DIM' ? 'R09' : 'R08', command);
       assert.equal(d.evidence.device_fault_layer, 'LANTERN', command);
-      // Under 5 W: the normal OFF keeps its reason name.
-      const dark = standIn('21:00', command, { irms: 0.03, power_w: 4 });
+      // Under 2 W (5 W until 23 Nov): the normal OFF keeps its reason name.
+      const dark = standIn('21:00', command, { irms: 0.01, power_w: 1.5 });
       assert.equal(dark.primary_rule_id, 'R01', command);
       assert.deepEqual(ids(dark), ['R01'], command);
       assert.equal(dark.operating_state, 'OFF', command);
@@ -1214,8 +1222,8 @@ test(
       standIn('21:00', 'ON', { ack_code_label: 'E1', irms: 0.03, power_w: 4 }).evidence.reason,
       'outside_fault_current',
     );
-    // As the newest reading, under 5 W ends a lantern fault; 7 W at 0.03 A
-    // keeps it.
+    // As the newest reading, under 2 W ends a lantern fault; 7 W at 0.03 A
+    // and 4 W keep it.
     const step = (state, myt, command, values) =>
       reduceWorkbookLifecycle(state, standIn(myt, command, values), {});
     let state = step({}, '20:00', 'ON', { irms: 0.14, power_w: 10 });
@@ -1223,6 +1231,8 @@ test(
     state = step(state, '20:01', 'ON', { irms: 0.03, power_w: 7 });
     assert.equal(state.active_rule_id, 'R08');
     state = step(state, '20:02', 'ON', { irms: 0.03, power_w: 4 });
+    assert.equal(state.active_rule_id, 'R08');
+    state = step(state, '20:03', 'ON', { irms: 0.01, power_w: 1.5 });
     assert.equal(state.active_rule_id, null);
   }),
 );

@@ -44,6 +44,19 @@ export async function resolveAccountUser(req, res, next) {
   }
 }
 
+// Passes when the account holds any one of `permissions`.
+export function requireAnyAccountPermission(...permissions) {
+  return (req, res, next) => {
+    if (!permissions.some((permission) => hasAccountPermission(req.accountUser, permission))) {
+      return res.status(403).json({
+        error: 'Permission denied',
+        required_permission: permissions.join(' or '),
+      });
+    }
+    return next();
+  };
+}
+
 export function requireAccountPermission(permission) {
   return (req, res, next) => {
     if (!hasAccountPermission(req.accountUser, permission)) {

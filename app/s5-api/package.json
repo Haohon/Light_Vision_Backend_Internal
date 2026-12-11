@@ -14,7 +14,6 @@
     "streetlight:v2:reconcile-lanterns": "node reconcileStreetlightLanternFaults.js"
   },
   "dependencies": {
-    "@fastify/cors": "^11.1.0",
     "compression": "^1.8.1",
     "cors": "^2.8.5",
     "dayjs": "^1.11.13",
@@ -30,7 +29,6 @@
     "pg-hstore": "^2.3.4",
     "ping": "^0.4.4",
     "pino": "^9.3.2",
-    "pino-http": "^10.3.0",
     "sequelize": "^6.37.3",
     "socket.io": "^4.8.1",
     "zod": "^3.23.8"

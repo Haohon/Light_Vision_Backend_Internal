@@ -1,0 +1,5 @@
+services:
+  s5-api:
+    environment:
+      KAFKA_INGESTION_BROKER: "lightvision-kafka-relay-s5:29092"
+      KAFKA_CANONICAL_GROUP_ID: "s5-api-canonical-heartbeat-v2-john"

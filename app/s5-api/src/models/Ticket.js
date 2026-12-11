@@ -54,19 +54,3 @@ const Ticket = sequelize.define(
 );
 
 export default Ticket;
-
-/*import mongoose from 'mongoose';
-
-const Ticket = new mongoose.Schema({
-  title: String,
-  device_id: String,
-  site: String,
-  status: { type: String, enum: ['open','in_progress','on_hold','resolved','verified'], default: 'open' },
-  description: String,
-  root_cause: String,
-  parts_used: [String],
-  photos: [String]
-}, { timestamps: true });
-
-export default mongoose.model('Ticket', Ticket);
-*/

@@ -45,6 +45,7 @@ import {
 } from '../../services/historicalAreaStateService.js';
 import { withoutReplacedEntries } from '../../services/replacedRegisterEntries.js';
 import {
+  historicalStoreRewritesSince,
   isQuietForFill,
   readStoredHourRows,
   readStoredNight,
@@ -54,6 +55,11 @@ import {
   storedNightDates,
   storeLogicOf,
 } from '../../services/historicalNightStore.js';
+import {
+  HISTORICAL_CARRY_SETTLED_MS,
+  carriedHistoricalResults,
+  carryRewritesSince,
+} from '../../services/historicalResultCarry.js';
 import { historicalWindowOf } from '../../utils/historicalWindow.js';
 import {
   controlTargetAt,
@@ -78,6 +84,10 @@ import {
   normalizeParlimenFilter,
 } from './shared.js';
 import { holdsLead } from '../../runtime/leadership.js';
+import {
+  historicalPointMatcher,
+  parseHistoricalMatch,
+} from '../../services/historicalPointMatch.js';
 
 // ---------------------------------------------------------------------------
 // Historical issue-map endpoint
@@ -1645,6 +1655,11 @@ const HISTORICAL_AREA_POINT_FIELDS = [
   // The lantern's last reading inside the hour, for the drawer's Last
   // Heartbeat; null when it sent none.
   'last_heartbeat_at',
+  // True for a project / accident lantern whose period has ended (the panel's
+  // Pending Review row), else null. Without it the panel's own count of the
+  // lanterns read 0 against the counts' 16 (27 Nov 2026). Last, so a website
+  // from before reads the other fields unchanged.
+  'review_due',
 ];
 const HISTORICAL_PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2', '']);
 
@@ -1905,6 +1920,9 @@ async function loadHistoricalNight(opDate, { keep = true, awaitKeep = false } = 
     outputs,
     profiles,
     lateByEvening,
+    // When this build began reading its inputs: a judged window carries into
+    // the next rebuild only if it had settled by then (historicalResultCarry).
+    inputsAtMs: now.getTime(),
     hourResults: new Map(),
     subResults: new Map(),
   };
@@ -1918,7 +1936,7 @@ async function loadHistoricalNight(opDate, { keep = true, awaitKeep = false } = 
  * user 21 Oct). `awaitRefresh`: the warm-up waits for the rebuild instead.
  */
 function buildHistoricalNight(opDate) {
-  const promise = loadHistoricalNight(opDate);
+  const promise = loadHistoricalNight(opDate).then((night) => withCarriedResults(opDate, night));
   const entry = { promise, night: null, expiresAt: Date.now() + 60_000, staleUntil: 0 };
   promise.then(
     (night) => {
@@ -1942,6 +1960,35 @@ function buildHistoricalNight(opDate) {
     },
   );
   return entry;
+}
+
+/*
+ * The hours the night being replaced had already judged, carried into its
+ * rebuild when they had settled (historicalResultCarry.js). Without the
+ * rewrite list nothing is carried: the rebuild judges afresh, as before.
+ */
+async function withCarriedResults(opDate, night) {
+  const previous = historicalNightCache.get(opDate)?.night;
+  if (!previous?.hourResults || !night?.hourResults || previous === night) return night;
+  try {
+    const sinceMs = carryRewritesSince([
+      ...previous.hourResults.values(),
+      ...previous.subResults.values(),
+    ]);
+    if (sinceMs === null) return night;
+    const rewrites = await historicalStoreRewritesSince(sinceMs);
+    if (!rewrites) return night;
+    const nowMs = Date.now();
+    night.hourResults = carriedHistoricalResults(previous.hourResults, { nowMs, rewrites });
+    night.subResults = carriedHistoricalResults(previous.subResults, {
+      nowMs,
+      rewrites,
+      max: HISTORICAL_SUB_HOUR_RESULTS_MAX,
+    });
+  } catch (error) {
+    console.warn(`[historical] night ${opDate}: judged hours not carried:`, error.message);
+  }
+  return night;
 }
 
 async function historicalNight(opDate, { awaitRefresh = false } = {}) {
@@ -1984,7 +2031,19 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
         await historicalV2HourRows(ctx, asOf, { awaitRefresh: true });
         hours += 1;
       }
-      await historicalNight(opDate, { awaitRefresh: true });
+      const night = await historicalNight(opDate, { awaitRefresh: true });
+      // The city's panel counts of every settled hour, with and without the
+      // diagnostics, so the first step onto an hour and a picked row's chart
+      // (historical-area-series, every hour of both nights) find them judged
+      // (user, 27 Nov 2026). Rebuilds carry them for half an hour, so each is
+      // judged about once per half hour; already judged ones cost nothing.
+      for (const window of night?.windows || []) {
+        if (window.ctx.snapshotAt.getTime() + HISTORICAL_CARRY_SETTLED_MS > Date.now()) continue;
+        for (const hideDiagnostics of [false, true]) {
+          classifyHistoricalNightHour(night, window, { hideDiagnostics });
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      }
     }
     // The two nights' 15- and 30-minute parts, so the first step below an
     // hour finds them read (user, 2 Nov). One at a time; only what expired,
@@ -2133,19 +2192,32 @@ export const historicalHourRowsForCheck = async (calendarDate, hour) => {
 // One hour of a night, for the scope: counts, and each lantern when asked.
 // A 15- or 30-minute window (historicalSubHourWindow) brings its own faults,
 // readings and controller outputs; an hour reads the night's.
+//
+// `match` (tokens, with withPoints): only the lanterns matching one of them
+// are kept (historicalPointMatch.js, 9 Dec 2026). That result is cached on
+// its own key and holds a few hundred lanterns instead of the city's 40,000;
+// the counts are the whole scope's either way.
 function classifyHistoricalNightHour(
   night,
   window,
-  { parlimen = null, group = null, hideDiagnostics = false, withPoints = false },
+  { parlimen = null, group = null, hideDiagnostics = false, withPoints = false, match = null },
 ) {
   // A street inside the area, as the panel scopes it (the chart of a picked
   // row then follows the same street).
   const groupKey = group ? String(group).trim().toUpperCase() : null;
   const subHour = Boolean(window.span && window.span < 60);
   const results = subHour ? night.subResults : night.hourResults;
-  const cacheKey = `${window.hour}|${subHour ? `${window.minute}+${window.span}` : '60'}|${parlimen || ''}|${groupKey || ''}|${hideDiagnostics ? 'dbkl' : 'all'}`;
+  const scopeKey = `${window.hour}|${subHour ? `${window.minute}+${window.span}` : '60'}|${parlimen || ''}|${groupKey || ''}|${hideDiagnostics ? 'dbkl' : 'all'}`;
+  const matcher =
+    withPoints && match ? historicalPointMatcher(match, HISTORICAL_AREA_POINT_FIELDS) : null;
+  const cacheKey = matcher ? `${scopeKey}|match:${match.join(',')}` : scopeKey;
   const cached = results.get(cacheKey);
   if (cached && (!withPoints || cached.points)) return cached;
+  // The window's every lantern already judged: its matching ones, at once.
+  if (matcher) {
+    const full = results.get(scopeKey);
+    if (full?.points) return { ...full, points: full.points.filter(matcher), match };
+  }
   const { ctx } = window;
   const hourStartMs = ctx.hourStart.getTime();
   const atMs = Math.min(ctx.snapshotAt.getTime(), Date.now());
@@ -2271,15 +2343,11 @@ function classifyHistoricalNightHour(
       { hideDiagnostics, atMs },
     );
     const blackoutGroupId = rules.find((rule) => rule.blackout_group_id)?.blackout_group_id || null;
-    entries.push({
-      lantern,
-      verdict,
-      reviewDue: report ? isFieldReportReviewDue({ ...report, status: 'open' }, atMs) : false,
-      blackoutGroupId,
-    });
+    const reviewDue = report ? isFieldReportReviewDue({ ...report, status: 'open' }, atMs) : false;
+    entries.push({ lantern, verdict, reviewDue, blackoutGroupId });
     if (!withPoints) continue;
     const readAt = reading?.source_timestamp ? new Date(reading.source_timestamp).getTime() : NaN;
-    points.push([
+    const point = [
       lantern.identity_key,
       lantern.lantern_id,
       lantern.node_id || null,
@@ -2301,14 +2369,21 @@ function classifyHistoricalNightHour(
       report?.problem_type || null,
       blackoutGroupId,
       Number.isFinite(readAt) ? new Date(readAt).toISOString() : null,
-    ]);
+      reviewDue ? true : null,
+    ];
+    if (!matcher || matcher(point)) points.push(point);
   }
   const result = {
     counts: countHistoricalLanterns(entries),
     points: withPoints ? points : null,
+    // The tokens the points were cut to, or null when they are every lantern.
+    match: matcher ? match : null,
     controlProfiles: night.profiles,
     judgedAt: atMs,
     window: ctx,
+    // What a rebuild needs to decide whether to carry it (historicalResultCarry).
+    inputsAtMs: night.inputsAtMs,
+    computedAtMs: Date.now(),
   };
   results.set(cacheKey, result);
   // Sub-hour results are many (96 quarters a night) and each carries every
@@ -2635,6 +2710,8 @@ export async function historicalAreaState(req, res, next) {
       parlimen,
       hideDiagnostics,
       withPoints: wantsPoints,
+      // Only the lanterns of the picked rows (historicalPointMatch.js).
+      match: wantsPoints ? parseHistoricalMatch(query.match) : null,
     });
     return res.json({
       date: dateStr,
@@ -2646,6 +2723,9 @@ export async function historicalAreaState(req, res, next) {
       judged_at: new Date(result.judgedAt).toISOString(),
       counts: result.counts,
       control_profiles: result.controlProfiles,
+      // Present when the points are only the lanterns matching these tokens;
+      // the counts are the whole scope's either way.
+      ...(wantsPoints && result.match ? { match: result.match } : {}),
       point_fields: HISTORICAL_AREA_POINT_FIELDS,
       // Asked for by an area, and by the city view once a row is picked: its
       // hex bars are then built from that row's lanterns.

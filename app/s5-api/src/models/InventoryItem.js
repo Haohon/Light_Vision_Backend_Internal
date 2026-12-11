@@ -47,18 +47,3 @@ const InventoryItem = sequelize.define(
 );
 
 export default InventoryItem;
-
-/*import mongoose from 'mongoose';
-
-const InventoryItem = new mongoose.Schema({
-  type: { type: String, enum: ['FTD','OTBR','Sensor','Driver','Other'], default: 'FTD' },
-  model: String,
-  sn: { type: String, index: true },
-  status: { type: String, enum: ['spare','installed','faulty','retired'], default: 'spare' },
-  site: String,
-  cost: Number,
-  installed_at: Date
-}, { timestamps: true });
-
-export default mongoose.model('InventoryItem', InventoryItem);
-*/

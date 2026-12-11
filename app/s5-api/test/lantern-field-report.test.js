@@ -356,3 +356,62 @@ test('an installation recorded that way makes the lantern Newly Installed from t
   // 90 days later the highlight ends on its own.
   assert.equal(at('2027-02-06T18:02:00Z').isNew, false);
 });
+
+/*
+ * The report's history (user, 23 Nov 2026: the Field Report timeline). The
+ * report row keeps only its latest lifecycle answer; each write also adds one
+ * history line, built here and saved with the change.
+ */
+test('a history line records who did what and only what the action changed', async () => {
+  const { fieldReportEventRow } = await import('../src/services/fieldReportEvents.js');
+  const at = new Date('2026-11-20T06:30:00.000Z');
+  const row = fieldReportEventRow({
+    reportId: 12,
+    action: 'extended',
+    at,
+    user: { id: 4, display_name: 'Ops Lead', username: 'ops' },
+    note: 'Contractor still on site',
+    data: {
+      days: 30,
+      from_ends_at: new Date('2026-12-02T02:15:00.000Z'),
+      to_ends_at: new Date('2027-01-01T02:15:00.000Z'),
+      replacement_node_id: null,
+    },
+  });
+  assert.deepEqual(row, {
+    report_id: 12,
+    action: 'extended',
+    at,
+    by_id: '4',
+    by_name: 'Ops Lead',
+    note: 'Contractor still on site',
+    data: {
+      days: 30,
+      from_ends_at: '2026-12-02T02:15:00.000Z',
+      to_ends_at: '2027-01-01T02:15:00.000Z',
+    },
+  });
+});
+
+test('a history line without a user, note or data stays empty rather than inventing them', async () => {
+  const { fieldReportEventRow } = await import('../src/services/fieldReportEvents.js');
+  const row = fieldReportEventRow({ reportId: 3, action: 'shown', at: '2026-11-20T06:30:00Z' });
+  assert.equal(row.by_id, null);
+  assert.equal(row.by_name, null);
+  assert.equal(row.note, null);
+  assert.equal(row.data, null);
+  assert.equal(row.at.toISOString(), '2026-11-20T06:30:00.000Z');
+});
+
+test('an unknown action is refused, so a typo can never write a line the timeline cannot read', async () => {
+  const { fieldReportEventRow, FIELD_REPORT_EVENT_ACTIONS } = await import(
+    '../src/services/fieldReportEvents.js'
+  );
+  assert.throws(() => fieldReportEventRow({ reportId: 1, action: 'extend' }), /Unknown/);
+  for (const action of ['reported', 'installed', 'extended', 'decommissioned', 'updated']) {
+    assert.ok(FIELD_REPORT_EVENT_ACTIONS.includes(action));
+  }
+  for (const action of ['restored', 'replaced', 'repaired', 'cancelled', 'hidden', 'shown']) {
+    assert.ok(FIELD_REPORT_EVENT_ACTIONS.includes(action));
+  }
+});

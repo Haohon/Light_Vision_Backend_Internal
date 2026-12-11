@@ -268,6 +268,58 @@ export async function generateNightOperationDailyForDate(
       WHERE k.key IS NOT NULL
       ORDER BY k.key, n.identity_key
     ),
+    /*
+     * A node's heartbeats in the legacy table, matched by plain equality on its
+     * keys (7 Dec 2026). The same rule as before -- a heartbeat whose node_id is
+     * the node's node_id or eui64, or for a gateway lantern its otbr_id, or
+     * whose otbr_id is that gateway's -- but no longer one OR condition per
+     * pair of rows, which Postgres can only test by comparing every node with
+     * every heartbeat of the night (~38k x ~160k): the morning passes took
+     * ~1 h 50 m each on that alone. A pair matched twice still counts once.
+     */
+    legacy_node_keys AS (
+      SELECT DISTINCT n.identity_key, k.key, k.on_otbr
+      FROM nodes n
+      CROSS JOIN LATERAL (VALUES
+        (upper(coalesce(n.node_id, '')), false),
+        (upper(coalesce(n.eui64, '')), false),
+        (CASE WHEN n.node_class = 'node-otbr' THEN upper(coalesce(n.otbr_id, '')) END, false),
+        (CASE WHEN n.node_class = 'node-otbr' THEN upper(coalesce(n.otbr_id, '')) END, true)
+      ) AS k(key, on_otbr)
+      WHERE k.key IS NOT NULL
+    ),
+    legacy_night_heartbeats AS MATERIALIZED (
+      SELECT
+        h.id,
+        upper(coalesce(h.node_id, '')) AS node_key,
+        upper(coalesce(h.otbr_id, '')) AS otbr_key,
+        h.created_at,
+        h.ack_code,
+        h.vrms,
+        h.irms,
+        h.pwr,
+        h.pf,
+        h.dim_ctrl,
+        h.ac_status,
+        h.dc_status,
+        h.gps_timefix,
+        h.zcd,
+        h.vsensor
+      FROM heartbeats h
+      WHERE h.created_at >= :from
+        AND h.created_at <= :to
+    ),
+    legacy_pairs AS (
+      SELECT k.identity_key, h.id
+      FROM legacy_node_keys k
+      JOIN legacy_night_heartbeats h ON h.node_key = k.key
+      WHERE NOT k.on_otbr
+      UNION
+      SELECT k.identity_key, h.id
+      FROM legacy_node_keys k
+      JOIN legacy_night_heartbeats h ON h.otbr_key = k.key
+      WHERE k.on_otbr
+    ),
     legacy_heartbeat_source AS (
       SELECT
         n.identity_key,
@@ -287,20 +339,9 @@ export async function generateNightOperationDailyForDate(
         NULL::text AS selmos_final_status,
         n.expected_state_snapshot,
         n.expected_pwm_snapshot
-      FROM nodes n
-      JOIN heartbeats h
-        ON h.created_at >= :from
-       AND h.created_at <= :to
-       AND (
-          upper(coalesce(h.node_id, '')) = upper(coalesce(n.node_id, '')) OR
-          upper(coalesce(h.node_id, '')) = upper(coalesce(n.eui64, '')) OR
-          (
-            n.node_class = 'node-otbr' AND (
-              upper(coalesce(h.node_id, '')) = upper(coalesce(n.otbr_id, '')) OR
-              upper(coalesce(h.otbr_id, '')) = upper(coalesce(n.otbr_id, ''))
-            )
-          )
-       )
+      FROM legacy_pairs p
+      JOIN nodes n ON n.identity_key = p.identity_key
+      JOIN legacy_night_heartbeats h ON h.id = p.id
 
       UNION ALL
 

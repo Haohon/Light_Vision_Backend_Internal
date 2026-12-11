@@ -38,16 +38,3 @@ const OtaJob = sequelize.define(
 );
 
 export default OtaJob;
-
-/*import mongoose from 'mongoose';
-
-const OtaJob = new mongoose.Schema({
-  fw_id: String,
-  targets: [String], // node IDs or group IDs
-  rollout: { percent: Number, group_id: String },
-  progress: { success: [String], fail: [String], pending: [String] },
-  status: { type: String, enum: ['created','running','completed','failed'], default: 'created' }
-}, { timestamps: true });
-
-export default mongoose.model('OtaJob', OtaJob);
-*/

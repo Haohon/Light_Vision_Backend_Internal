@@ -34,15 +34,3 @@ const NetworkEvent = sequelize.define(
 );
 
 export default NetworkEvent;
-
-/*import mongoose from 'mongoose';
-
-const NetworkEvent = new mongoose.Schema({
-  node_id: String,
-  type: String,      // join_success, parent_change, detach, retry, etc
-  details: mongoose.Schema.Types.Mixed,
-  ts: { type: Date, default: Date.now }
-}, { timestamps: true });
-
-export default mongoose.model('NetworkEvent', NetworkEvent);
-*/

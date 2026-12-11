@@ -1,0 +1,3 @@
+services:
+  s5-api:
+    image: s5_staging-s5-api:hist-carry-20261127

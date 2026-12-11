@@ -519,19 +519,61 @@ async function withFreshOverviewOverlay(
   entry.usedAt = nowMs;
   entry.snapshot = snapshot;
   entry.hideDiagnostics = hideDiagnostics;
-  if (isOverlayCurrent(entry, snapshot, currentOverlayRevisions(), nowMs)) return entry.value;
-  if (entry.value && nowMs - entry.at < OVERVIEW_FRESH_OVERLAY_SERVE_STALE_MS) {
+  const revisions = currentOverlayRevisions();
+  const mode = overlayServeMode(entry, snapshot, revisions, nowMs);
+  if (mode === 'current') return entry.value;
+  if (mode === 'stale') {
     refreshFreshOverlay(entry).catch(() => {});
     return entry.value;
   }
-  return refreshFreshOverlay(entry);
+  return refreshFreshOverlay(entry, { reportRevision: revisions.reportRevision });
+}
+
+/*
+ * How a request is answered from a view's overlay entry:
+ *   current  as it is
+ *   stale    from it at once, rebuilt behind the response
+ *   rebuild  only after a rebuild: there is none yet, it is too old, or a
+ *            field report was written since it was built.
+ * The last (user, 23 Nov 2026: "show on map and hide is not working"): the
+ * browser asks again the moment the operator clicks; answered from the old
+ * overlay, the lantern stayed as it was until the next minute's poll, so the
+ * button looked dead and was pressed again and again. Reports change by hand
+ * and rarely: waiting the one rebuild (~1 s) costs nothing.
+ */
+export function overlayServeMode(
+  entry,
+  snapshot,
+  revisions,
+  nowMs,
+  serveStaleMs = OVERVIEW_FRESH_OVERLAY_SERVE_STALE_MS,
+) {
+  if (isOverlayCurrent(entry, snapshot, revisions, nowMs)) return 'current';
+  const reportChanged =
+    Boolean(entry?.revisions) && entry.revisions.reportRevision !== revisions.reportRevision;
+  if (!reportChanged && entry?.value && nowMs - entry.at < serveStaleMs) return 'stale';
+  return 'rebuild';
 }
 
 // One rebuild at a time per view; a failed one keeps the last good overlay.
-function refreshFreshOverlay(entry) {
-  if (entry.refreshing) return entry.refreshing;
+// A caller that needs the reports of `reportRevision` never takes a rebuild
+// that started before them: it waits that one out and builds again.
+function refreshFreshOverlay(entry, { reportRevision = null } = {}) {
+  if (entry.refreshing) {
+    if (reportRevision === null || entry.refreshingReportRevision === reportRevision) {
+      return entry.refreshing;
+    }
+    return entry.refreshing
+      .catch(() => {})
+      .then(() =>
+        entry.revisions?.reportRevision === reportRevision && entry.value
+          ? entry.value
+          : refreshFreshOverlay(entry, { reportRevision }),
+      );
+  }
   const snapshot = entry.snapshot;
   const revisions = currentOverlayRevisions();
+  entry.refreshingReportRevision = revisions.reportRevision;
   const startedAt = Date.now();
   entry.refreshing = buildFreshOverviewOverlay(snapshot, { hideDiagnostics: entry.hideDiagnostics })
     .then((value) => {

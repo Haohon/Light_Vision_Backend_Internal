@@ -89,7 +89,7 @@ test('Node Degraded is a warning on the node, not a fault, and never a ticket ru
   }
 });
 
-test('a lantern fault seen lit clears; dark again it is back; under 5 W never a fault', async () => {
+test('a lantern fault seen lit clears; dark again it is back; under 2 W never a fault', async () => {
   const { reduceStreetlightLifecycle } = await import('../src/services/streetlightRuleEngine.js');
   const dark = judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 8, irms: 0.06 });
   const lit = judge('23:00', 'ON', { lamp_ctrl: 1, power_w: 192.8, irms: 0.807 });
@@ -102,14 +102,21 @@ test('a lantern fault seen lit clears; dark again it is back; under 5 W never a 
     judge('23:30', 'ON', { lamp_ctrl: 1, power_w: 8, irms: 0.06 }),
   );
   assert.equal(heldAgain.active_rule_id, 'R08');
-  // Under 5 W, with or without current: a normal OFF, never R17 (6 Nov).
+  // Under 2 W (5 W until 23 Nov), with or without current: a normal OFF,
+  // never R17 (6 Nov).
   for (const values of [
     { power_w: 1.2, irms: 0.01 },
-    { power_w: 3, irms: 0.06 },
+    { power_w: 1.9, irms: 0.06 },
   ]) {
     const none = reduceStreetlightLifecycle({}, judge('22:00', 'ON', { lamp_ctrl: 1, ...values }));
     assert.equal(none.active_rule_id, null, JSON.stringify(values));
   }
+  // 3 W is a lantern fault since 23 Nov.
+  const low = reduceStreetlightLifecycle(
+    {},
+    judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 3, irms: 0.06 }),
+  );
+  assert.equal(low.active_rule_id, 'R08');
 });
 
 test('a bit reading OK lets the lamp be judged: 1/1/1 lit is normal', () => {

@@ -21,6 +21,7 @@ export const ACCOUNT_ROLES = {
       'schedules.manage',
       'incidents.view',
       'incidents.manage',
+      'fieldreports.create',
       'reports.view',
       'reports.export',
       'account.view',
@@ -41,6 +42,7 @@ export const ACCOUNT_ROLES = {
       'schedules.view',
       'incidents.view',
       'incidents.manage',
+      'fieldreports.create',
       'reports.view',
       'account.view',
       'account.edit',
@@ -71,12 +73,15 @@ export const ACCOUNT_ROLES = {
     id: 'dbkl',
     label: 'DBKL',
     description:
-      'Read-only monitoring and reporting. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
+      'Monitoring and reporting, and can add field reports. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
     // Read-only, like viewer, minus Schedules (2026-10-01, at the user's
     // request). map.diagnostics since 26 Oct (user: DBKL sees all issues).
+    // fieldreports.create since 1 Dec 2026 (user: DBKL can add a field
+    // report); closing, reviewing or hiding one still needs incidents.manage.
     permissions: [
       'map.view',
       'map.diagnostics',
+      'fieldreports.create',
       'statistics.view',
       'assets.view',
       'maintenance.view',
@@ -107,7 +112,9 @@ export const ACCOUNT_ROLES = {
 export const ACCOUNT_PERMISSION_GROUPS = [
   // map.diagnostics: see controller/sensor diagnostics and warnings on the
   // live map. Every role has it except DBKL.
-  { module: 'Live Map', permissions: ['map.view', 'map.diagnostics'] },
+  // fieldreports.create: add a field report from a lantern's Field report tab
+  // (and its photos). Closing, reviewing or hiding one is incidents.manage.
+  { module: 'Live Map', permissions: ['map.view', 'map.diagnostics', 'fieldreports.create'] },
   { module: 'Statistics', permissions: ['statistics.view'] },
   { module: 'Assets', permissions: ['assets.view', 'assets.manage'] },
   { module: 'Maintenance', permissions: ['maintenance.view', 'maintenance.manage'] },

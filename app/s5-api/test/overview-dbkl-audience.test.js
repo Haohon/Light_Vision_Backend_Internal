@@ -82,6 +82,8 @@ test('every role sees the map diagnostics, DBKL included', () => {
   assert.deepEqual(permissionsForRole('dbkl'), [
     'map.view',
     'map.diagnostics',
+    // User, 1 Dec 2026: DBKL can add a field report.
+    'fieldreports.create',
     'statistics.view',
     'assets.view',
     'maintenance.view',

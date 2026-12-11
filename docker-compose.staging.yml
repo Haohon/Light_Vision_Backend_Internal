@@ -23,6 +23,13 @@ services:
     environment:
       # IMPORTANT: staging API must use staging MQTT inside compose network
       # MQTT_BROKER: mqtt:1883
+      # 2026-12-01 switch-over (john): this server polls the gateways and
+      # sends lamp / time-profile commands through the shared broker on .133
+      # (anonymous, port in the address: config/mqtt.js ignores MQTT_PORT,
+      # MQTT_TLS and the credentials). Overrides MQTT_BROKER in s5-api/.env.
+      # Until the next recreate the running API reaches it through the relay
+      # container s5-mqtt-relay-133 (host.docker.internal:1883 -> here).
+      MQTT_BROKER: "192.168.18.133:1884"
       OTA_ALLOW_INSECURE_HTTP_DEV: "true"
       SELMOS_BASE_URL: http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed
       SELMOS_MERGE_ENABLED: "true"
@@ -55,6 +62,18 @@ services:
       SELMOS_RAW_REFRESH_MINUTES: "15"
       SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS: "8000"
       SELMOS_RAW_FAILURE_BACKOFF_CAP_MINUTES: "1440"
+      # --- real-time heartbeats (2026-11-30, iotserver01 / 192.168.18.129) ---
+      # Live readings come from the ingestion Kafka on 192.168.18.133
+      # (gateways -> .133 MQTT -> .133 Kafka, topic s5.telemetry.heartbeat.v1),
+      # not from the local lightvision-kafka. That broker advertises
+      # 192.168.18.133:19092, so the API connects to it directly; no relay.
+      KAFKA_INGESTION_BROKER: "192.168.18.133:19092"
+      # Must NOT be s5-api-canonical-heartbeat-v1: that group on .133 belongs to
+      # the old server (192.168.18.253). Two servers in one group split the 12
+      # partitions and each sees only part of the heartbeats. This is the group
+      # this server already uses, so its committed offsets carry on (no replay,
+      # no gap). Do not copy these two lines to .253.
+      KAFKA_CANONICAL_GROUP_ID: "s5-api-canonical-heartbeat-v2-john"
 
   # The API's front door (16 Nov 2026): nginx -> 127.0.0.1:8181 -> here ->
   # whichever s5-api copy is accepting connections (only the one holding the
@@ -80,7 +99,12 @@ services:
     networks:
       - default
 
+  # V1 site retired 2026-12-03 (user): the website is LightVision (/v2/).
+  # Starts only with `--profile v1`; its source was removed from app/s5-web
+  # (archive: /home/iotserver01/backups/cleanup-20261203/s5-web-v1-source.tgz).
   s5-web:
+    profiles: ["v1"]
+    build: !reset null
     ports:
       - "127.0.0.1:4100:4000"
     volumes:
@@ -101,10 +125,10 @@ services:
   kafka:
     ports:
       #- "100.110.141.31:19092:9092"
-      - "192.168.18.253:9092:9092"
+      - "${S5_LAN_IP:-192.168.18.253}:9092:9092"
     environment:
       #KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://kafka:29092,PLAINTEXT_EXTERNAL://100.110.141.31:19092,CONTROLLER://kafka:9093"
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://192.168.18.253:9092,CONTROLLER://kafka:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://${S5_LAN_IP:-192.168.18.253}:9092,CONTROLLER://kafka:9093"
 
   # NEW: staging MQTT broker
 #   mqtt:

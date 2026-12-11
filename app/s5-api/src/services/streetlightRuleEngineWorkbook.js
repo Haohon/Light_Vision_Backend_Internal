@@ -104,7 +104,7 @@ export const WORKBOOK_CONFIG = Object.freeze({
   fieldThresholds: true,
   // Lit from 21 W since 11 Nov 2026 (user: "maximum threshold is 20, now we
   // made it 21"); from 20 W on 6 Nov (D14A told ON at 15.9-16.9 W shown ON),
-  // 15 W before. 5 to under 21 W is a lantern fault or a normal OFF, never
+  // 15 W before. Under 21 W is a lantern fault or a normal OFF, never
   // lit, so the lit line meets the lamp-fault clear line.
   lampDarkMaxExclusive: 21,
   lampClearMinExclusive: 21,
@@ -155,10 +155,16 @@ export const WORKBOOK_CONFIG = Object.freeze({
    * 0.04-0.2 A -- is a normal OFF, never a fault. The band was 5 to under 20 W
    * ("lantern fault is power between 5 to 20"); 6 to under 21 W on 11 Nov
    * 2026 (user: "from 5 for minimum to 6", maximum "20 ... to 21"); back to
-   * 5 to under 21 W since 12 Nov 2026 (user: "change back to 5 to 21").
+   * 5 to under 21 W since 12 Nov 2026 (user: "change back to 5 to 21");
+   * 2 to under 21 W since 23 Nov 2026 (tester, approved by the user: "if <2W
+   * then clear the fault. Only apply for lantern fault"). A dead lamp on a
+   * closed relay draws 3-11 W and dipped under 5 W a few times a night, which
+   * ended its fault and raised it again on the next reading (A0A4, 22 Nov: 6
+   * breaks; 412 of that night's 435 lantern fault ends were 2-5 W readings).
+   * A node with its relay open draws about 1.4 W, so only under 2 W is off.
    */
   deviceFaultLayers: true,
-  lanternFaultPowerMin: 5, // min_lantern_fault_threshold, inclusive
+  lanternFaultPowerMin: 2, // min_lantern_fault_threshold, inclusive
   // max_lantern_fault_threshold, exclusive: a fault is raised under 21 W.
   lanternFaultPowerMaxExclusive: 21,
   /*
@@ -731,7 +737,7 @@ export function deviceFaultLayerOf(signals = {}, command = null, suppliedConfig 
       currentInWindow
     )
       return 'LANTERN';
-    // Under the band's bottom (5 W) at any current is a normal OFF -- and, only
+    // Under the band's bottom (2 W) at any current is a normal OFF -- and, only
     // while lanternFaultChecksCurrent is on, the band's power at a current
     // outside 0.04-0.2 A too (user, 5 Nov; the current is ignored since
     // 12 Nov). No 'NODE' layer since 6 Nov: R17 is not raised.

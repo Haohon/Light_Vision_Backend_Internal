@@ -2,6 +2,12 @@ import { Op, QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 import LanternFieldReport from '../models/LanternFieldReport.js';
 import LanternFieldReportPhoto from '../models/LanternFieldReportPhoto.js';
+import { hasAccountPermission } from '../config/accountPermissions.js';
+import {
+  eventsByReport,
+  fieldReportEventRow,
+  recordFieldReportEvent,
+} from '../services/fieldReportEvents.js';
 import {
   chooseLifecyclePeriod,
   extendedLifecycleEnd,
@@ -126,7 +132,7 @@ function sendError(res, next, error) {
   return next(error);
 }
 
-function serializeReport(report, photos = []) {
+function serializeReport(report, photos = [], events = []) {
   const row = typeof report.toJSON === 'function' ? report.toJSON() : report;
   return {
     id: row.id,
@@ -171,7 +177,29 @@ function serializeReport(report, photos = []) {
       uploaded_by_name: photo.uploaded_by_name,
       uploaded_at: photo.created_at || photo.createdAt,
     })),
+    // Its history, oldest first (fieldReportEvents.js). Empty for a report
+    // written before the history was kept (23 Nov 2026).
+    events,
   };
+}
+
+// The report as the browser sees it after a write: its photos and history.
+async function serializeWithDetails(report) {
+  const [photos, events] = await Promise.all([
+    photosByReport([report.id]),
+    eventsByReport([report.id]),
+  ]);
+  return serializeReport(report, photos.get(report.id), events.get(report.id));
+}
+
+// Saves a report change and its history line together: neither without the other.
+async function updateWithEvent(report, fields, event) {
+  await sequelize.transaction(async (transaction) => {
+    await report.update(fields, { transaction });
+    await recordFieldReportEvent(fieldReportEventRow({ reportId: report.id, ...event }), {
+      transaction,
+    });
+  });
 }
 
 async function photosByReport(reportIds) {
@@ -228,9 +256,12 @@ export async function listFieldReports(req, res, next) {
       order: [['created_at', 'DESC']],
       limit,
     });
-    const photos = await photosByReport(reports.map((report) => report.id));
+    const ids = reports.map((report) => report.id);
+    const [photos, events] = await Promise.all([photosByReport(ids), eventsByReport(ids)]);
     return res.json({
-      rows: reports.map((report) => serializeReport(report, photos.get(report.id))),
+      rows: reports.map((report) =>
+        serializeReport(report, photos.get(report.id), events.get(report.id)),
+      ),
     });
   } catch (error) {
     return sendError(res, next, error);
@@ -241,8 +272,7 @@ export async function getFieldReport(req, res, next) {
   try {
     const report = await LanternFieldReport.findByPk(req.params.id);
     if (!report) throw httpError(404, 'Report not found');
-    const photos = await photosByReport([report.id]);
-    return res.json(serializeReport(report, photos.get(report.id)));
+    return res.json(await serializeWithDetails(report));
   } catch (error) {
     return sendError(res, next, error);
   }
@@ -302,30 +332,54 @@ export async function createFieldReport(req, res, next) {
       if (lifecycle.error) throw httpError(400, lifecycle.error);
     }
     try {
-      const report = await LanternFieldReport.create({
-        identity_key: identityKey,
-        lantern_id: text(body.lantern_id, 64),
-        node_id: nodeId,
-        eui64,
-        pole_id: usablePoleId(selmos?.pole_id) || usablePoleId(body.pole_id),
-        parlimen: text(selmos?.parliament) || text(body.parlimen),
-        group_id: text(body.group_id),
-        jalan: text(selmos?.street_code) || text(body.jalan),
-        lat: finiteOrNull(body.lat) ?? finiteOrNull(selmos?.lat),
-        lng: finiteOrNull(body.lng) ?? finiteOrNull(selmos?.lon),
-        problem_type: problemType,
-        note: text(body.note, 2000),
-        found_at: foundAt,
-        lifecycle_days: lifecycle.days,
-        lifecycle_ends_at: lifecycle.endsAt,
-        status: 'open',
-        reported_by_id: req.accountUser?.id || null,
-        reported_by_name: actorName(req.accountUser),
-        // A "Newly installed" record is saved already closed (see above).
-        ...(installation ? installation.fields : {}),
+      const note = text(body.note, 2000);
+      const report = await sequelize.transaction(async (transaction) => {
+        const created = await LanternFieldReport.create(
+          {
+            identity_key: identityKey,
+            lantern_id: text(body.lantern_id, 64),
+            node_id: nodeId,
+            eui64,
+            pole_id: usablePoleId(selmos?.pole_id) || usablePoleId(body.pole_id),
+            parlimen: text(selmos?.parliament) || text(body.parlimen),
+            group_id: text(body.group_id),
+            jalan: text(selmos?.street_code) || text(body.jalan),
+            lat: finiteOrNull(body.lat) ?? finiteOrNull(selmos?.lat),
+            lng: finiteOrNull(body.lng) ?? finiteOrNull(selmos?.lon),
+            problem_type: problemType,
+            note,
+            found_at: foundAt,
+            lifecycle_days: lifecycle.days,
+            lifecycle_ends_at: lifecycle.endsAt,
+            status: 'open',
+            reported_by_id: req.accountUser?.id || null,
+            reported_by_name: actorName(req.accountUser),
+            // A "Newly installed" record is saved already closed (see above).
+            ...(installation ? installation.fields : {}),
+          },
+          { transaction },
+        );
+        await recordFieldReportEvent(
+          fieldReportEventRow({
+            reportId: created.id,
+            action: isInstallation ? 'installed' : 'reported',
+            at: created.created_at || created.createdAt || new Date(),
+            user: req.accountUser,
+            note,
+            data: {
+              problem_type: problemType,
+              found_at: foundAt,
+              lifecycle_days: lifecycle.days,
+              lifecycle_ends_at: lifecycle.endsAt,
+              replacement_node_id: installation?.fields.replacement_node_id ?? null,
+            },
+          }),
+          { transaction },
+        );
+        return created;
       });
       invalidateFieldReportCache();
-      return res.status(201).json(serializeReport(report));
+      return res.status(201).json(await serializeWithDetails(report));
     } catch (error) {
       if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
       const existing = await LanternFieldReport.findOne({
@@ -353,16 +407,20 @@ export async function closeFieldReport(req, res, next) {
     if (!report) throw httpError(404, 'Report not found');
     if (report.status !== 'open') throw httpError(409, 'This report is already closed');
 
-    await report.update({
-      status: outcome,
-      close_note: note,
-      closed_at: new Date(),
-      closed_by_id: req.accountUser?.id || null,
-      closed_by_name: actorName(req.accountUser),
-    });
+    const now = new Date();
+    await updateWithEvent(
+      report,
+      {
+        status: outcome,
+        close_note: note,
+        closed_at: now,
+        closed_by_id: req.accountUser?.id || null,
+        closed_by_name: actorName(req.accountUser),
+      },
+      { action: outcome, at: now, user: req.accountUser, note },
+    );
     invalidateFieldReportCache();
-    const photos = await photosByReport([report.id]);
-    return res.json(serializeReport(report, photos.get(report.id)));
+    return res.json(await serializeWithDetails(report));
   } catch (error) {
     return sendError(res, next, error);
   }
@@ -410,6 +468,8 @@ export async function updateFieldReportLifecycle(req, res, next) {
       closed_by_name: actorName(req.accountUser),
       close_note: note,
     };
+    // The history line every answer below writes with its change.
+    const event = { at: now, user: req.accountUser, note };
     if (action === 'extend') {
       if (!REVIEWED_REPORT_TYPES.includes(report.problem_type)) {
         throw httpError(
@@ -419,35 +479,52 @@ export async function updateFieldReportLifecycle(req, res, next) {
       }
       const { days, error } = validatePeriodDays(report.problem_type, req.body?.days);
       if (error) throw httpError(400, error);
-      await report.update({
-        ...by,
-        lifecycle_action: 'extended',
-        lifecycle_days: days,
-        lifecycle_ends_at: extendedLifecycleEnd(report, days, now.getTime()),
-        extended_count: Number(report.extended_count || 0) + 1,
-      });
+      const endsAt = extendedLifecycleEnd(report, days, now.getTime());
+      await updateWithEvent(
+        report,
+        {
+          ...by,
+          lifecycle_action: 'extended',
+          lifecycle_days: days,
+          lifecycle_ends_at: endsAt,
+          extended_count: Number(report.extended_count || 0) + 1,
+        },
+        {
+          ...event,
+          action: 'extended',
+          data: { days, from_ends_at: report.lifecycle_ends_at, to_ends_at: endsAt },
+        },
+      );
     } else if (action === 'decommission') {
       if (report.problem_type === 'decommissioned')
         throw httpError(409, 'This lantern is already decommissioned');
-      await report.update({
-        ...by,
-        lifecycle_action: 'decommissioned',
-        previous_problem_type: report.problem_type,
-        problem_type: 'decommissioned',
-        lifecycle_days: null,
-        lifecycle_ends_at: null,
-      });
+      await updateWithEvent(
+        report,
+        {
+          ...by,
+          lifecycle_action: 'decommissioned',
+          previous_problem_type: report.problem_type,
+          problem_type: 'decommissioned',
+          lifecycle_days: null,
+          lifecycle_ends_at: null,
+        },
+        { ...event, action: 'decommissioned', data: { from_type: report.problem_type } },
+      );
     } else if (action === 'restore') {
       const status = String(req.body?.status || 'in_service')
         .trim()
         .toLowerCase();
       if (status === 'in_service') {
-        await report.update({
-          ...by,
-          ...closedBy,
-          lifecycle_action: 'restored',
-          status: 'restored',
-        });
+        await updateWithEvent(
+          report,
+          {
+            ...by,
+            ...closedBy,
+            lifecycle_action: 'restored',
+            status: 'restored',
+          },
+          { ...event, action: 'restored', data: { from_type: report.problem_type } },
+        );
       } else {
         if (
           !LIFECYCLE_REPORT_TYPES.includes(status) ||
@@ -464,32 +541,53 @@ export async function updateFieldReportLifecycle(req, res, next) {
           const days = currentPeriodDays(status);
           lifecycle = { days, endsAt: lifecycleEndFor(now, days) };
         }
-        await report.update({
-          ...by,
-          lifecycle_action: 'updated',
-          previous_problem_type: report.problem_type,
-          problem_type: status,
-          lifecycle_days: lifecycle.days,
-          lifecycle_ends_at: lifecycle.endsAt,
-          extended_count: 0,
-        });
+        await updateWithEvent(
+          report,
+          {
+            ...by,
+            lifecycle_action: 'updated',
+            previous_problem_type: report.problem_type,
+            problem_type: status,
+            lifecycle_days: lifecycle.days,
+            lifecycle_ends_at: lifecycle.endsAt,
+            extended_count: 0,
+          },
+          {
+            ...event,
+            action: 'updated',
+            data: {
+              from_type: report.problem_type,
+              to_type: status,
+              days: lifecycle.days,
+              to_ends_at: lifecycle.endsAt,
+            },
+          },
+        );
       }
     } else if (action === 'replace') {
       const replacement = normalizeFieldReportIdentity(text(req.body?.replacement_node_id, 64));
-      await report.update({
-        ...by,
-        ...closedBy,
-        lifecycle_action: 'replaced',
-        status: 'replaced',
-        replacement_node_id:
-          replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null,
-      });
+      const replacementNodeId =
+        replacement && !['DEFAULT', 'NULL', '-'].includes(replacement) ? replacement : null;
+      await updateWithEvent(
+        report,
+        {
+          ...by,
+          ...closedBy,
+          lifecycle_action: 'replaced',
+          status: 'replaced',
+          replacement_node_id: replacementNodeId,
+        },
+        {
+          ...event,
+          action: 'replaced',
+          data: { from_type: report.problem_type, replacement_node_id: replacementNodeId },
+        },
+      );
     } else {
       throw httpError(400, 'Choose restore, extend, decommission or replace');
     }
     invalidateFieldReportCache();
-    const photos = await photosByReport([report.id]);
-    return res.json(serializeReport(report, photos.get(report.id)));
+    return res.json(await serializeWithDetails(report));
   } catch (error) {
     return sendError(res, next, error);
   }
@@ -508,18 +606,20 @@ export async function setFieldReportMapVisibility(req, res, next) {
     if (report.status !== 'open' || report.problem_type !== 'decommissioned') {
       throw httpError(409, 'Only a decommissioned lantern can be hidden from the map');
     }
-    await report.update(
+    const now = new Date();
+    await updateWithEvent(
+      report,
       req.body.hidden
         ? {
             hidden_from_map: true,
-            hidden_at: new Date(),
+            hidden_at: now,
             hidden_by_name: actorName(req.accountUser),
           }
         : { hidden_from_map: false, hidden_at: null, hidden_by_name: null },
+      { action: req.body.hidden ? 'hidden' : 'shown', at: now, user: req.accountUser },
     );
     invalidateFieldReportCache();
-    const photos = await photosByReport([report.id]);
-    return res.json(serializeReport(report, photos.get(report.id)));
+    return res.json(await serializeWithDetails(report));
   } catch (error) {
     return sendError(res, next, error);
   }
@@ -535,6 +635,10 @@ export async function addFieldReportPhoto(req, res, next) {
       .trim()
       .toLowerCase();
     if (!PHOTO_KINDS.has(kind)) throw httpError(400, 'Unknown photo kind');
+    // An account that can only add reports adds the photos of what was found;
+    // the repair and review photos go with closing and reviewing.
+    if (kind !== 'report' && !hasAccountPermission(req.accountUser, 'incidents.manage'))
+      throw httpError(403, 'Only the photos of what was found can be added');
 
     const raw = String(req.body?.data || '');
     const match = raw.match(/^data:([a-z/+-]+);base64,(.*)$/i);

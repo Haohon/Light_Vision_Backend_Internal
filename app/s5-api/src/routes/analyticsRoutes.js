@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { lanternIncidents } from '../controllers/analytics/lanternIncidents.js';
 import { sharedJsonResponse } from '../utils/sharedJsonResponse.js';
+import { wantsNightLanternMap } from '../controllers/analytics/nightOperation.js';
 import { heavyAnalyticsLane as heavy, nightSummaryLane } from '../utils/requestLane.js';
 import {
   dashboardSummary,
@@ -91,9 +92,14 @@ r.get('/group-power-projection', heavy(groupPowerProjection));
  * queued behind the 20-30 s dashboard reports (3 Nov).
  */
 const NIGHT_SUMMARY_STALE_MS = 6 * 60 * 60_000;
+// The Analytic map's slim rows (lanterns=map, 7 Dec 2026) are served stale as
+// well: the full 48 MB answer is the only one built on the request.
 const nightSummaryRoute = sharedJsonResponse(nightSummaryLane(nightOperationSummary), {
   ttlMs: 60_000,
-  staleMs: (req) => (wantsNightLanterns(req.query || {}) ? 0 : NIGHT_SUMMARY_STALE_MS),
+  staleMs: (req) =>
+    wantsNightLanterns(req.query || {}) && !wantsNightLanternMap(req.query || {})
+      ? 0
+      : NIGHT_SUMMARY_STALE_MS,
 });
 r.get('/night-operation-summary', nightSummaryRoute);
 
@@ -105,18 +111,19 @@ r.get('/night-operation-summary', nightSummaryRoute);
  * URLSearchParams: the area first, spaces as '+'), since the cache is keyed
  * on them.
  */
-const nightSummaryWarmQuery = (parlimen = '') => ({
+const nightSummaryWarmQuery = (parlimen = '', lanterns = '0') => ({
   ...(parlimen ? { parlimen } : {}),
-  lanterns: '0',
+  lanterns,
 });
-const nightSummaryWarmUrl = (parlimen = '') =>
-  `/api/analytics/night-operation-summary?${new URLSearchParams(nightSummaryWarmQuery(parlimen))}`;
-export function warmNightSummary(parlimen = '') {
-  const url = nightSummaryWarmUrl(parlimen);
+const nightSummaryWarmUrl = (parlimen = '', lanterns = '0') =>
+  `/api/analytics/night-operation-summary?${new URLSearchParams(nightSummaryWarmQuery(parlimen, lanterns))}`;
+// `lanterns` '0' for the Statistics overview, 'map' for the Analytic map.
+export function warmNightSummary(parlimen = '', lanterns = '0') {
+  const url = nightSummaryWarmUrl(parlimen, lanterns);
   const req = {
     originalUrl: url,
     url,
-    query: nightSummaryWarmQuery(parlimen),
+    query: nightSummaryWarmQuery(parlimen, lanterns),
     headers: {},
     on() {},
   };
@@ -178,22 +185,35 @@ export function startNightSummaryWarmup({
   everyMs = 5 * 60_000,
   areasFirstDelayMs = 15 * 60_000,
   areasEveryMs = 15 * 60_000,
+  mapFirstDelayMs = 5 * 60_000,
+  mapEveryMs = 15 * 60_000,
 } = {}) {
   const warmCity = () => warmNightSummary();
   const first = setTimeout(warmCity, firstDelayMs);
   const timer = setInterval(warmCity, everyMs);
+  // The Analytic map's night (lanterns=map, 7 Dec 2026): a first visit to the
+  // page opened on a 48 MB build (7-25 s); from the cache it is ~1 s. Every
+  // 15 min, not 5: each build reads all the night's rows. Not in the start-up
+  // rush either (see the areas below).
+  const warmMap = () => warmNightSummary('', 'map');
+  const firstMap = setTimeout(warmMap, mapFirstDelayMs);
+  const mapTimer = setInterval(warmMap, mapEveryMs);
   // Well after start-up, not in its rush: a restart empties every cache and
   // the overview, Historical, ruleset and late power ON rebuilds all read the
   // disk at once. On 4 Nov they saturated it (load 102 at 11:11) and the API
   // froze from 11:04 to 11:14. Until a first pass an area click builds its own.
   const firstAreas = setTimeout(warmAreaNightSummaries, areasFirstDelayMs);
   const areaTimer = setInterval(warmAreaNightSummaries, areasEveryMs);
-  [first, timer, firstAreas, areaTimer].forEach((handle) => handle.unref?.());
+  [first, timer, firstAreas, areaTimer, firstMap, mapTimer].forEach((handle) =>
+    handle.unref?.(),
+  );
   return () => {
     clearTimeout(first);
     clearInterval(timer);
     clearTimeout(firstAreas);
     clearInterval(areaTimer);
+    clearTimeout(firstMap);
+    clearInterval(mapTimer);
   };
 }
 r.get('/night-operation-dates', nightOperationDates);

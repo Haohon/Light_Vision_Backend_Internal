@@ -5,7 +5,6 @@ import express from 'express';
 import compression from 'compression';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import pinoHttp from 'pino-http';
 import cors from 'cors';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -139,6 +138,7 @@ import './models/LanternState.js';
 import './models/LanternStateTransition.js';
 import './models/SystemSetting.js';
 import './models/LanternFieldReportPhoto.js';
+import './models/LanternFieldReportEvent.js';
 import './models/MaintenanceCrew.js';
 import './models/MaintenanceCrewMember.js';
 import './models/MaintenanceTicket.js';
@@ -484,32 +484,21 @@ app.use(
   }),
 );
 
-app.use((req, res, next) => {
-  if (!shouldSkipRequestLog(req)) {
-    console.log(`[REQ] ${req.method} ${req.path}`);
-  }
-
-  next();
-});
+// One log line per request (8 Dec 2026, user: "Clear out ... the duplicate
+// loggers"). Every request was logged three times: a "[REQ]" console line,
+// this morgan line and a pino-http line. The pino-http line carried every
+// request and response header and was 56% of all log text; the log folder had
+// reached 850 MB. This line keeps what those had that was worth reading: the
+// method, address, status, size, time, and the caller's address (nginx sets
+// x-real-ip).
+const REQUEST_LOG_FORMAT =
+  ':method :url :status :res[content-length] - :response-time ms from :req[x-real-ip]';
 
 app.use(
-  morgan('tiny', {
+  morgan(REQUEST_LOG_FORMAT, {
     skip: shouldSkipRequestLog,
     stream: {
       write: (message) => log.info({ source: 'morgan' }, message.trim()),
-    },
-  }),
-);
-
-app.use(
-  pinoHttp({
-    logger: log,
-    autoLogging: {
-      ignore: shouldSkipRequestLog,
-    },
-    redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]'],
-      censor: '[redacted]',
     },
   }),
 );
@@ -618,17 +607,6 @@ app.use('/api/commissioning', commissioningRoutes);
  */
 app.get('/api/lantern-light-overview', lanternOverview);
 app.get('/api/lantern-overview', lanternOverview);
-
-/**
- * JSON test endpoint
- */
-app.post('/test-json', (req, res) => {
-  console.log('Received JSON:', req.body);
-  res.json({
-    ok: true,
-    body: req.body,
-  });
-});
 
 /**
  * Error handler
