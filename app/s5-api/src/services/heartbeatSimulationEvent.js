@@ -27,7 +27,6 @@
 export const SIMULATION_GATEWAY_ID = 's3-gw-sim';
 export const SIMULATION_TOPIC_FAMILY = 'heartbeat_simulator';
 export const SIMULATION_NODE_CLASSES = Object.freeze(['node-zigbee', 'node-ftd']);
-export const SIMULATION_ACK_CODES = Object.freeze(['H1', 'H2', 'H3', 'H4', 'E1', 'E2', 'E3', 'E4']);
 // How far back a simulated reading may be dated. Enough to test the stale
 // gates (300 s for canonical, 3 h for SELMOS) without inventing old history.
 export const SIMULATION_MAX_AGE_SECONDS = 6 * 60 * 60;

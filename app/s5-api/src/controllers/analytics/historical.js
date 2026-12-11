@@ -2172,23 +2172,6 @@ export function startHistoricalStoreFill({
   };
 }
 
-// For the store check script: build a night with or without the kept copy.
-export const loadHistoricalNightForCheck = (opDate, options) =>
-  loadHistoricalNight(opDate, options);
-export const classifyHistoricalNightHourForCheck = (...args) =>
-  classifyHistoricalNightHour(...args);
-export const historicalHourRowsForCheck = async (calendarDate, hour) => {
-  const ctx = getHistoricalV2HourContext(calendarDate, hour, new Date());
-  const live = (
-    await historicalV2EventsOutcomeRows(ctx.hourStart, ctx.snapshotAt, {
-      includeLocations: true,
-      carryStanding: true,
-    })
-  ).map(slimHourRow);
-  await keptOrBuiltHourRows(ctx, ctx.snapshotAt);
-  return { ctx, live, logic: HISTORICAL_HOUR_ROWS_STORE_LOGIC };
-};
-
 // One hour of a night, for the scope: counts, and each lantern when asked.
 // A 15- or 30-minute window (historicalSubHourWindow) brings its own faults,
 // readings and controller outputs; an hour reads the night's.

@@ -13,7 +13,6 @@ import InventoryPole from './InventoryPole.js';
 import InventoryAsset from './InventoryAsset.js';
 import LanternModel from './LanternModel.js';
 import KwhReport from './KwhReport.js';
-import NetworkEvent from './NetworkEvent.js';
 import OtaJob from './OtaJob.js';
 import OTBR from './OTBR.js';
 import Profile from './Profile.js';
@@ -71,7 +70,6 @@ export {
   InventoryAsset,
   LanternModel,
   KwhReport,
-  NetworkEvent,
   OtaJob,
   OTBR,
   Profile,

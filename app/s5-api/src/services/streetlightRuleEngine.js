@@ -62,8 +62,6 @@ export const isCurrentRuleset = (version) => String(version || '') === RULESET_V
 
 export const RULE_ENGINE_VERSION = RULESET_VERSION;
 export const RULE_CATALOG = WORKBOOK_RULE_CATALOG;
-export const RULE_ENGINE_CONFIG = WORKBOOK_CONFIG;
-
 // The rules that say the lantern itself is at fault: the lamp or driver
 // (R08 / R09) -- the Rule Matrix's "Lantern Fault" and nothing else. A control
 // stuck ON (R18) is the controller's (Node Degraded), not the lantern's (user,

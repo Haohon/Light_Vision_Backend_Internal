@@ -617,14 +617,6 @@ export function getLatestHeartbeats() {
   return snapshot;
 }
 
-export function getLatestKwhReports() {
-  return latestKwhReports;
-}
-
-export function getLatestFindme() {
-  return latestFindme;
-}
-
 // An orderly stop (runtime/shutdown.js, 16 Nov 2026): leave the consumer group
 // at once, so a copy taking over gets the partitions without waiting for
 // Kafka to give up on this one (~30 s).

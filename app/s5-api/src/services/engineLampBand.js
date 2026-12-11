@@ -24,7 +24,6 @@ export const LAMP_LIT_ABOVE_W = WORKBOOK_CONFIG.lampClearMinExclusive;
 // A lantern fault clears only from 50 W; 21 to under 50 W holds it, monitored
 // (user, 18 Nov 2026).
 export const LANTERN_FAULT_CLEAR_W = WORKBOOK_CONFIG.lanternFaultClearPowerMin;
-export const LAMP_DARK_BELOW_A = WORKBOOK_CONFIG.currentDarkMaxExclusive;
 export const LAMP_LIT_ABOVE_A = WORKBOOK_CONFIG.currentLitMinExclusive;
 
 const measured = (value) => {

@@ -144,10 +144,6 @@ export async function computeReplacedRegister(register) {
   return { replaced: pickReplaced(groups, lastHeard), lastHeard };
 }
 
-export async function computeReplacedRegisterKeys(register) {
-  return (await computeReplacedRegister(register)).replaced;
-}
-
 let cache = null; // { at, promise -> { replaced, lastHeard } }
 
 function replacedRegister() {

@@ -44,7 +44,6 @@ import {
 } from './services/nightOperationDailyService.js';
 import { syncSelmosRawTelemetryBatch, syncSelmosStatuses } from './services/selmosSyncService.js';
 import { isSelmosConfigured, isSelmosIngestEnabled } from './services/selmosService.js';
-import { prewarmBasemapTiles } from './services/basemapTileService.js';
 import { startStreetlightV2MqttObserver } from './services/streetlightV2MqttObserver.js';
 import {
   startStreetlightV2KafkaObserver,
@@ -68,7 +67,6 @@ import { startLanternStateScheduler } from './services/lanternStateService.js';
 // Routes
 import deviceRoutes from './routes/deviceRoutes.js';
 import otbrRoutes from './routes/otbrRoutes.js';
-import profileRoutes from './routes/profileRoutes.js';
 import kwhRoutes from './routes/kwhRoutes.js';
 import analyticsRoutes, {
   startNightSummaryWarmup,
@@ -76,18 +74,12 @@ import analyticsRoutes, {
   warmNightSummary,
 } from './routes/analyticsRoutes.js';
 import alertRoutes from './routes/alertRoutes.js';
-import ticketRoutes from './routes/ticketRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import maintenanceRoutes from './routes/maintenanceRoutes.js';
 import { apiQrRoutes, browserQrRoutes } from './routes/qrRoutes.js';
-import otaRoutes from './routes/otaRoutes.js';
-import reportRoutes from './routes/reportRoutes.js';
-import lampControlRoutes from './routes/lampControlRoutes.js';
 import timeProfileRoutes from './routes/timeProfileRoutes.js';
-import groupRoutes from './routes/groupRoutes.js';
 import lanternRoutes from './routes/lanternRoutes.js';
 import selmosRoutes from './routes/selmosRoutes.js';
-import basemapRoutes from './routes/basemapRoutes.js';
 import accountRoutes from './routes/accountRoutes.js';
 import streetlightHealthRoutes from './routes/streetlightHealthRoutes.js';
 import fieldReportRoutes from './routes/fieldReportRoutes.js';
@@ -95,12 +87,6 @@ import settingsRoutes from './routes/settingsRoutes.js';
 import heartbeatSimulationRoutes from './routes/heartbeatSimulationRoutes.js';
 import AccountUser from './models/AccountUser.js';
 import { hashPassword, normalizeUsername } from './utils/accountAuth.js';
-
-// Commissioning routes
-// /api/commission is kept for legacy compatibility.
-// /api/commissioning is the new canonical commissioning API.
-import commissionRoutes from './routes/commissioningRoutes.js';
-import commissioningRoutes from './routes/commissioningRoutes.js';
 
 import {
   expireOverviewSnapshotsForFleetChange,
@@ -552,46 +538,23 @@ app.use('/api', guardWrites());
 // commands included.
 app.use('/api/devices', deviceRoutes);
 
-app.use('/api/otbrs', otbrRoutes); // Compatibility alias for older frontend views
 app.use('/api/otbr', otbrRoutes);
 
-app.use('/api/profiles', profileRoutes);
 app.use('/api/kwh', kwhRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/alerts', alertRoutes);
-app.use('/api/tickets', ticketRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/qr', apiQrRoutes);
 app.use('/qr', browserQrRoutes);
-app.use('/api/ota', otaRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/lamp_control', lampControlRoutes);
 app.use('/api/time_profile', timeProfileRoutes);
-app.use('/api/groups', groupRoutes);
 app.use('/api/lanterns', lanternRoutes);
 app.use('/api/selmos', selmosRoutes);
-app.use('/api/basemap', basemapRoutes);
 app.use('/api/account', accountRoutes);
 app.use('/api/streetlight-health', streetlightHealthRoutes);
 app.use('/api/field-reports', fieldReportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/simulation', heartbeatSimulationRoutes);
-
-/**
- * Commissioning routes
- *
- * Legacy:
- *   /api/commission
- *
- * Canonical new API:
- *   /api/commissioning
- *
- * Keep both for now so existing R5/Raspberry Pi OTBR implementation
- * and existing frontend calls are not broken during migration.
- */
-app.use('/api/commission', commissionRoutes);
-app.use('/api/commissioning', commissioningRoutes);
 
 /**
  * Lantern Overview Compatibility Routes
@@ -1094,11 +1057,6 @@ async function startServer() {
      */
     server.listen(port, '0.0.0.0', () => {
       log.info(`🚀 S5 API + Socket.IO running on port ${port}`);
-      void prewarmBasemapTiles()
-        .then((result) =>
-          console.log(`[basemap] prewarm complete: ${result.warmed}/${result.total} tiles ready`),
-        )
-        .catch((error) => console.warn('[basemap] prewarm failed:', error.message));
     });
     if (standIn) void refreshAfterTakeover();
 

@@ -457,15 +457,6 @@ function noteGateway(gateway, nowMs) {
   if (!(gatewayHeard.get(key) >= nowMs)) gatewayHeard.set(key, nowMs);
 }
 
-export function resetBlackoutClusterState() {
-  recentCuts = [];
-  locks.clear();
-  gatewayHeard.clear();
-  memberIndex = null;
-  memberIndexAt = 0;
-  devicesCache = null;
-}
-
 const isClusterAlertWhere = () => ({ alert_key: { [Op.like]: `${CLUSTER_ALERT_PREFIX}%` } });
 const OPEN = ['active', 'acknowledged'];
 
@@ -945,26 +936,6 @@ async function resolveCluster(alert, { reason, endedMs }) {
   );
   revision += 1;
   memberIndex = null;
-}
-
-/*
- * One-off: record a group the live path missed (rebuildBlackoutGroups.js),
- * through the same creation and ending as a live one. `members` are cuts as
- * recordPowerCut builds them; it ends at `endedMs` for `reason`, with
- * `restoredIds` the members whose mains came back first.
- */
-export async function rebuildPastGroup(
-  members,
-  { endedMs, reason, restoredIds = [], rule = CLUSTER_RULE } = {},
-) {
-  const alert = await createGroup(members, { nowMs: endedMs, rule });
-  if (restoredIds.length) {
-    await alert.update({
-      latest_payload: { ...alert.latest_payload, restored_ids: restoredIds.map(upper) },
-    });
-  }
-  await resolveCluster(alert, { reason, endedMs });
-  return alert;
 }
 
 /* ------------------------------------------------------ entry points -- */

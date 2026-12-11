@@ -4,7 +4,6 @@ import sequelize from '../config/db.js';
 const UNKNOWN_VALUE = '__unknown__';
 const UNGROUPED_VALUE = '__ungrouped__';
 const MAX_PAGE_LIMIT = 100;
-const MAX_EXPORT_LIMIT = 100000;
 // A device's parliament: its own, else its gateway's (models/Device.js). Every
 // query here joins devices d and otbrs o.
 const DEVICE_PARLIMEN_SQL =
@@ -13,13 +12,6 @@ const DEVICE_PARLIMEN_SQL =
 function normalizeString(value) {
   const text = String(value ?? '').trim();
   return text || null;
-}
-
-function normalizeEui64(value) {
-  const cleaned = String(value ?? '')
-    .replace(/[^0-9a-fA-F]/g, '')
-    .toUpperCase();
-  return cleaned || null;
 }
 
 function parsePositiveInt(value, fallback, max) {
@@ -140,35 +132,6 @@ export async function searchFtdDevices(rawFilters = {}) {
     next_cursor: hasMore && lastRow ? lastRow.id : null,
     filters: normalizeFilterSnapshot(rawFilters),
   };
-}
-
-export async function listFtdTargetsForFilter(rawFilters = {}) {
-  const replacements = { limit: MAX_EXPORT_LIMIT };
-  const whereSql = buildFilterWhere(rawFilters, replacements);
-
-  const rows = await sequelize.query(
-    `
-      ${rowSelectSql()}
-      ${whereSql}
-      ORDER BY d.id ASC
-      LIMIT :limit
-    `,
-    {
-      replacements,
-      type: QueryTypes.SELECT,
-    },
-  );
-
-  return rows
-    .map((row) => ({
-      ...row,
-      eui64: normalizeEui64(row.eui64),
-    }))
-    .filter((row) => row.eui64);
-}
-
-export async function getFtdFilterOptions() {
-  return getFtdFilterOptionsFor({});
 }
 
 export async function getFtdFilterOptionsFor(rawFilters = {}) {

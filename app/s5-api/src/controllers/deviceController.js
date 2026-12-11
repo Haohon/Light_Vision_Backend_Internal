@@ -2,9 +2,6 @@
 import { Device, InventoryAsset, LatestHeartbeat } from '../models/index.js';
 import Otbr from '../models/OTBR.js';
 import { z } from 'zod';
-//import { Op } from 'sequelize';
-import fs from 'fs';
-import path from 'path';
 import sequelize from '../config/db.js';
 import {
   publishFTDRegistration,
@@ -356,19 +353,6 @@ export async function getNodeLocations(req, res) {
     res.json(result);
   } catch (err) {
     console.error('Failed to fetch node locations from DB:', err);
-    res.status(500).json({ error: 'Failed to fetch node locations' });
-  }
-}
-
-// Fallback: read node locations from JSON file
-export async function getNodeLocationsFromFile(req, res) {
-  try {
-    const filePath = path.resolve('./node_locations.json');
-    const data = fs.readFileSync(filePath, 'utf-8');
-    const nodes = JSON.parse(data);
-    res.json(nodes);
-  } catch (err) {
-    console.error('Failed to fetch node locations from JSON:', err);
     res.status(500).json({ error: 'Failed to fetch node locations' });
   }
 }

@@ -48,14 +48,6 @@ const MYT_OFFSET_MS = 8 * 60 * 60 * 1000; // Malaysia keeps no daylight saving.
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-const envHour = (name, fallback) => {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= 0 && value < 24 ? value : fallback;
-};
-
-// The overview's default start of the active cycle (EXPECTED_ON_START_HOUR in
-// analyticsController.js), used only for a node whose profile cannot be read.
-export const CYCLE_START_HOUR = envHour('ANALYTICS_EXPECTED_ON_START_HOUR', 19);
 export { DEFAULT_SWITCH_ON_MINUTE };
 // The end of the night the night report stores under its morning date
 // (nightWindowForOperationDate: previous day 19:00 to this day 07:00).

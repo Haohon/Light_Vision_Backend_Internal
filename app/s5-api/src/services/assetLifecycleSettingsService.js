@@ -45,9 +45,6 @@ const clamp = (kind, value) => {
   return Math.min(period.max, Math.max(period.min, Math.round(value)));
 };
 
-export const NEWLY_INSTALLED_DAYS_KEY = LIFECYCLE_PERIODS.newly_installed.key;
-export const NEWLY_INSTALLED_DAYS_MIN = LIFECYCLE_PERIODS.newly_installed.min;
-export const NEWLY_INSTALLED_DAYS_MAX = LIFECYCLE_PERIODS.newly_installed.max;
 export const NEWLY_INSTALLED_DAYS_DEFAULT = clamp(
   'newly_installed',
   LIFECYCLE_PERIODS.newly_installed.default,
@@ -140,6 +137,3 @@ export async function savePeriodDays(kind, value, { userId = null, userName = nu
   });
   return loadAssetLifecycleSettings({ force: true });
 }
-
-export const saveNewlyInstalledDays = (value, user) =>
-  savePeriodDays('newly_installed', value, user);

@@ -278,12 +278,3 @@ export async function queryStatusSummaryForAliases(aliases, { now = Date.now() }
   const summaries = aggregateStatusSummaryRows(rows, window.startMs);
   return mergeStatusSummaries(summaries, normalizedAliases, window.startMs);
 }
-
-export function clearStatusSummaryCache() {
-  allNodeCache = {
-    windowStartMs: null,
-    expiresAt: 0,
-    value: null,
-    promise: null,
-  };
-}

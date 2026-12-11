@@ -496,10 +496,6 @@ function startStatsReporter() {
   statsTimer.unref?.();
 }
 
-export function canonicalHeartbeatStats() {
-  return { ...stats };
-}
-
 export function isCanonicalHeartbeatEvent(event) {
   return Boolean(event) && event.schema_version === 1 && event.event_type === 'node.heartbeat';
 }

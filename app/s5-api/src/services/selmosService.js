@@ -599,10 +599,6 @@ export function classifySelmosOperationalState(latestStatus = null, nowMs = Date
   };
 }
 
-export function normalizeSelmosStatus(latestStatus = null, nowMs = Date.now()) {
-  return classifySelmosOperationalState(latestStatus, nowMs).operational_status;
-}
-
 export function classifySelmosHealth(latestStatus = {}, status = '') {
   const normalizedStatus = normalizeStatusToken(status);
   const feedStatus = normalizeStatusToken(latestStatus?.status);

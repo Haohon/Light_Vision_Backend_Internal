@@ -300,25 +300,3 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
     };
   });
 }
-
-export async function getStreetlightV2State(identityKey) {
-  const rawKey = String(identityKey || '').trim();
-  if (!rawKey) return null;
-  const upperKey = rawKey.toUpperCase();
-  let state = await StreetlightRuleState.findByPk(upperKey, { raw: true });
-  if (state) return state;
-  state = await StreetlightRuleState.findOne({
-    where: {
-      [Op.or]: [
-        { identity_key: rawKey },
-        { identity_key: upperKey },
-        { node_id: rawKey },
-        { node_id: upperKey },
-        { identity_key: { [Op.iLike]: rawKey } },
-        { node_id: { [Op.iLike]: rawKey } },
-      ],
-    },
-    raw: true,
-  });
-  return state || null;
-}

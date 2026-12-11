@@ -1,7 +1,4 @@
-// s5-api/src/services/commissionLogService.js
-import { col, fn, where } from 'sequelize';
 import CommissionLog from '../models/CommissionLog.js';
-import Device from '../models/Device.js';
 
 function normalizeString(value) {
   if (value === null || value === undefined) return null;
@@ -24,23 +21,6 @@ function extractEui64({ target_id, payload }) {
     normalizeEui64(payload?.node_id) ||
     normalizeEui64(target_id)
   );
-}
-
-async function findDeviceByEui64(eui64) {
-  const normalized = normalizeEui64(eui64);
-  if (!normalized) return null;
-
-  return Device.findOne({
-    where: where(fn('upper', col('eui64')), normalized),
-  });
-}
-
-export async function isEui64AlreadyCommissioned({ target_id, payload }) {
-  const eui64 = extractEui64({ target_id, payload });
-  if (!eui64) return false;
-
-  const device = await findDeviceByEui64(eui64);
-  return device?.status === 'commissioned';
 }
 
 /**
@@ -76,43 +56,4 @@ export async function saveCommissionLog({
     payload: safePayload,
     created_at: created_at || new Date(),
   });
-}
-
-export async function getCommissionHistory({
-  otbr_id,
-  target_id,
-  status,
-  limit = 100,
-  offset = 0,
-}) {
-  const whereClause = {};
-
-  if (normalizeString(otbr_id)) {
-    whereClause.otbr_id = normalizeString(otbr_id);
-  }
-
-  if (normalizeString(target_id)) {
-    whereClause.target_id = normalizeString(target_id);
-  }
-
-  if (normalizeString(status)) {
-    whereClause.status = normalizeString(status);
-  }
-
-  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
-  const safeOffset = Math.max(Number(offset) || 0, 0);
-
-  const { rows, count } = await CommissionLog.findAndCountAll({
-    where: whereClause,
-    order: [['created_at', 'DESC']],
-    limit: safeLimit,
-    offset: safeOffset,
-  });
-
-  return {
-    rows,
-    count,
-    limit: safeLimit,
-    offset: safeOffset,
-  };
 }
