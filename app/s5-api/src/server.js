@@ -151,15 +151,14 @@ function shouldSkipRequestLog(req) {
  * landed: on the night of 2026-09-17, 1,858 of 24,738 lanterns had no
  * in-window SELMOS row at 07:05 and were filed as "No Data" (16,663 of
  * 38,047), and 3 of the night's 5 confirmed R12 power losses were missing
- * from Critical Fault. Their rows arrived in the 08:00-09:00 sync, and
- * because nothing ever re-ran the night, the review stayed wrong for good --
- * a replay from the same window today yields No Data 14,876 and Critical 5.
+ * from Critical Fault. Their rows arrived in the 08:00-09:00 sync; a replay
+ * of the same window afterwards yields No Data 14,876 and Critical 5.
  *
  * Most nights are not that bad (2026-09-14 through -16 each had under 20
- * lanterns arrive late), which is exactly why this went unnoticed: the first
- * pass is usually right, and when it is not there is no second chance.
+ * lanterns arrive late): the first pass is usually right, but without a
+ * second one a wrong night stays wrong.
  *
- * So the 07:05 pass stays -- the page needs a night to show by morning -- and
+ * So the 07:05 pass runs -- the page needs a night to show by morning -- and
  * a consolidation pass re-states the same operation date once the stragglers
  * are in. Re-running is idempotent: generateNightOperationDailyForDate
  * rebuilds and overwrites that date's rows.
@@ -470,11 +469,9 @@ app.use(
   }),
 );
 
-// One log line per request (8 Dec 2026, user: "Clear out ... the duplicate
-// loggers"). Every request was logged three times: a "[REQ]" console line,
-// this morgan line and a pino-http line. The pino-http line carried every
-// request and response header and was 56% of all log text; the log folder had
-// reached 850 MB. This line keeps what those had that was worth reading: the
+// One log line per request, from this morgan logger only: a per-request line
+// with every request and response header made 56% of all log text and filled
+// the log folder to 850 MB. This line keeps what is worth reading: the
 // method, address, status, size, time, and the caller's address (nginx sets
 // x-real-ip).
 const REQUEST_LOG_FORMAT =
@@ -531,11 +528,9 @@ app.get('/api/health', async (req, res) => {
  * API routes
  */
 // Every write needs a signed-in account; writes that reach the field need
-// assets.manage or schedules.manage (middleware/writeGuard.js, 27 Oct).
+// assets.manage or schedules.manage (middleware/writeGuard.js).
 app.use('/api', guardWrites());
 
-// Until 27 Oct a debug hook here logged every device request body, lantern
-// commands included.
 app.use('/api/devices', deviceRoutes);
 
 app.use('/api/otbr', otbrRoutes);
@@ -562,7 +557,7 @@ app.use('/api/simulation', heartbeatSimulationRoutes);
  * Canonical Analytics endpoint:
  *   GET /api/analytics/lantern-overview
  *
- * Legacy / standalone Lantern Light endpoint:
+ * Standalone Lantern Light endpoint:
  *   GET /api/lantern-light-overview
  *
  * Temporary compatibility alias:
@@ -629,7 +624,7 @@ function startPeriodicWarmups() {
 }
 
 /*
- * A stand-in's warm-up (16 Nov 2026), while the running copy still serves:
+ * A stand-in's warm-up, while the running copy still serves:
  * the saved caches, the live map, Statistics' last night, Historical's last
  * two nights and the 7/30-day charts -- one at a time, each once the disk is
  * quiet (runtime/standIn.js).
@@ -750,8 +745,8 @@ function registerStopSteps({ server, io }) {
       server.close();
       // Browsers' live connections reconnect, through the door, to the new
       // copy. Closed at the transport, not with disconnectSockets(): a
-      // server-side disconnect tells socket.io's client not to reconnect, and
-      // the rehearsal's live sockets stayed down after a handover.
+      // server-side disconnect tells socket.io's client not to reconnect, so
+      // its live sockets would stay down after a handover.
       for (const client of Object.values(io.engine?.clients || {})) client.close();
       const deadline = Date.now() + (context.handover ? 25_000 : 3_000);
       while (inFlight > 0 && Date.now() < deadline) await wait(100);
@@ -1021,9 +1016,9 @@ async function startServer() {
     });
 
     /*
-     * Lead or stand-in (runtime/leadership.js, 16 Nov 2026). Normally this
+     * Lead or stand-in (runtime/leadership.js). Normally this
      * copy is the only one and takes the lead at once. During a deploy
-     * (scripts/s5-api-deploy.sh) another copy is still serving: this one warms
+     * (bin/s5-api-deploy.sh) another copy is still serving: this one warms
      * its caches first and takes over when that one stops, so the website
      * never waits for a cold start.
      */
@@ -1034,7 +1029,7 @@ async function startServer() {
     try {
       standIn = !(await leadership.start());
     } catch (lockError) {
-      // The database is down: start as before, never held up by the lock.
+      // The database is down: start as the only copy, never held up by the lock.
       console.warn(`[lead] lock unreachable (${lockError.message}); running as the only copy`);
       leadership.runSolo();
     }
@@ -1080,7 +1075,7 @@ async function startServer() {
       startBlackoutFreshnessCron(io);
       startDayBurnerResetCron(io);
       // Caches saved before the last stop, back before the warm-ups below
-      // read through them (cacheSnapshotService, 27 Oct). A stand-in read them
+      // read through them (cacheSnapshotService). A stand-in read them
       // already, and again as it took over (refreshAfterTakeover).
       await startCacheSnapshots({ restore: !standIn });
       if (!standIn) {
@@ -1093,7 +1088,7 @@ async function startServer() {
       startLanternStateScheduler({ io });
       // Past nights kept in the database, so any of the last 30 opens in about a
       // second; filled in quiet time only, from an hour after start
-      // (historicalNightStore.js, 13 Nov).
+      // (historicalNightStore.js).
       startHistoricalStoreFill();
       // Flags on-time readings the rule engine's quality gate held back.
       startRuleEngineGateWatchdog();

@@ -11,8 +11,8 @@ import {
  * supply branches all key on one: R05 needs zcd === 1, R07 and the
  * healthy-voltage branch need vrms >= 206, R10 needs vrms >= 120, and the
  * scheduled-off / power-loss branch needs zcd === 0. A lantern reporting the
- * daytime feeder cut -- 0 V, 0 A, 0 W, commanded OFF, no ZCD -- therefore
- * matched NOTHING.
+ * daytime feeder cut -- 0 V, 0 A, 0 W, commanded OFF, no ZCD -- would match
+ * NOTHING without a branch of its own.
  *
  * Measured 2026-09-17: 6,104 lanterns held VALID classifiable telemetry with
  * no rule, 5,901 of them at exactly 0/0/0. They showed as "Unclassified

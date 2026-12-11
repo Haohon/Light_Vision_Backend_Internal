@@ -1,6 +1,5 @@
 /*
- * The analytics API, split by feature on 30 Oct 2026 into src/controllers/
- * analytics/, every statement moved word for word:
+ * The analytics API, split by feature into src/controllers/analytics/:
  *
  *   shared.js              Settings, date and profile helpers and the query
  *                          filters every analytics view uses.
@@ -37,8 +36,8 @@
  *                          energy trend, the power projection and kWh
  *                          history.
  *
- * This file exports every name it exported before the split, so the routes,
- * services and tests that import it are unchanged.
+ * This file re-exports their public names, so the routes, services and tests
+ * can import them from one place.
  */
 export { isExpectedLanternOn } from './analytics/shared.js';
 export {

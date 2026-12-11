@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/otbrHeartbeat.js
 // Incoming: mainserver/otbr_heartbeat/{otbr_id}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Otbr from '../../models/OTBR.js';
 import {
   NODE_CLASSES,

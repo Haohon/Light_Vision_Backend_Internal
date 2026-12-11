@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/ftdRegistrationResponse.js
 // Incoming: mainserver/ftd_response/{eui64}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { findDeviceByEui64 } from './common.js';
 
 // mainserver/ftd_response/{eui64}: an OTBR's answer to an FTD registration.

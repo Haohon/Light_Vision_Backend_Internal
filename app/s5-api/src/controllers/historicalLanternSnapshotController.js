@@ -66,12 +66,12 @@ const RULE_STATES = Object.freeze({
   R14: 'ASSET_FAULT',
   R15: 'SUPPLY_FAULT',
   R16: 'INCOMPLETE_TELEMETRY',
-  // The node's relay (user rule 2026-10-13: a fault judged the node's is
-  // never called a lantern fault). R08 is the node's too while the
+  // The node's relay: a fault judged the node's is never called a lantern
+  // fault. R08 is the node's too while the
   // controller holds the lamp off: see withControllerOutputs.
   R18: 'NODE_FAULT',
   R17: 'NODE_FAULT',
-  // Node Degraded (27 Oct): the node reports a failed command, the lamp obeyed.
+  // Node Degraded: the node reports a failed command, the lamp obeyed.
   R21: 'NODE_FAULT',
   R22: 'NODE_FAULT',
 });
@@ -151,10 +151,7 @@ function hourWindow(dateText, hour, now = new Date(), { minute = 0, span = 60 } 
  * Derive the display state from the last reading of the window. A fault is the
  * rule engine's, stored with the reading; otherwise the reading says ON / DIM /
  * OFF by the engine's lamp band (engineLampBand.js), and a lantern that never
- * reported in the window is OFFLINE for that hour. Until 23 Oct this judged a
- * supply fault from the raw voltage on lines of its own (180 / 260 V; the
- * engine's are 206 / 260 V), called a lamp lit from 10 W and any reading above
- * 0 W "DIM".
+ * reported in the window is OFFLINE for that hour.
  */
 function deriveState(row) {
   const raw = String(row.raw_status || '')

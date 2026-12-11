@@ -9,8 +9,8 @@ import {
 } from '../src/services/lampFaultNodeOutputs.js';
 
 /*
- * The controller-outputs cache survives an API restart (27 Oct): rebuilding
- * it cold on the hard disk stalled Kafka. Only settled moments are saved --
+ * The controller-outputs cache survives an API restart: rebuilding
+ * it cold on the hard disk stalls Kafka. Only settled moments are saved --
  * they never change -- and a restored one is used without a database probe.
  */
 // Before 21 Oct: from then on the stored faults are the layers' and no outputs are read.

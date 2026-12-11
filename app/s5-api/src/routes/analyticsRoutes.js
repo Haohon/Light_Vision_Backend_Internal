@@ -85,14 +85,14 @@ r.get('/group-power-projection', heavy(groupPowerProjection));
  * The night summary without its lantern rows (lanterns=0, ~80 KB) is served
  * stale for up to 6 h while a fresh one is built behind it: a stored night
  * changes only when the morning passes rewrite it, and building it on the
- * request (1-2 s, far longer with the disk busy) made a page refresh wait on
- * it (27 Oct). The full answer (47.8 MB) keeps the plain minute.
+ * request (1-2 s, far longer with the disk busy) would make a page refresh
+ * wait on it. The full answer (47.8 MB) keeps the plain minute.
  *
  * Its own lane (nightSummaryLane), not the heavy one, where an area click
  * queued behind the 20-30 s dashboard reports (3 Nov).
  */
 const NIGHT_SUMMARY_STALE_MS = 6 * 60 * 60_000;
-// The Analytic map's slim rows (lanterns=map, 7 Dec 2026) are served stale as
+// The Analytic map's slim rows (lanterns=map) are served stale as
 // well: the full 48 MB answer is the only one built on the request.
 const nightSummaryRoute = sharedJsonResponse(nightSummaryLane(nightOperationSummary), {
   ttlMs: 60_000,
@@ -191,8 +191,8 @@ export function startNightSummaryWarmup({
   const warmCity = () => warmNightSummary();
   const first = setTimeout(warmCity, firstDelayMs);
   const timer = setInterval(warmCity, everyMs);
-  // The Analytic map's night (lanterns=map, 7 Dec 2026): a first visit to the
-  // page opened on a 48 MB build (7-25 s); from the cache it is ~1 s. Every
+  // The Analytic map's night (lanterns=map): uncached, a first visit to the
+  // page waits on a 48 MB build (7-25 s); from the cache it is ~1 s. Every
   // 15 min, not 5: each build reads all the night's rows. Not in the start-up
   // rush either (see the areas below).
   const warmMap = () => warmNightSummary('', 'map');
@@ -250,7 +250,7 @@ r.get('/night-operation-insights', heavy(nightOperationInsights));
 r.get('/lantern-overview', lanternOverview);
 r.get('/lantern-heartbeat-history', lanternHeartbeatHistory);
 r.get('/lantern-rule-timeline', lanternRuleTimeline);
-// The Historical drawer's Incidents tab (11 Nov 2026).
+// The Historical drawer's Incidents tab.
 r.get('/lantern-incidents', lanternIncidents);
 r.get('/lantern-visualization', heavy(lanternVisualization));
 r.get('/lantern-visualization/replay', heavy(lanternVisualizationReplay));

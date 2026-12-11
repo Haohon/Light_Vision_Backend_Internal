@@ -4,16 +4,13 @@
  *
  * The gate (qualityFor) holds a reading `heartbeat_stale` when it was already
  * old on arrival, or stamped further ahead of our clock than a node clock runs.
- * A reading inside both limits must be judged. Before 22 Oct the gate allowed
- * 0 s ahead while the normalizer allowed 120 s: 3,470 readings from 1,768
+ * A reading inside both limits must be judged. When the gate allowed 0 s
+ * ahead while the normalizer allowed 120 s, 3,470 readings from 1,768
  * lanterns on one evening were held for being a second or two "early", and
  * D1A8's power-up never cleared its "No power". Nothing reported it; an
  * operator found it on the map. This finds that class of fault -- any future
  * gate check that disagrees with its own limits -- within minutes, logs it,
  * and shows it on /api/health (`rule_engine_gate`).
- *
- * After fixing the gate, the readings it held can be judged again with
- * reevaluateHeldLateReadings.js.
  */
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';

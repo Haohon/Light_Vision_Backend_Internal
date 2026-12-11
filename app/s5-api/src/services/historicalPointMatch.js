@@ -1,20 +1,18 @@
 // s5-api/src/services/historicalPointMatch.js
 /*
  * Which lanterns of a Historical hour to send when the map draws only one
- * panel row (9 Dec 2026, user: "if i select the lantern fault filter at
- * historical map view, then i scroll fastly ... it is slow ... please
- * optimize it and make it fast and smooth with no wait").
+ * panel row, so scrolling through the hours with a filter picked stays fast.
  *
- * The city view with a row picked downloaded every lantern of the city for
- * each hour (40,423 lanterns, ~620 KB gzipped) only to draw that row's few
- * hundred as hex bars, and a fast drag queued one such download per hour on
- * the browser's six connections. historical-area-state?points=1&match=A,B
- * now sends the lanterns matching ANY of the tokens instead.
+ * Without it the city view with a row picked downloads every lantern of the
+ * city for each hour (40,423 lanterns, ~620 KB gzipped) only to draw that
+ * row's few hundred as hex bars, and a fast drag queues one such download per
+ * hour on the browser's six connections. historical-area-state?points=1&match=A,B
+ * sends the lanterns matching ANY of the tokens instead.
  *
  * The website still applies its own exact filter (rows of different
  * sections must all hold), so the lanterns sent only have to include the
  * answer. That is why any token this file does not know turns matching off:
- * every lantern is sent, as before.
+ * every lantern is sent.
  *
  * The tokens and their tests mirror the website's matchesHistoricalFilter
  * (my-react-project src/features/map/historicalStateDimensions.js), and run

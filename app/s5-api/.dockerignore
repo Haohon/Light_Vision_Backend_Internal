@@ -1,5 +1,2 @@
 # Secrets are passed at run time (docker-compose env_file); never bake them into the image.
 .env
-
-# Old one-off scripts kept for reference only; the running API never needs them (10 Dec 2026).
-archive

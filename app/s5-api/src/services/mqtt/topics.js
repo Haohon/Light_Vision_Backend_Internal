@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/topics.js
 // Reading the parts out of MQTT topic names.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeEui64, normalizeString } from './common.js';
 
 export function extractSnodeHeartbeatTopicParts(topic) {

@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/incomingLog.js
 // The one log line written for every incoming MQTT message.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeEui64, normalizeString, parseBooleanLike, safeJsonParse } from './common.js';
 import {
   formatNumberUnit,

@@ -15,7 +15,7 @@ import {
 } from '../src/services/latePowerOnService.js';
 
 /*
-| Late power ON (2026-10-14): the supply reached a lantern after its own
+| Late power ON: the supply reached a lantern after its own
 | timetable's switch-on, proven by the node's first power-up of the evening.
 | Cases are the real ones from 10-13 Oct.
 */
@@ -174,7 +174,7 @@ test('a power-up after more than 36 h of silence is late too, with no counter to
   assert.equal(Math.round(verdict.delayMinutes), 296);
 });
 
-// User, 12 Nov 2026: at 19:00 the count starts again from 0 (it was 19:15).
+// At 19:00 the count starts again from 0.
 test('the evening shown: last night until 19:00, tonight from it', () => {
   assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '02:00'))), '2026-10-12');
   assert.equal(displayEvening(Date.parse(MYT('2026-10-13', '13:00'))), '2026-10-12');
@@ -270,10 +270,10 @@ test("the detector reads each lantern's own timetable once per evening", async (
 });
 
 /*
-| Counted from 20:00 (user rule 18 Nov, replacing the 4 Nov 9 pm clear): a
+| Counted from 20:00: a
 | lantern first heard at or after 20:00 is late from then on and stays until
 | the next evening; one first heard before 20:00 is never late power ON, and
-| nothing is cleared any more. Only a lantern's first heartbeat of the cycle
+| nothing is cleared. Only a lantern's first heartbeat of the cycle
 | is judged, so one heard before 20:00 never comes back on a later message.
 */
 
@@ -370,7 +370,7 @@ test('lanterns not counted leave the map, the panel and their nights late', asyn
 });
 
 /*
-| Late power ON groups (user, 2 Nov; peers 4 Nov; whole groups 5 Nov): two late
+| Late power ON groups: two late
 | lanterns are linked when their power-ups are within 15 minutes of each other
 | and they are at most two empty map cells apart (the 3D issue columns' 45 m
 | grid) or on the same gateway; a group is every lantern linked to it, at

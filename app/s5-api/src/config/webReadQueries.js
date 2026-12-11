@@ -11,7 +11,7 @@
  * Why only GET (and HEAD) requests: every long job is either a background task
  * (night passes, Kafka, warm-ups -- single statements of 30+ minutes) or a POST
  * (night generate, the sync endpoints, decision replay). Those keep the main
- * pool, unchanged and unlimited. So do queries that pass a transaction: a
+ * pool, unlimited. So do queries that pass a transaction: a
  * transaction lives on one connection of the main pool, and its advisory locks
  * with it (deviceAlertController).
  */
@@ -36,7 +36,7 @@ export const runAsWebRead = (task) => webRead.run(true, task);
 /**
  * Sends the web reads of `sequelize` to the pool `createWebSequelize()` makes,
  * created on first use (a script that never serves a request never opens it).
- * Everything else goes to `sequelize` exactly as before.
+ * Everything else goes to `sequelize`, untouched.
  */
 export function limitWebReads(sequelize, createWebSequelize) {
   if (!sequelize || sequelize.webReadsLimited) return sequelize;

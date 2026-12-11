@@ -1,9 +1,6 @@
 /*
  * Settings, date and profile helpers and the query filters every analytics
  * view uses.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import { LAMP_DARK_BELOW_W, isLitByPower } from '../../services/engineLampBand.js';
 import { isAheadOfClock } from '../../utils/deviceClock.js';
@@ -227,7 +224,7 @@ function ratedPowerWatts(value) {
 
 // The last instant asked about, by value. The overview's per-lantern passes ask
 // for the same "now" ~40k times, each through a new Date, so the WeakMap keyed
-// on the Date object below never hit: formatToParts was ~0.4 s of every
+// on the Date object below never hits: formatToParts was ~0.4 s of every
 // city-overview refresh (profiled 7 Oct). Callers must not mutate the parts.
 let lastMalaysiaDateParts = { ms: NaN, parts: null };
 
@@ -835,7 +832,7 @@ const ANALYTICS_NODES_CTE = `
     -- key (heartbeats_upper_node_created_idx), never an OR. The OR fetched and
     -- sorted every reading the lantern ever sent -- 4,946 pages against 8 for
     -- one device -- and once the disk was busy that held the Live overview for
-    -- minutes (user, 11 Nov 2026: "the live map keeps loading").
+    -- minutes.
     LEFT JOIN LATERAL (
       SELECT k.zcd, k.ctrl_mode, k.lamp_ctrl
       FROM (
@@ -930,7 +927,7 @@ const ANALYTICS_NODES_CTE = `
     -- key (heartbeats_upper_node_created_idx), never an OR. The OR fetched and
     -- sorted every reading the lantern ever sent -- 4,946 pages against 8 for
     -- one device -- and once the disk was busy that held the Live overview for
-    -- minutes (user, 11 Nov 2026: "the live map keeps loading").
+    -- minutes.
     LEFT JOIN LATERAL (
       SELECT k.zcd, k.ctrl_mode, k.lamp_ctrl
       FROM (
@@ -1119,10 +1116,9 @@ function isUsableObservationTime(updateMs, nowMs = Date.now()) {
 }
 
 /*
- * "Fresh telemetry" (user, 17 Nov 2026, replacing the 12 Nov "since 18:30"
- * rule): a lantern counts when its last reading is less than 60 minutes old,
- * at any time of day. Same one-hour window as the lantern's state check
- * (isFreshObservationTime). Browser mirror: utils/lanternStatus.js
+ * "Fresh telemetry": a lantern counts when its last reading is less than 60
+ * minutes old, at any time of day. Same one-hour window as the lantern's state
+ * check (isFreshObservationTime). Browser mirror: utils/lanternStatus.js
  * isFreshTelemetry.
  */
 const FRESH_TELEMETRY_WINDOW_MS = 60 * 60 * 1000;

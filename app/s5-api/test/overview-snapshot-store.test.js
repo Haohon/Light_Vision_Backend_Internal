@@ -7,7 +7,7 @@ import {
 } from '../src/services/overviewSnapshotStore.js';
 
 /*
- * The live map's snapshots survive a restart (29 Oct): written a line of
+ * The live map's snapshots survive a restart: written a line of
  * points at a time and read back the same way, so neither direction holds the
  * API for the seconds one JSON.stringify of the city takes.
  */

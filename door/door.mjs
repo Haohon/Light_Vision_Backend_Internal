@@ -1,5 +1,5 @@
 /*
- * The API's front door (16 Nov 2026, zero-downtime deploys).
+ * The API's front door (zero-downtime deploys).
  *
  * nginx sends every /api and /socket.io connection to 127.0.0.1:8181, which
  * is this small relay. It passes each connection, byte for byte, to whichever

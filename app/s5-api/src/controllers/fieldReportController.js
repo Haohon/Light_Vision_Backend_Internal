@@ -37,13 +37,13 @@ import {
  */
 
 // What an open report says about the lantern: the right panel's Asset
-// lifecycle / exceptions rows (user rule 2026-10-13). node_issue -- a crew
-// found it broken -- is listed with Project, as before. Every type takes the
+// lifecycle / exceptions rows. node_issue -- a crew found it broken -- is
+// listed with Project. Every type takes the
 // lantern out of service the same way (OFF, out of its fault and site-issue
 // counts); only the row it is listed under differs. Project / Construction
 // and Accident pole also run for a lifecycle period (REVIEWED_REPORT_TYPES).
 //
-// Since 6 Nov 2026 a report can also add one of the right panel's Device
+// A report can also add one of the right panel's Device
 // faults or Site issues by hand (FIELD_ISSUE_TYPES, fieldIssueTypes.js). Such
 // a report keeps the lantern in service and is counted in its row instead.
 export const FIELD_REPORT_PROBLEM_TYPES = Object.freeze([
@@ -95,8 +95,8 @@ export function installationReportFields({
 const CLOSE_OUTCOMES = new Set(['repaired', 'cancelled']);
 const LIST_STATUSES = new Set(['open', 'repaired', 'cancelled', 'restored', 'replaced']);
 // report: evidence of the problem. repair: taken when it was closed.
-// review: the latest state of the site at a lifecycle review (user, 21 Oct:
-// e.g. Project / Construction found converted, decommissioned with a photo).
+// review: the latest state of the site at a lifecycle review (e.g. Project /
+// Construction found converted, decommissioned with a photo).
 const PHOTO_KINDS = new Set(['report', 'repair', 'review']);
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 // The browser shrinks photos to well under this; the cap is for anything else
@@ -292,8 +292,8 @@ export async function createFieldReport(req, res, next) {
       .toLowerCase();
     if (!FIELD_REPORT_PROBLEM_TYPES.includes(problemType))
       throw httpError(400, 'Unknown problem type');
-    // "Node found broken" is no longer offered (user, 6 Nov 2026): a broken
-    // node is a Node fault report. The reports already open keep their type.
+    // "Node found broken" is not offered for new reports: a broken node is a
+    // Node fault report. Reports of that type already open keep it.
     if (problemType === 'node_issue') throw httpError(400, 'Report a broken node as a Node fault');
 
     const isInstallation = problemType === INSTALLATION_REPORT_TYPE;
@@ -427,9 +427,9 @@ export async function closeFieldReport(req, res, next) {
 }
 
 /*
- * The operator's lifecycle review (user, 2026-10-15; the "Asset Lifecycle
- * Review" card): at the end of a project / construction or accident period
- * the marker and status stay as they are until the operator chooses one of
+ * The operator's lifecycle review (the "Asset Lifecycle Review" card): at
+ * the end of a project / construction or accident period the marker and
+ * status stay as they are until the operator chooses one of
  *   { action: 'restore', status: 'in_service', note } -- back in service:
  *        the report is closed as restored
  *   { action: 'restore', status: <type>, note }       -- update the status to
@@ -594,8 +594,8 @@ export async function updateFieldReportLifecycle(req, res, next) {
 }
 
 /*
- * Hide a decommissioned lantern from the live map, or show it again (user,
- * 2026-10-16). { hidden: true | false }. Only an open decommissioned report.
+ * Hide a decommissioned lantern from the live map, or show it again.
+ * { hidden: true | false }. Only an open decommissioned report.
  */
 export async function setFieldReportMapVisibility(req, res, next) {
   try {

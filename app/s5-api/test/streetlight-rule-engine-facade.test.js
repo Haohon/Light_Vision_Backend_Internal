@@ -11,7 +11,7 @@ import {
 import { activeDecision } from '../src/services/streetlightRulePersistenceService.js';
 
 /*
- * The engine the system runs (user, 21 Oct 2026: the workbook, with field
+ * The engine the system runs (the workbook, with field
  * thresholds), seen as the persistence layer sees it: V2's one-active-rule
  * transition, resumed reading by reading from the stored latest_decision.
  */
@@ -35,8 +35,8 @@ const reading = (when, overrides = {}) => ({
   ack_code_label: 'H1',
   ...overrides,
 });
-// Device fault layers (user, 29 Oct): a powered driver with its lamp dark is
-// the lantern's (R08); no current at all, the lamp never turned on (R17).
+// Device fault layers: a powered driver with its lamp dark is the lantern's
+// (R08); no current at all is a normal OFF (R17 is disabled).
 const dark = { irms: 0.14, power_w: 10 };
 const heldOff = { irms: 0.005, power_w: 1 };
 
@@ -76,11 +76,11 @@ test('the system runs the workbook, with its rule numbers', () => {
   assert.match(RULE_ENGINE_VERSION, /WORKBOOK/);
   assert.equal(RULE_CATALOG.R17.label, 'CONTROL_STUCK_OFF');
   assert.equal(RULE_CATALOG.R18.label, 'CONTROL_STUCK_ON');
-  // One meaning per rule (user, 22 Oct): only the lamp or driver is a lantern fault.
+  // One meaning per rule: only the lamp or driver is a lantern fault.
   assert.deepEqual([...LANTERN_FAULT_RULE_IDS], ['R08', 'R09']);
 });
 
-// User, 21 Oct: every fault raises on one reading and clears on one.
+// Every fault raises on one reading and clears on one.
 test('a lamp fault asserts on its first reading, resumed from the stored decision', () => {
   const { state, actions } = run({}, [
     ['20:00', dark],
@@ -100,9 +100,8 @@ test('one fault reading raises it: no candidate is left pending', () => {
   assert.equal(state.candidate_rule_id, null);
 });
 
-// The newest reading decides (user, 4 Nov): 17 W is no lamp fault, so it no
-// longer holds one up until a reading above 20 W.
-// User, 5 Nov: a lantern fault runs to under 20 W, and 20 W or more clears it.
+// A lantern fault runs to under 21 W; 21 to under 50 W holds an open one,
+// monitored; 50 W or more clears it.
 test('5 to under 21 W is a lantern fault; 21-50 W holds it, monitored; 50 W ends it', () => {
   const band = { irms: 0.1, power_w: 17 };
   assert.deepEqual(run({}, [['20:00', band]]).actions, ['activated']);
@@ -116,7 +115,7 @@ test('5 to under 21 W is a lantern fault; 21-50 W holds it, monitored; 50 W ends
   ]);
   assert.deepEqual(actions, ['activated', 'updated', 'updated', 'updated', 'resolved', 'normal']);
   assert.equal(state.active_rule_id, null);
-  // A lantern with no fault at 21-50 W is a normal ON (user, 18 Nov).
+  // A lantern with no fault at 21-50 W is a normal ON.
   const healthy = run({}, [['20:00', { irms: 0.15, power_w: 30 }]]);
   assert.equal(healthy.state.active_rule_id, null);
 });
@@ -137,7 +136,7 @@ test('a fault stored before the switch carries over and clears by the workbook',
   assert.equal(state.status, 'NORMAL');
 });
 
-// Since 6 Nov (R17 disabled): told ON with no current is a normal OFF, and as
+// With R17 disabled, told ON with no current is a normal OFF, and as
 // the newest reading it ends the lamp fault.
 test('no current at all ends a lamp fault: a normal OFF, never R17', () => {
   const { state, actions } = run({}, [

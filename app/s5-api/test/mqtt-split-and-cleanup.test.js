@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 /*
- * 8 Dec 2026, user: "Clear out the dead code, the test endpoint and the
- * duplicate loggers" and "Split the giant files bit by bit, starting with
- * mqttHandler.js, one file per message type".
+ * mqttHandler.js hands each message type to a file of its own, and the dead
+ * code, the test endpoint and the duplicate loggers stay out.
  */
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const exists = (path) => existsSync(new URL(`../${path}`, import.meta.url));

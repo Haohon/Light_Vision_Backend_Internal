@@ -30,7 +30,7 @@ const healthyOnObservation = (overrides = {}) => ({
     irms: 0.737,
     power_w: 171.7,
     zcd: 1,
-    // The node's applied command and control bits (workbook engine, 21 Oct).
+    // The node's applied command and control bits (workbook engine).
     lamp_ctrl: 1,
     on_ctrl: 1,
     dim_ctrl: 1,
@@ -51,7 +51,7 @@ const healthyAt = (minute, id) =>
     },
   });
 
-// One lit reading above 20 W clears a lamp fault (user, 21 Oct).
+// One lit reading (50 W or more) clears a lamp fault.
 test('a delayed healthy SELMOS heartbeat globally resolves active R08', () => {
   const result = evaluateLanternRecoveryObservation(
     {
@@ -159,7 +159,7 @@ const laterFaultAt = (minute, id) =>
       ...healthyOnObservation().canonical_payload,
       source_timestamp: `2026-08-19T14:${minute}:00.000Z`,
       received_at: `2026-08-19T14:${minute}:30.000Z`,
-      // A lantern fault by device fault layer 1 (user, 29 Oct).
+      // A lantern fault by device fault layer 1.
       irms: 0.14,
       power_w: 10,
     },

@@ -6,9 +6,9 @@
  * switch-on carry-over. The browser keeps the same figure in
  * src/utils/deviceClock.js (frontend); test/device-clock.test.js pins them.
  *
- * Why it matters: node clocks run a second or two ahead of ours. Each of
- * these checks once had its own figure (0 s, 2 min, 120 s, 10 min). The rule
- * engine's 0 s held every reading stamped even a moment ahead: from 18:00 on
+ * Why it matters: node clocks run a second or two ahead of ours, and checks
+ * with figures of their own disagree. At 0 s the rule engine held every
+ * reading stamped even a moment ahead: from 18:00 on
  * 21 Oct, 3,470 readings from 1,768 lanterns were never judged, and D1A8's
  * 19:27:30 power-up (which reached us at 19:27:28.6) left "No power" standing
  * all evening. A stamp further ahead than this is a wrong clock: the

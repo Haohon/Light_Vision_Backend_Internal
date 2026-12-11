@@ -17,7 +17,7 @@ import {
 } from '../src/controllers/analyticsController.js';
 
 /*
- * Switch-on carry-over (operators' rules, 2026-10-02): an S3 node's last
+ * Switch-on carry-over (operators' rules): an S3 node's last
  * message before its own switch-on -- E1, H1 or H2 -- confirms node and mains,
  * so from that switch-on until its next heartbeat the lantern is shown as it
  * ended the previous cycle.

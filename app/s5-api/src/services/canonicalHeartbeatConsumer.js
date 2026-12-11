@@ -2,7 +2,7 @@
 //
 // Consumes the canonical `node.heartbeat` v1 stream published by
 // light-vision-iot-ingestion (topic s5.telemetry.heartbeat.v1) and drives it
-// through the same persistence sequence as the legacy transports.
+// through the same persistence sequence as kafka_handler.js.
 import ingestionKafka from '../config/ingestionKafka.js';
 import { saveHeartbeat } from '../controllers/heartbeatController.js';
 import { findDeviceByEui64, findDeviceByNodeId } from '../models/Device.js';
@@ -34,10 +34,9 @@ const LATE_DELIVERY_MS = 5 * 60 * 1000;
 // The canonical stream carries the whole relayed fleet, most of which is
 // zigbee nodes that exist in SELMOS but have never been commissioned into
 // `devices`. Rule evaluation is identity-keyed and needs no Device row, so it
-// always runs; only the legacy heartbeats / latest_heartbeats tables (whose
+// always runs; only the heartbeats / latest_heartbeats tables (whose
 // node_id is meant to name a real Device) are gated on one. Set
-// CANONICAL_REQUIRE_DEVICE=true to fall back to the strict legacy behaviour of
-// dropping unknown identities entirely.
+// CANONICAL_REQUIRE_DEVICE=true to drop unknown identities entirely.
 const REQUIRE_DEVICE =
   String(process.env.CANONICAL_REQUIRE_DEVICE || 'false')
     .trim()
@@ -77,11 +76,11 @@ const arrivalOf = (normalized, receivedAt) => {
   return Number.isFinite(arrived.getTime()) ? arrived : receivedAt;
 };
 
-// Flat legacy field names for heartbeats/latest_heartbeats. The canonical
+// Flat field names for heartbeats/latest_heartbeats. The canonical
 // observation deliberately keeps the engine's vocabulary (power_w, dc_v,
-// brightness_percent); the legacy tables predate it and still expect pwr /
-// dc_status / brightness, so the mapping is made explicit here instead of
-// leaking legacy aliases back into the canonical object.
+// brightness_percent); those tables expect pwr / dc_status / brightness, so
+// the mapping is made explicit here instead of leaking their names into the
+// canonical object.
 export function legacyTelemetryFields(normalized) {
   return {
     vrms: normalized.vrms ?? null,
@@ -120,9 +119,9 @@ export function legacyTelemetryFields(normalized) {
 /*
  * A small notice per stored reading, for whoever is showing that lantern now:
  * the map's lantern drawer refetches its Kafka reading, heartbeat history and
- * rule state on it, so every detail it shows follows the gateway in real time
- * (user rule 2026-10-12). Sent once the reading is in canonical_node_
- * observations, so a refetch finds it. Unlike 'heartbeat' it also goes out for
+ * rule state on it, so every detail it shows follows the gateway in real time.
+ * Sent once the reading is in canonical_node_observations, so a refetch finds
+ * it. Unlike 'heartbeat' it also goes out for
  * a lantern with no devices row, and carries only who reported and when.
  */
 function emitKafkaHeartbeatNotice({
@@ -161,15 +160,15 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
   noteKafkaHeard(identity);
   const isZigbee = event.node_class === 'node-zigbee';
   let device = isZigbee ? await findDeviceByNodeId(identity) : await findDeviceByEui64(identity);
-  if (!device) device = await findDeviceByNodeId(identity); // legacy node_id-as-eui64 fallback
+  if (!device) device = await findDeviceByNodeId(identity); // node_id-as-eui64 fallback
 
   if (!device && REQUIRE_DEVICE) return { outcome: 'skipped_no_device' };
   const hint = device ? null : identityHint;
 
   // Keep Device.otbr_id (gateway assignment) in sync, same as
-  // upsertDeviceOtbrFromHeartbeat() does for the legacy path. A lantern does
+  // upsertDeviceOtbrFromHeartbeat() does in kafka_handler.js. A lantern does
   // not change parliament because its radio found another gateway: one still
-  // reading its parliament off the old gateway keeps that one as its own
+  // reading its parliament off its previous gateway keeps that one as its own
   // (models/Device.js).
   if (device && event.gateway_id && device.otbr_id !== event.gateway_id) {
     if (!String(device.parlimen || '').trim() && device.otbr_id) {
@@ -285,15 +284,16 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
 
   // A node with no Device row is still fully classified above -- its verdict
   // lands in streetlight_rule_states / canonical_node_observations, which is
-  // what the V2 live map reads. It is only kept out of the legacy heartbeat
+  // what the V2 live map reads. It is only kept out of the heartbeat
   // tables, whose node_id column is meant to name a commissioned device.
   //
   // No 'heartbeat' emit either: the client merges that event into its device
   // collection cache, which by definition holds no row for these identities,
   // so every message would be dropped after growing the client's pending-update
   // maps by one more never-matched key. Their rule state still reaches the map
-  // through 'streetlight:classification-update', which evaluateAndPersist...
-  // already emitted above -- and only when the classification actually changed.
+  // through 'streetlight:classification-update', which
+  // evaluateAndPersistStreetlightHeartbeat already emitted above -- and only
+  // when the classification actually changed.
   const notice = {
     identities: [identity, nodeId, lanternId, eui64],
     gatewayId: event.gateway_id || null,
@@ -305,11 +305,11 @@ async function handleDeviceHeartbeat(event, normalized, receivedAt, identityHint
     return { outcome: 'evaluated_without_device', evaluated, powerState };
   }
 
-  // The night figures and the night replay time legacy rows by created_at.
+  // The night figures and the night replay time heartbeat rows by created_at.
   // Stamped with this consumer's clock, a reading delivered behind a backlog
-  // moved hours later (across 19:00/07:00), and a Kafka redelivery after a
-  // restart was a second row at a new time. The arrival time puts the reading
-  // in its own night, and a redelivery repeats it exactly. Kept off the
+  // would move hours later (across 19:00/07:00), and a Kafka redelivery after
+  // a restart would be a second row at a new time. The arrival time puts the
+  // reading in its own night, and a redelivery repeats it exactly. Kept off the
   // socket payload: the client spreads that onto its device rows.
   await saveHeartbeat({ ...payload, created_at: arrivalOf(normalized, receivedAt) });
 

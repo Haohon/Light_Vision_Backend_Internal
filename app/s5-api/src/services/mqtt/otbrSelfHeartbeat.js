@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/otbrSelfHeartbeat.js
 // Incoming: mainserver/node_otbr/{otbr_id}/heartbeat/{eui64}, a Node-OTBR's own
 // heartbeat (and the legacy mainserver/otbr/+/snode/heartbeat/+ when it is one).
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Otbr from '../../models/OTBR.js';
 import Device from '../../models/Device.js';
 import { queryStatusSummaryForAliases } from '../heartbeatStatusSummaryService.js';

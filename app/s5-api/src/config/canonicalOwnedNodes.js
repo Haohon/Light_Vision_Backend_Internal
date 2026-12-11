@@ -72,8 +72,7 @@ export function canonicalOwnedNodeIds() {
   return [...new Set([...OWNED, ...ADOPTED])];
 }
 
-// Per gateway, for the position handover in migrateCanonicalOwnedNodesToDevices.js,
-// which stamps each node's devices row with the gateway it hangs off.
+// Per gateway: its nodes, so each node can be matched to the gateway it hangs off.
 export function canonicalOwnedGateways() {
   return GATEWAYS.map((gateway) => ({ ...gateway, nodes: [...gateway.nodes] }));
 }

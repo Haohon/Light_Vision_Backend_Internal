@@ -9,8 +9,8 @@ import { applyLanternStateOverlay } from '../src/services/lanternStateService.js
 after(() => sequelize.close());
 
 /*
- * One operating state. The lantern's ON/OFF is lanternStateService's (user
- * rules: its command decides, an open fault overrides, nothing ON before its
+ * One operating state. The lantern's ON/OFF is lanternStateService's
+ * (its command decides, an open fault overrides, nothing ON before its
  * switch-on), served on the overview. The live heartbeat is the evaluation
  * summary, and the client spreads it onto its lantern rows -- so the summary
  * must never carry a field the stored state owns. On 22 Oct it carried the

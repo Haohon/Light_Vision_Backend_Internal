@@ -2,13 +2,13 @@ import { QueryTypes } from 'sequelize';
 import sequelize from './db.js';
 
 /**
- * A start-up schema step that can never keep the API off the network (29 Oct).
+ * A start-up schema step that can never keep the API off the network.
  * PostgreSQL takes ALTER TABLE's exclusive lock even when every IF NOT EXISTS
  * column is already there, so one long read of the table -- a night review,
  * an overview query the previous container left running -- held the new API
  * before it listened: 18 Sep, 12 and 19 Oct, and 29 Oct for 13 minutes (the
  * login page read "The server returned an HTML page"). A step whose columns or
- * index already exist is now skipped without touching the table; one with
+ * index already exist is skipped without touching the table; one with
  * work to do waits at most STARTUP_DDL_LOCK_TIMEOUT for its lock and is left
  * for the next start.
  */

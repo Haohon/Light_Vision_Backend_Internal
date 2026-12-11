@@ -29,7 +29,7 @@ import { requireAccountPermission, resolveAccountUser } from '../middleware/acco
 
 const r = Router();
 
-// Legacy v1 maintenance reports (the old `tickets` table).
+// v1 maintenance reports (the `tickets` table).
 r.get('/reports', listMaintenanceReports);
 r.patch('/reports/:id/action-note', updateMaintenanceActionNote);
 

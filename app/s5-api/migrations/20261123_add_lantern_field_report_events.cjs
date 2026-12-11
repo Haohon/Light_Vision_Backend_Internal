@@ -1,8 +1,8 @@
 'use strict';
 
 /*
- * A field report's history, one row per write (user, 23 Nov 2026: the Field
- * Report timeline). The report row keeps only its latest lifecycle answer, so
+ * A field report's history, one row per write (for the Field Report
+ * timeline). The report row keeps only its latest lifecycle answer, so
  * a report extended twice and then changed to another type showed the last
  * step only.
  *

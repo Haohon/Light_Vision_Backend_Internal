@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/deleteAcks.js
 // FTD delete requests waiting for their ACK. The ACK arrives on
 // mainserver/otbr_status (Node-OTBR) or mainserver/ftd_delete_response (R5).
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeEui64, normalizeString } from './common.js';
 
 export const pendingDeleteAcks = new Map();

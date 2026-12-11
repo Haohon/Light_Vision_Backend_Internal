@@ -15,17 +15,17 @@
  *
  * Unless it never started: once every client waiting on a computation has
  * left, its stand-in response reports 'close', and a request lane
- * (utils/requestLane.js) drops it while it still waits for a slot. Before,
- * the stand-in had no 'close' at all, so every abandoned Statistics click
- * kept its place in the heavy lane and ran: 26 of them in 35 s held the lane
+ * (utils/requestLane.js) drops it while it still waits for a slot. Without
+ * that 'close', every abandoned Statistics click would keep its place in the
+ * heavy lane and run: 26 of them in 35 s held the lane
  * for minutes, and an area's night summary (1 s alone) waited 49 s behind
  * them, or 60 s and a 503 (3 Nov, 14:45).
  *
  * `staleMs` (a number, or a function of the request): how long past `ttlMs`
  * an answer may still be served while a fresh one is computed behind it
- * (stale-while-revalidate). The night report's summary (27 Oct): a stored
+ * (stale-while-revalidate). The night report's summary, for one: a stored
  * night changes only when the morning passes rewrite it, and rebuilding it on
- * the request after every minute made a page refresh wait 1-14 s for it.
+ * the request after every minute would make a page refresh wait 1-14 s.
  *
  * Only for handlers whose answer depends on the URL alone -- not on who asks
  * -- and that answer with res.json or next(error).

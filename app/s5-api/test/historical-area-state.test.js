@@ -8,7 +8,7 @@ import {
 } from '../src/services/historicalAreaStateService.js';
 
 // The Historical right panel classifies an hour the way the live map
-// classifies now (user spec 2026-10-20).
+// classifies now.
 const P0 = {
   p_id: 0,
   t_on: { h: 19, m: 0, d: 50 },
@@ -63,7 +63,7 @@ test("every detected device fault is the lantern's; node degraded keeps its row 
   assert.equal(judge({ rules: [{ rule_id: 'R18' }] }).device, 'LANTERN');
   assert.equal(judge({ rules: [{ rule_id: 'R17' }] }).device, 'LANTERN');
   assert.equal(judge({ rules: [{ rule_id: 'R14' }] }).device, 'LANTERN');
-  // Node degraded (27 Oct): its own row; a fault in the same hour wins.
+  // Node degraded: its own row; a fault in the same hour wins.
   assert.equal(judge({ rules: [{ rule_id: 'R21' }] }).device, 'NODE_DEGRADED');
   assert.equal(judge({ rules: [{ rule_id: 'R22' }] }).device, 'NODE_DEGRADED');
   assert.equal(judge({ rules: [{ rule_id: 'R21' }, { rule_id: 'R17' }] }).device, 'LANTERN');

@@ -5,8 +5,6 @@
 // so the map drew all 1,842 with one lantern's verdict, and a reading for any
 // of them overwrote the others'. node_id is the table's primary key and the
 // only stable identity these nodes have; lantern_id stays a display label.
-//
-// Same set as migrateCanonicalOwnedNodesToDevices.js.
 export const PLACEHOLDER_LANTERN_IDS = Object.freeze(
   new Set(['', '0', '1', '2', '3', 'DEFAULT', 'NULL', 'NONE', 'N/A', '-']),
 );

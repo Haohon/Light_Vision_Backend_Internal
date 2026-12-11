@@ -7,15 +7,14 @@ export const BLACKOUT_CONFIG = Object.freeze({
   powerLossVoltage: envNumber('POWER_LOSS_VOLTAGE', 50),
   voltageNormalMin: envNumber('VOLTAGE_NORMAL_MIN', 180),
   // 1 reading raises it, 1 clears it -- the same as every map fault
-  // (DEFAULT_V2_CONFIG.confirmCount), the operators' rule since 2026-10-02.
-  // Were 2 to raise and 3 to clear, so the bell and the map disagreed about
-  // when a power cut started and ended.
+  // (DEFAULT_V2_CONFIG.confirmCount), the operators' rule. With 2 to raise
+  // and 3 to clear, the bell and the map would disagree about when a power
+  // cut started and ended.
   activationReadings: Math.max(1, envNumber('POWER_LOSS_ACTIVATION_READINGS', 1)),
   resolutionReadings: Math.max(1, envNumber('POWER_LOSS_RESOLUTION_READINGS', 1)),
   blackoutMinAffected: Math.max(1, envNumber('BLACKOUT_MIN_AFFECTED', 3)),
   blackoutMinRatio: envNumber('BLACKOUT_MIN_RATIO', 0.3),
-  // Same rule for a group blackout: 1 evaluation raises it, 1 clears it (were
-  // 2 and 3).
+  // Same rule for a group blackout: 1 evaluation raises it, 1 clears it.
   blackoutActivationEvaluations: Math.max(1, envNumber('BLACKOUT_ACTIVATION_EVALUATIONS', 1)),
   blackoutResolutionEvaluations: Math.max(1, envNumber('BLACKOUT_RESOLUTION_EVALUATIONS', 1)),
   // A blackout is live only while its supporting telemetry is less than one

@@ -39,8 +39,8 @@ const normHex = (s) =>
 /**
  * Keep Device.otbr_id in sync using heartbeat data.
  * Works for:
- * - Legacy: node_id = 'FCBB'
- * - New:    node_id = 'E4B323FFFE57ADE8' (EUI-as-node_id)
+ * - Short id: node_id = 'FCBB'
+ * - EUI-64:   node_id = 'E4B323FFFE57ADE8' (EUI-as-node_id)
  */
 async function upsertDeviceOtbrFromHeartbeat(data) {
   const hbKeyRaw = data.node_id;
@@ -617,7 +617,7 @@ export function getLatestHeartbeats() {
   return snapshot;
 }
 
-// An orderly stop (runtime/shutdown.js, 16 Nov 2026): leave the consumer group
+// An orderly stop (runtime/shutdown.js): leave the consumer group
 // at once, so a copy taking over gets the partitions without waiting for
 // Kafka to give up on this one (~30 s).
 export async function stopKafka() {

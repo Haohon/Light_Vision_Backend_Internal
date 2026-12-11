@@ -1,18 +1,15 @@
 /*
- * Automatic adoption of the nodes the canonical Kafka stream carries (user
- * request, 2026-10-07).
+ * Automatic adoption of the nodes the canonical Kafka stream carries.
  *
- * SELMOS ingest has been off since 2026-10-01, so every new heartbeat is a
- * gateway heartbeat from Kafka. Until now a node only took its telemetry from
- * Kafka once someone listed its gateway in canonical_owned_nodes.json, ran
- * migrateCanonicalOwnedNodesToDevices.js and rebuilt the API. The nodes of a
- * gateway nobody listed stayed on the SELMOS side of the overview merge, so
- * the drawer's Telemetry tab showed SELMOS's frozen 28 Sep row under a card
- * showing that morning's Kafka reading. On 7 Oct that was 6B03 (s3-gw-66) and
- * about 380 others on s3-gw-53, -56, -58, -65 and -66.
+ * SELMOS ingest is off, so every new heartbeat is a gateway heartbeat from
+ * Kafka. A node takes its telemetry from Kafka only once it is owned: listed
+ * in canonical_owned_nodes.json, or adopted here. The nodes of an unowned
+ * gateway stay on the SELMOS side of the overview merge, so the drawer's
+ * Telemetry tab showed SELMOS's frozen 28 Sep row under a card showing that
+ * morning's Kafka reading. On 7 Oct that was 6B03 (s3-gw-66) and about 380
+ * others on s3-gw-53, -56, -58, -65 and -66.
  *
- * Every run does what the script did, for every node heard on Kafka in the
- * last HEARD_WINDOW_HOURS:
+ * Every run, for every node heard on Kafka in the last HEARD_WINDOW_HOURS:
  *   - a node with no devices row that SELMOS can place gets one under the
  *     gateway it last reported through. Coordinates, lantern_id and the
  *     node's own parliament (devices.parlimen) come from SELMOS, and
@@ -22,8 +19,8 @@
  *   - an owned node (adopted, or in the list) now reporting through another
  *     gateway has its devices row moved to that gateway, keeping its
  *     parliament;
- * and records the node in canonical_node_adoptions. Adopting a node is what
- * the list did: isCanonicalOwnedNode answers true for it from then on.
+ * and records the node in canonical_node_adoptions. Adopting a node works like
+ * listing it: isCanonicalOwnedNode answers true for it from then on.
  *
  * A node stays on SELMOS, and is looked at again every run, when:
  *   no_gateway               its heartbeat names no gateway;
@@ -43,14 +40,11 @@
  *
  * A gateway can serve lanterns across a parliament boundary: s3-gw-53 and
  * s3-gw-56 are Seputeh rows carrying 107 Lembah Pantai lanterns, and s3-gw-55
- * carries 9D7F (Bandar Tun Razak). Until 12 Oct a devices row could only take
- * its gateway's parliament, so these were skipped as parliament_differs and
- * stayed on SELMOS (their Telemetry tab read 22 SELMOS fields, and nothing
- * that reads latest_heartbeats saw them). They are adopted under their own
- * parliament now; every query reads coalesce(d.parlimen, o.parlimen).
+ * carries 9D7F (Bandar Tun Razak). They are adopted under their own
+ * parliament; every query reads coalesce(d.parlimen, o.parlimen).
  *
  * CANONICAL_NODE_AUTO_ADOPT=false stops the job; CANONICAL_OWNED_NODES_ENABLED
- * =false hands every node back to SELMOS as before. To undo one gateway:
+ * =false hands every node back to SELMOS. To undo one gateway:
  *   DELETE FROM latest_heartbeats WHERE node_id IN (<its adopted node_ids>);
  *   DELETE FROM devices WHERE otbr_id = '<gw>' AND node_id IN (<same>);
  *   DELETE FROM canonical_node_adoptions WHERE gateway_id = '<gw>';
@@ -96,8 +90,8 @@ const norm = (value) =>
     .replace(/^0x/i, '')
     .toUpperCase();
 
-// The same placeholders migrateCanonicalOwnedNodesToDevices.js and the
-// overview merge treat as no lantern_id at all: SELMOS reuses them across
+// The same placeholders the overview merge treats as no lantern_id at
+// all: SELMOS reuses them across
 // thousands of distinct nodes, and devices.lantern_id is unique.
 const PLACEHOLDER_LANTERN_IDS = new Set([
   '',
@@ -223,7 +217,7 @@ function canonicalReading(canonical) {
  *
  * An adopted node's entry carries `parlimen`, its own parliament, for its
  * devices row. A moved node's carries one only when its row has none yet: the
- * parliament it was read under until now, so the move cannot change it.
+ * parliament it was read under before the move, so the move cannot change it.
  *   takenLanternIds  Set of upper-cased devices.lantern_id in use
  *   isOwned     (nodeId) -> boolean
  */

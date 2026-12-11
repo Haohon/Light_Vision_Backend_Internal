@@ -16,7 +16,7 @@ import {
   getAllNodeIds,
   getAllOtbrIds,
 
-  // Legacy CRUD
+  // Profile CRUD (the `profiles` table)
   listProfiles,
   upsertProfile,
   distributeProfile,
@@ -76,7 +76,7 @@ r.get('/get_profiles', getProfiles);
 r.post('/update_profile', updateProfile);
 
 // --------------------------
-// Legacy CRUD
+// Profile CRUD (the `profiles` table)
 // --------------------------
 r.get('/list', listProfiles);
 r.post('/upsert', upsertProfile);

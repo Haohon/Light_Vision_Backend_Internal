@@ -7,5 +7,5 @@ logs/
 .agents/
 .codex/
 
-# Database replication password file (used for the Nov 2026 server move). Never versioned.
+# Database replication password file. Never versioned.
 .replication-password

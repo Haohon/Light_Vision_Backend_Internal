@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/ftdDeleteResponse.js
 // Incoming: mainserver/ftd_delete_response/{eui64}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { resolvePendingDeleteAckFromPayload } from './deleteAcks.js';
 
 // mainserver/ftd_delete_response/{eui64}: an R5 / Raspberry Pi OTBR's delete ACK.

@@ -184,9 +184,8 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
   const identityKey = identityFor(observation, context);
   if (!identityKey) throw new Error('Street-light V2 evaluation requires an identity');
 
-  // A one-off re-classification of a reading that is already stored (see
-  // reclassifyR08NodeHeldOff.js). It must find that reading, never store a
-  // second copy of it.
+  // A one-off re-classification of a reading that is already stored. It must
+  // find that reading, never store a second copy of it.
   const reevaluateStored = context.reevaluate_stored === true;
 
   return sequelize.transaction(async (transaction) => {
@@ -215,8 +214,8 @@ export async function evaluateAndPersistStreetlightV2(observation = {}, context 
       transaction,
     });
     await state.reload({ transaction, lock: transaction.LOCK.UPDATE });
-    // Never resume from latches an older ruleset raised (user, 22 Oct: the
-    // new engine always on top). A lantern still holding faults from another
+    // Never resume from latches an older ruleset raised: the current engine
+    // always wins. A lantern still holding faults from another
     // ruleset is first rebuilt by the current one from its stored readings --
     // the same rebuild the start-up reconciliation runs -- and this reading is
     // applied on top of that.

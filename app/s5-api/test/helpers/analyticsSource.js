@@ -2,8 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 /*
  * The analytics controller's source, for the tests that read it: the
- * controller and the feature modules it was split into on 30 Oct 2026
- * (src/controllers/analytics/), as one text.
+ * controller and its feature modules (src/controllers/analytics/), as one text.
  */
 const controllers = new URL('../../src/controllers/', import.meta.url);
 const modules = new URL('analytics/', controllers);

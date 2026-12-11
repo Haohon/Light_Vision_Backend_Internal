@@ -1,9 +1,6 @@
 /*
  * The live map's base snapshots: the cache, its keys, the copies kept across
  * a restart, the density and the wire format.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import {
   loadOverviewSnapshots,
@@ -24,17 +21,16 @@ import { holdsLead } from '../../runtime/leadership.js';
 
 // The warm cron below refreshes 12 fixed slots (unscoped + 11 KL
 // parliaments) every cycle, but a cycle's own build time varies with
-// upstream load -- observed between 24s and 72s in production, straddling
-// the previous 60s TTL. When a cycle ran long, entries warmed early in the
-// sequence expired before the next cycle reached them, so real map/report
-// requests kept landing on the slow cold-rebuild path despite the warm
-// cron reporting success every time. Raising the TTL gives a cycle enough
-// slack to always finish inside one entry's lifetime; correctness is
-// unaffected because writes still invalidate early via the revision
-// counter (see lanternOverviewRevisionService) regardless of this TTL.
+// upstream load -- observed between 24s and 72s in production. With a TTL
+// near a cycle's length, entries warmed early in the sequence expire before
+// the next cycle reaches them, so real map/report requests land on the slow
+// cold-rebuild path despite the warm cron reporting success. A TTL well above
+// a cycle gives it enough slack to always finish inside one entry's lifetime;
+// correctness is unaffected because writes still invalidate early via the
+// revision counter (see lanternOverviewRevisionService) regardless of this TTL.
 // How long a snapshot slot is used before it is rebuilt.
 //
-// Expiry no longer makes anyone wait -- a stale slot is served immediately
+// Expiry does not make anyone wait -- a stale slot is served immediately
 // and refreshed behind the response (see getCachedOverviewSnapshot). What it
 // still costs is the rebuild itself, and a rebuild is heavy enough to slow
 // every other query running against the same database while it lasts:
@@ -73,17 +69,14 @@ function overviewSnapshotTtlFor(key, baseTtlMs) {
 // trades a few extra minutes of staleness on the heaviest view for
 // consistently fast responses.
 //
-// That last exemption used to stop at the unscoped view, on the reasoning
-// that a parliament-scoped view is cheap enough to stay on the tighter,
-// revision-driven path. Measured on this fleet it is not: a single
-// parliament rebuilds in 1.4-6s, so one warm cycle over all eleven takes
-// ~50s against a ~60s revision cadence. Every bump invalidated all eleven
-// slots at once and the cron could never get ahead of it, so a parliament
-// click regularly landed on a cold slot and waited seconds -- and while it
-// waited the map had only its issue-scoped bootstrap points to draw, which
-// is why a freshly-clicked parliament sometimes showed faults and nothing
-// else. Scoped snapshots now age out on the TTL like the unscoped one
-// (see overviewSnapshotCacheKey).
+// Parliament-scoped views are exempt from the revision key too. Measured on
+// this fleet, a single parliament rebuilds in 1.4-6s, so one warm cycle over
+// all eleven takes ~50s against a ~60s revision cadence. If every bump
+// invalidated all eleven slots at once the cron could never get ahead of it,
+// a parliament click would land on a cold slot and wait seconds -- and while
+// it waits the map has only its issue-scoped bootstrap points to draw, so a
+// freshly-clicked parliament shows faults and nothing else. Scoped snapshots
+// age out on the TTL like the unscoped one (see overviewSnapshotCacheKey).
 const OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS = Math.max(
   OVERVIEW_SNAPSHOT_CACHE_TTL_MS,
   Number(process.env.ANALYTICS_OVERVIEW_UNSCOPED_CACHE_TTL_MS || 180_000),
@@ -98,9 +91,9 @@ const OVERVIEW_SNAPSHOT_SERVE_STALE_MS = Math.max(
   Number(process.env.ANALYTICS_OVERVIEW_SERVE_STALE_MS || 10 * 60_000),
 );
 
-// 16 slots left no headroom above the 12 the warm cron itself uses -- any
-// real request with a slightly different filter (a search term, a
-// node_class/group_id scope) evicted one of the 12 warmed entries outright.
+// Headroom above the 12 slots the warm cron itself uses: with 16, any real
+// request with a slightly different filter (a search term, a
+// node_class/group_id scope) evicts one of the 12 warmed entries outright.
 const OVERVIEW_SNAPSHOT_CACHE_MAX_ENTRIES = Math.max(
   16,
   Number(process.env.ANALYTICS_OVERVIEW_CACHE_MAX_ENTRIES || 48),
@@ -156,9 +149,10 @@ const MAP_LANTERN_POINT_FIELDS = [
   'gps_timefix',
   'off_ctrl',
   'zcd',
-  // "on/dim/off" on a past night's R08 rows only (Historical): the old engine
-  // filed a controller holding the lamp off as R08, which the browser shows as
-  // the R17 it is. Live points no longer carry it.
+  // "on/dim/off" on a past night's R08 rows only (Historical): an R08 stored
+  // before the device fault layers (deviceFaultLayers.js) can be a controller
+  // holding the lamp off, which the browser shows as the R17 it is. Live
+  // points do not carry it.
   'node_outputs',
   'pf',
   'power_factor_source',
@@ -172,8 +166,8 @@ const MAP_LANTERN_POINT_FIELDS = [
   // here: the map derives staleness from `last_seen`, which is already in
   // this list, and nothing in the browser reads them off a map point. Every
   // field added here is paid forty thousand times over on the city bootstrap
-  // -- adding those four plus status_source took it to 4.4MB, which widened
-  // the window where a freshly-clicked parliament still had only its
+  // -- adding those four plus status_source takes it to 4.4MB, which widens
+  // the window where a freshly-clicked parliament still has only its
   // issue-scoped points to draw. Same reason status_source is absent:
   // stampOverviewStatusAuthority applies it once in the browser instead.
   'availability_status',
@@ -342,16 +336,12 @@ function getCachedOverviewSnapshot(query = {}, { allowStale = true } = {}) {
 
   // Serve what we have, refresh behind it.
   //
-  // A rebuild used to make every request for that slot wait on it: the entry
-  // was replaced with { inFlight, snapshot: null } and this read checked
-  // inFlight first, so the good snapshot that had been sitting there was
-  // discarded before the work even started. The warm cron rebuilds each
-  // parliament as its TTL rolls over, which meant a click landing in that
-  // window paid the whole 1-10s rebuild for a snapshot the server already
-  // had. That is the "press a parliament, wait ten seconds" case.
-  //
-  // A rebuild now keeps the previous snapshot alongside it (see
-  // beginOverviewSnapshotBuild) and it is served immediately. What a caller
+  // A rebuild keeps the previous snapshot alongside it (see
+  // beginOverviewSnapshotBuild) and that is served immediately. The warm cron
+  // rebuilds each parliament as its TTL rolls over; if a rebuild made every
+  // request for that slot wait, a click landing in that window would pay the
+  // whole 1-10s rebuild for a snapshot the server already has ("press a
+  // parliament, wait ten seconds"). What a caller
   // gets back is never as stale as it sounds either: withFreshOverviewOverlay
   // re-applies the rule-state overlay and re-resolves every point's status,
   // its freshness and the counters before responding, so only fleet
@@ -376,9 +366,9 @@ function getCachedOverviewSnapshot(query = {}, { allowStale = true } = {}) {
   // A caller that may not serve stale (a background rebuild, the warm job's
   // freshness check) gets nothing to reuse, but a snapshot still inside the
   // serve-stale bound stays in the slot: beginOverviewSnapshotBuild carries it
-  // through the rebuild for everyone else. Deleting it here made every
-  // request wait on the rebuild -- four minutes at 19:00 on 19 Oct, so
-  // Seputeh and the city view kept their 18:50 data across the switch-on.
+  // through the rebuild for everyone else. Deleting it here would make every
+  // request wait on the rebuild (four minutes at 19:00 on 19 Oct, with
+  // Seputeh and the city view stuck on their 18:50 data across the switch-on).
   if (cached.snapshot && ageMs < ttl + OVERVIEW_SNAPSHOT_SERVE_STALE_MS) {
     return { key, inFlight: null, snapshot: null };
   }
@@ -401,7 +391,7 @@ export function isOverviewSnapshotFresh(query = {}) {
 // The fleet itself changed: canonicalNodeAdoptionService gave nodes a devices
 // row, so they leave the SELMOS side of the merge. Membership is the one thing
 // the overlay cannot refresh on a cached base snapshot, and waiting out the
-// TTL left adopted lanterns on SELMOS for up to 13 minutes. Every slot is
+// TTL would leave adopted lanterns on SELMOS for up to 13 minutes. Every slot is
 // marked as just past its TTL instead: it is still served, and the next
 // request or the warm cron rebuilds it behind that, the path a TTL rollover
 // takes anyway.
@@ -622,16 +612,16 @@ function buildMapDensitySnapshot(points = []) {
 }
 
 // points_scope=issues must transfer exactly the lanterns the summary counters
-// call issues. This used to be gated on a hand-maintained rule-id allowlist
-// (R04-R16), which silently dropped every lantern classified by a rule added
-// after that list was written: R18 (RELAY_STUCK_CLOSED) faults were counted in
+// call issues, so it buckets the resolved status, not a hand-maintained
+// rule-id list: such a list silently drops every lantern classified by a rule
+// added after it was written (R18 RELAY_STUCK_CLOSED faults were counted in
 // status_counts and parliament_breakdown but never sent, so the full-map view
-// drew fewer issue markers -- and reported a lower issue count -- than the same
-// area's drill-in, which reads the full scoped snapshot.
+// drew fewer issue markers than the same area's drill-in, which reads the full
+// scoped snapshot).
 //
 // The resolved status already folds in controller staleness and lifecycle (see
 // resolveOverviewLanternStatus), so bucketing it is both sufficient and the
-// only way these two views cannot drift apart again.
+// only way these two views cannot drift apart.
 export function isOverviewIssuePoint(point = {}) {
   return OVERVIEW_ISSUE_STATUS_BUCKET_SET.has(overviewStatusCountBucket(point.status));
 }

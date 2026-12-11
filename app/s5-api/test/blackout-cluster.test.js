@@ -22,10 +22,10 @@ import { mapHexCoordinates } from '../src/utils/mapHexGrid.js';
 import { resolveOverviewLanternStatus } from '../src/controllers/analyticsController.js';
 
 /*
- * Blackout groups (operators' rules, 2026-10-02): lanterns that send a power
+ * Blackout groups (operators' rules): lanterns that send a power
  * cut (E2) while their timetable says ON, within 60 s of each other, at least
  * 3 on one gateway, each within 100 m of another, are one blackout group.
- * Since 4 Nov (user) "within 100 m" is the map's cells: the same 45 m cell
+ * "Within 100 m" is the map's cells: the same 45 m cell
  * or one touching it.
  * The case behind it: 9 lanterns on SP_JRB and SP_SJRB, every morning at
  * 05:59, an hour before the 07:00 switch-off.
@@ -33,8 +33,8 @@ import { resolveOverviewLanternStatus } from '../src/controllers/analyticsContro
 const MYT = (date, time) => Date.parse(`${date}T${time}+08:00`);
 const DEFAULT_WINDOW = { onMinute: 19 * 60, offMinute: 7 * 60 };
 
-// User, 4 Nov: "anything before 07:00 is a power cut" -- until then the last
-// 5 minutes were left out, and the 9 lanterns' cut, now at 06:59, formed no group.
+// Anything before the 07:00 switch-off is a power cut, the last 5 minutes
+// included (the 9 lanterns' cut at 06:59 on 4 Nov).
 test('a power cut is unexpected while the timetable says ON, right up to the switch-off', () => {
   const at = (time) => isUnexpectedCut(MYT('2026-10-02', time), DEFAULT_WINDOW);
   assert.equal(at('05:59:48'), true, 'the 9 lanterns, an hour early');
@@ -151,7 +151,7 @@ const inCell = (q, r, dx = 0) => ({
 });
 
 test('together means the same map cell or one touching it, not a distance', () => {
-  // 86 m apart, with a whole cell between theirs: not together (100 m was).
+  // 86 m apart, with a whole cell between theirs: not together, though under 100 m.
   const [west, east] = [inCell(230, 300, 35), inCell(232, 300, -35)];
   assert.deepEqual(mapHexCoordinates(west.lon, west.lat), [230, 300]);
   assert.deepEqual(mapHexCoordinates(east.lon, east.lat), [232, 300]);
@@ -250,7 +250,7 @@ test('the map: members carry the group; once it has ended each keeps its own sta
   applyBlackoutClusterOverlay([member, closedSilent, closedReported, other], overlay);
   assert.equal(member.blackout_cluster_id, 'BG-1');
   assert.equal(member.blackout_cluster_dark, true);
-  // Members stay one critical fault each (user rule 2026-10-08): an E2 lantern
+  // Members stay one critical fault each: an E2 lantern
   // of a group closed at the switch-off is still an Individual supply loss.
   assert.equal(closedSilent.expected_on, true, 'its own R12 stands after the group closed');
   assert.equal(closedSilent.blackout_cluster_id, undefined);
@@ -260,7 +260,7 @@ test('the map: members carry the group; once it has ended each keeps its own sta
 });
 
 /*
- * Revised 2026-10-05 for the two limitations of grouping without phase data:
+ * Handles the two limitations of grouping without phase data:
  * a node can lose power without sending E2, and one phase can span gateways.
  */
 const MIN = 60 * 1000;

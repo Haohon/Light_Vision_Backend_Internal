@@ -2,10 +2,10 @@ import { DataTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
 /*
- * One line of a field report's history (user, 23 Nov 2026: the Field Report
- * timeline). The report row keeps only its latest lifecycle answer and an
- * extension count, so a report extended twice and then changed to another type
- * would otherwise show the last step only. Each write the API makes to a report
+ * One line of a field report's history (for the Field Report timeline). The
+ * report row keeps only its latest lifecycle answer and an extension count, so
+ * a report extended twice and then changed to another type would otherwise
+ * show the last step only. Each write the API makes to a report
  * adds one row here, in the same transaction.
  *
  * action: reported | installed | extended | decommissioned | updated |

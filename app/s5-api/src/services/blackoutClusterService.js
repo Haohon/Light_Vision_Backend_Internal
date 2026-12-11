@@ -1,6 +1,5 @@
 /*
- * Blackout groups from unexpected power cuts (operators' rules, 2026-10-02,
- * revised 2026-10-05).
+ * Blackout groups from unexpected power cuts (the operators' rules).
  *
  * This stands in for lantern-phase grouping, which we do not have: the group is
  * inferred from lanterns losing power together, nearby, while they should have
@@ -15,9 +14,8 @@
  *
  * Lanterns form one blackout group when all of these hold:
  *   1. Unexpected: the cut came while the lantern's own timetable said ON --
- *      from its switch-on until its switch-off (user, 4 Nov: "anything before
- *      07:00 is a power cut"; until then the last 5 minutes were left out as
- *      a pillar timer running fast). From the switch-off a power cut is the
+ *      from its switch-on until its switch-off, so anything before 07:00 is a
+ *      power cut. From the switch-off a power cut is the
  *      feeder being switched off.
  *   2. It starts with power-cut messages: at least 2 lanterns sent E2 within
  *      60 seconds of each other (by the node's own send time; E2 bursts can
@@ -153,7 +151,7 @@ const hasCoordinates = (cut) => finiteNumber(cut.lat) !== null && finiteNumber(c
 
 const hexCellOf = (cut) => mapHexCoordinates(Number(cut.lon), Number(cut.lat));
 
-// Two lanterns stand together (user, 4 Nov; was within 100 m): in the same map
+// Two lanterns stand together: in the same map
 // hex cell or one of the six touching it -- the 45 m cells the map draws its
 // 3D issue columns and its group outlines in (utils/mapHexGrid.js) -- or on
 // the same street when either has no coordinates.
@@ -929,7 +927,7 @@ async function resolveCluster(alert, { reason, endedMs }) {
   );
   // Anyone still dark is a lantern problem of its own and is listed again --
   // at the switch-off too: its No power alert stays open until the rule engine
-  // sees mains, as the map shows it (user rules 2026-10-08 and 19 Oct).
+  // sees mains, as the map shows it.
   await unmergeMemberAlerts(
     members.filter((id) => !restored.has(id)),
     alert.id,
@@ -1384,10 +1382,9 @@ const pointKeys = (point) =>
  * lit, but it is dark.
  *
  * A lantern of a group that has ended is left to its own state. Members stay
- * one critical fault each on every screen (user rule 2026-10-08), and an E2
- * lantern is an Individual supply loss with its fault badge (user, 19 Oct).
- * The switch-off close used to judge it against the switched-off timetable
- * for a day, which hid an active R12 (B62B, 19 Oct) and brought it back the
+ * one critical fault each on every screen, and an E2 lantern is an
+ * Individual supply loss with its fault badge. It is not judged against the
+ * switched-off timetable: that hid an active R12 (B62B, 19 Oct) until the
  * next morning.
  */
 export function applyBlackoutClusterOverlay(points = [], overlay = null) {

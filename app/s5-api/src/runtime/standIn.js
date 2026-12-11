@@ -1,5 +1,5 @@
 /*
- * A stand-in's warm-up (16 Nov 2026, zero-downtime deploys): a new API copy
+ * A stand-in's warm-up (zero-downtime deploys): a new API copy
  * builds its caches while the running copy still serves, one cache at a time
  * and each only once the disk is quiet. The running copy must not feel it:
  * on 4 Nov every warm-up of a cold start at once saturated the ~200-IOPS disk

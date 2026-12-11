@@ -463,8 +463,8 @@ test('R17 covers the R04 relay-stuck-closed symptom outside the daytime detectio
   // Regression fixture for node 94D6: commanded OFF at 08:02 local (Malaysia),
   // vrms healthy, power_w and irms both well past the R04 electrical
   // boundaries, zcd=1, off_ctrl=0 (relay failed to open) -- but 08:02 is
-  // before dayBurnerDetectionStartHour (9), so R04 cannot fire. Before R17
-  // existed this fell through to HELD/primary_rule_id null.
+  // before dayBurnerDetectionStartHour (9), so R04 cannot fire. Without R17
+  // this would fall through to HELD/primary_rule_id null.
   const outsideWindow = classify(
     base({
       source_timestamp: '2026-08-13T00:01:59.000Z',
@@ -673,7 +673,7 @@ test('lantern lifecycle confirms on the first fault heartbeat and clears on the 
 });
 
 // confirmCount above 1 (SL_V2_CONFIRM_COUNT) -- the default is 1, but the
-// machinery stays configurable and was used at 3 for a few hours on 2026-10-02.
+// machinery stays configurable.
 const THREE = { confirmCount: 3 };
 const darkAt = (second) =>
   classify(
@@ -798,8 +798,8 @@ test('R09 clears with R03; R08 clears only on a lit reading, never on a schedule
   assert.equal(r09Resolved.action, 'resolved');
 
   // Node 9B31: an R08 fault latched while commanded ON, then the lantern is
-  // scheduled OFF and reports a clean R01. Until 2026-10-02 that cleared the
-  // latch; now a lamp fault stands until the lamp is seen lit above 20 W.
+  // scheduled OFF and reports a clean R01. That does not clear the latch: a
+  // lamp fault stands until the lamp is seen lit above 20 W.
   const r08 = {
     active_rule_id: 'R08',
     status: 'ACTIVE',
@@ -820,7 +820,7 @@ test('R09 clears with R03; R08 clears only on a lit reading, never on a schedule
   assert.equal(r08Mismatch.action, 'recovery_mismatch_held');
 });
 
-// Operators' rule, 2026-10-02: a lamp fault is raised below 15 W and cleared
+// Operators' rule: a lamp fault is raised below 15 W and cleared
 // only above 20 W; 15-20 W changes nothing. Production carries no ON envelope,
 // so these classify without one.
 const onAt = (second, power_w, irms = 0.2) =>
@@ -1050,10 +1050,10 @@ test("a later-arriving observation sharing an earlier one's source_timestamp is 
 
 /*
  * SELMOS is polled, MQTT/Kafka is pushed, so the two get different ceilings on
- * how old a reading may be and still be classified. The SELMOS figure was one
- * hour until 2026-09-17; it is read from config here rather than repeated as a
+ * how old a reading may be and still be classified. The SELMOS figure is
+ * read from config here rather than repeated as a
  * literal, because the ratio and the boundary behaviour are the contract, not
- * the number. See the note on selmosStaleSeconds for why an hour was too tight
+ * the number. See the note on selmosStaleSeconds for why an hour is too tight
  * for a polled feed: a lantern that loses power stops reporting, so its last
  * reading is exactly the one that arrives late.
  *
@@ -1340,7 +1340,7 @@ test('SELMOS derived power_loss/cut labels never force R12 (node 6426)', () => {
   );
 
   assert.equal(decision.quality.classifiable, true);
-  // Never R12. Since 2026-10-15 this reading is the voltage sensor (R05):
+  // Never R12. This reading is the voltage sensor (R05):
   // 48.3 W at 0.362 A means ~177 V reached the lamp while the sensor read 17.
   assert.notEqual(decision.primary_rule_id, 'R12');
   assert.equal(decision.primary_rule_id, 'R05');
@@ -1357,7 +1357,7 @@ test('a latched R12 clears once a valid observation stops matching it', () => {
   };
   const unmatched = classify(
     // Low volts with mains seen and almost no current: matches no rule. (The
-    // 6426 reading, 0.362 A, is the voltage sensor since 2026-10-15.)
+    // 6426 reading, 0.362 A, is the voltage sensor.)
     base({
       vrms: 16.99,
       irms: 0.05,
@@ -1400,7 +1400,7 @@ test('an unmatched observation does not clear an R08 lantern fault', () => {
   };
   const unmatched = classify(
     // Low volts with mains seen and almost no current: matches no rule. (The
-    // 6426 reading, 0.362 A, is the voltage sensor since 2026-10-15.)
+    // 6426 reading, 0.362 A, is the voltage sensor.)
     base({
       vrms: 16.99,
       irms: 0.05,

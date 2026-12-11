@@ -1,9 +1,9 @@
 // s5-api/src/services/mqttHandler.js
 //
 // The MQTT entry point: subscribes to the topics and hands each message to the
-// file for its type in services/mqtt/ (split 8 Dec 2026, user: "one file per
-// message type"). The commands the server sends are in services/mqtt/publish.js;
-// this file still exports them, so every caller imports from here as before.
+// file for its type in services/mqtt/. The commands the server sends are in
+// services/mqtt/publish.js; this file re-exports them, so callers import them
+// from here.
 import mqtt from '../config/mqtt.js';
 import { handleCommissionStatus } from './mqtt/commissionStatus.js';
 import { handleDeviceHeartbeat } from './mqtt/deviceHeartbeat.js';
@@ -176,7 +176,7 @@ export function setupMQTT(io) {
 
       /*
        * Legacy S-NODE heartbeat compatibility route.
-       * Preferred firmware no longer uses this ambiguous topic.
+       * Preferred firmware does not use this ambiguous topic.
        * Resolver is kept only to support older deployed devices safely.
        */
       if (topic.startsWith('mainserver/otbr/') && topic.includes('/snode/heartbeat/')) {

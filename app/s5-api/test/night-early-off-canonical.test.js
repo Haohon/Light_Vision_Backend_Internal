@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 // Early off (a lantern whose power cut began between 05:00 and its switch-off)
-// used to read only E2s in the legacy heartbeats table, which a node has only
+// does not rely on E2s in the legacy heartbeats table, which a node has only
 // once it owns a devices row. On 6 Oct the historical map showed 9D7F cut at
-// 06:57; the Statistics page showed 0.
+// 06:57; reading that table alone, the Statistics page showed 0.
 //
-// On 7 Oct the user narrowed the rule: a cut already standing at 05:00 is not
-// an early off (BF1C, cut at 02:41 and still out), and a gateway is not a
-// lantern (s3-gw-01 and s3-gw-48 were counted). 35 became 32: 9 lanterns cut
-// at 05:59, 21 at 06:13 and BED8 at 06:59 -- the historical 05:00 and 06:00
-// hours, 9 + 23.
+// A cut already standing at 05:00 is not an early off (BF1C, cut at 02:41 and
+// still out), and a gateway is not a lantern. On 7 Oct that gives 32, not 35
+// (BF1C, s3-gw-01, s3-gw-48 out): 9 lanterns cut at 05:59, 21 at 06:13 and BED8
+// at 06:59 -- the historical 05:00 and 06:00 hours, 9 + 23.
 const source = await readFile(
   new URL('../src/services/nightOperationDailyService.js', import.meta.url),
   'utf8',
@@ -38,7 +37,7 @@ test("early off reads the engine's power-cut faults and explicit E2s", () => {
 });
 
 test('only a cut that begins inside the window counts, never one standing at 05:00', () => {
-  // The "standing at 05:00 counts too" branch is gone.
+  // No "standing at 05:00 counts too" branch.
   assert.doesNotMatch(source, /cut_at_start/);
   assert.doesNotMatch(source, /standing_since/);
   // An activation is a new cut unless the lantern was already cut, or it is an

@@ -1,8 +1,5 @@
 /*
  * Energy (kWh) queries shared by the night review and the dashboard.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';

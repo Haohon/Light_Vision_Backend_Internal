@@ -1,5 +1,5 @@
 /*
- * The rule engine the system runs. Since 21 Oct 2026 that is the user's
+ * The rule engine the system runs: the rule
  * workbook (streetlightRuleEngineWorkbook.js), switched on with field
  * thresholds; streetlightRuleEngineV2.js stays for its normalizers and the
  * area correlation, which the workbook shares.
@@ -11,8 +11,7 @@
  * state's latest_decision) and the coexisting faults in `secondary_rule_ids`.
  *
  * Rule numbers are the workbook's. R17 is control stuck OFF and R18 control
- * stuck ON, the reverse of V2: history written before the switch was
- * renumbered (swapR17R18.js at the app root).
+ * stuck ON, the reverse of V2; stored history uses the workbook's numbers.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -64,8 +63,8 @@ export const RULE_ENGINE_VERSION = RULESET_VERSION;
 export const RULE_CATALOG = WORKBOOK_RULE_CATALOG;
 // The rules that say the lantern itself is at fault: the lamp or driver
 // (R08 / R09) -- the Rule Matrix's "Lantern Fault" and nothing else. A control
-// stuck ON (R18) is the controller's (Node Degraded), not the lantern's (user,
-// 22 Oct: one meaning per rule).
+// stuck ON (R18) is the controller's (Node Degraded), not the lantern's (one
+// meaning per rule).
 export const LANTERN_FAULT_RULE_IDS = Object.freeze(['R08', 'R09']);
 
 export function classifyStreetlight(observation = {}, context = {}, config = {}) {
@@ -170,8 +169,7 @@ export function reduceStreetlightLifecycle(previous = {}, decision = {}, config 
  * clears (R04 "after 18:00 for daylight overlay"). Every other latch stands
  * and the most urgent of them becomes the primary, exactly as a reading would
  * leave it. Returns the V2-shaped transition, or null when the rule is not
- * latched. Until 22 Oct the 18:00 job wrote "no fault" over the state and
- * stamped V2's version, leaving the latches in place to come back.
+ * latched.
  */
 export function closeRuleLatch(previous = {}, ruleId) {
   const current = workbookStateOf(previous);

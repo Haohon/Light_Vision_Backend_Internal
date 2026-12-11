@@ -135,7 +135,7 @@ test('every other "from the future" check allows a node clock running 2 s fast',
 });
 
 test('the watchdog flags a reading held although it arrived on time', () => {
-  // D1A8's stored decision before the fix.
+  // D1A8's stored decision of 21 Oct.
   const held = {
     lifecycle_action: 'quality_held',
     quality: { status: 'STALE', reason: 'heartbeat_stale', classifiable: false },

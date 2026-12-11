@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/heartbeatPayload.js
 // Reading heartbeat payloads (the pipe format), logging what they say, and
 // saving the latest heartbeat.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeEui64, normalizeString, toFiniteNumber } from './common.js';
 
 export function normalizeHeartbeatAckStatus(raw, fallback = 'H1') {
@@ -377,8 +376,8 @@ export function parsePipeHeartbeat(payloadText) {
     pf_x1000: pfRaw,
 
     /*
-     * Legacy aliases kept so existing code does not break.
-     * The alias names are historical; the numeric values still come from the
+     * Aliases that other code still reads as a fallback.
+     * The alias names do not give the scale; the numeric values come from the
      * firmware payload fields and are normalized above using Python parity.
      */
     irms_x100: irmsRaw,

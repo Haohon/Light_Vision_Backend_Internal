@@ -9,12 +9,11 @@ const url = broker.startsWith('mqtt://') ? broker : `mqtt://${broker}`;
 const testProcess = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT);
 
 /*
- * Reconnecting with growing gaps, and logging only when something changes
- * (13 Nov 2026). The broker at this address has refused every attempt: the
- * client retried every second and wrote ~159 log lines a minute, ~230,000 a
- * day, all saying the same thing. It now waits 1 s, 2 s, 4 s ... up to 5
- * minutes between attempts, says why once, and reminds every 30 minutes.
- * Which broker it connects to is unchanged (see the note on publish below).
+ * Reconnecting with growing gaps, and logging only when something changes.
+ * Against a broker that refuses every attempt, a retry every second writes
+ * ~159 log lines a minute, ~230,000 a day, all saying the same thing. So it
+ * waits 1 s, 2 s, 4 s ... up to 5 minutes between attempts, says why once,
+ * and reminds every 30 minutes (see also the note on publish below).
  */
 const BASE_RECONNECT_MS = 1000;
 const MAX_RECONNECT_MS = 5 * 60_000;
@@ -78,11 +77,11 @@ client.on('close', () => {
 });
 
 /*
- * A message is only sent while the broker is connected. Before, a command sent
- * while disconnected waited in memory, and the moment a broker finally
- * answered every waiting command -- however old -- would have gone out to the
- * field at once (FTD join responses, registrations, OTA updates). Refused now,
- * so the caller's own error path runs and nothing stale is ever delivered.
+ * A message is only sent while the broker is connected. Otherwise a command
+ * sent while disconnected would wait in memory, and the moment a broker
+ * answered every waiting command -- however old -- would go out to the field
+ * at once (FTD join responses, registrations, OTA updates). It is refused, so
+ * the caller's own error path runs and nothing stale is ever delivered.
  */
 const rawPublish = client.publish.bind(client);
 client.publish = (topic, message, options, callback) => {

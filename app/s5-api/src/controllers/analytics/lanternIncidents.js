@@ -1,6 +1,6 @@
 /*
  * GET /analytics/lantern-incidents -- the Historical lantern drawer's
- * Incidents tab (user, 11 Nov 2026; mock-ups 24 h / 30 d / 180 d).
+ * Incidents tab (24 h / 30 d / 180 d).
  *
  * Everything that happened to ONE lantern in a window, from what is already
  * stored, each source read by this lantern's keys only:

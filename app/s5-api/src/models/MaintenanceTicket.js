@@ -11,10 +11,7 @@ import sequelize from '../config/db.js';
  * shows the fault. Manual tickets are raised by an operator and only an
  * operator closes them.
  *
- * Replaces the board the browser used to assemble from the newest 100 alerts,
- * which moved anything older than 24 h to Resolved and kept every crew action
- * in one browser's localStorage. The old `tickets` table (Ticket.js) belongs
- * to the v1 site and is left alone.
+ * The `tickets` table (Ticket.js) belongs to the v1 site and is separate.
  */
 const MaintenanceTicket = sequelize.define(
   'MaintenanceTicket',

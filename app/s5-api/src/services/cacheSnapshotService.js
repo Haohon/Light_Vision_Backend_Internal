@@ -5,13 +5,13 @@ import { holdsLead } from '../runtime/leadership.js';
 import { onStop } from '../runtime/shutdown.js';
 
 /*
- * In-memory caches kept across an API restart (27 Oct). The VM's one hard
- * disk does about 200 reads a second; every restart emptied the controller-
+ * In-memory caches kept across an API restart. The VM's one hard
+ * disk does about 200 reads a second; a restart empties the controller-
  * outputs cache, and rebuilding it cold kept the disk 90% busy for minutes
  * (Kafka lost its partition leaders, the ingestion services restarted
  * themselves). Saved as one row every 10 min and on shutdown, read back at
- * start-up before the warm-ups run. ~2 MB. Since 16 Nov also read back by a
- * copy taking over from a running one (zero-downtime deploys).
+ * start-up before the warm-ups run. ~2 MB. Also read back by a copy taking
+ * over from a running one (zero-downtime deploys).
  */
 const TABLE = 'api_cache_snapshots';
 const SAVE_EVERY_MS = 10 * 60_000;

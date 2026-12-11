@@ -1,41 +1,35 @@
-# V1 staging override only. The V2 frontend is deployed separately from
-# /opt/s5/my-react-project and is routed by Nginx under /v2/ on port 4200.
-# Never copy the V2 dist output into app/s5-web; that directory is V1.
+# Server override on top of app/docker-compose.yml. The website (LightVision,
+# /v2/) lives in its own repo, my-react-project, and is deployed separately.
 services:
   # Keep API/Web internal (Nginx 5174 is your public entry)
   s5-api:
-    # Zero-downtime deploys (16 Nov 2026, /opt/s5/staging/bin/s5-api-deploy.sh):
+    # Zero-downtime deploys (bin/s5-api-deploy.sh):
     # no host port of its own. The front door below owns 127.0.0.1:8181 and
     # passes each connection to whichever copy holds the lead, so a second
     # copy can start, warm up and take over beside the running one.
     #
-    # Node itself gets the stop signal: under `npm start` npm killed it within
-    # 2 s, so nothing it did on a stop (saving caches, leaving the Kafka
-    # groups, finishing requests) ever ran. The ordered stop takes a few
+    # Node itself gets the stop signal: under `npm start`, npm kills it within
+    # 2 s, so nothing it does on a stop (saving caches, leaving the Kafka
+    # groups, finishing requests) would run. The ordered stop takes a few
     # seconds, at most ~70 s when it hands over to another copy.
     init: true
     command: ["node", "src/server.js"]
     stop_grace_period: 90s
     volumes:
-      #- /opt/s5/certs/server.crt:/app/certs/server.crt:ro
       - /etc/mosquitto/certs/server.crt:/app/certs/server.crt:ro
       - /opt/s5/staging/logs/s5-api:/app/logs
     environment:
-      # IMPORTANT: staging API must use staging MQTT inside compose network
-      # MQTT_BROKER: mqtt:1883
-      # 2026-12-01 switch-over (john): this server polls the gateways and
-      # sends lamp / time-profile commands through the shared broker on .133
-      # (anonymous, port in the address: config/mqtt.js ignores MQTT_PORT,
-      # MQTT_TLS and the credentials). Overrides MQTT_BROKER in s5-api/.env.
-      # Until the next recreate the running API reaches it through the relay
-      # container s5-mqtt-relay-133 (host.docker.internal:1883 -> here).
+      # The API polls the gateways and sends lamp / time-profile commands
+      # through the shared MQTT broker on 192.168.18.133 (anonymous, port in
+      # the address: config/mqtt.js ignores MQTT_PORT, MQTT_TLS and the
+      # credentials). Overrides MQTT_BROKER in s5-api/.env.
       MQTT_BROKER: "192.168.18.133:1884"
       OTA_ALLOW_INSECURE_HTTP_DEV: "true"
       SELMOS_BASE_URL: http://175.139.231.133:8096/selmos-RestWS/rest/iot-feed
       SELMOS_MERGE_ENABLED: "true"
       SELMOS_SYNC_ENABLED: "true"
-      # 2026-10-01: SELMOS heartbeats switched OFF. No pull from the vendor API
-      # at all -- not the sync, not the raw sweep, not the map's background
+      # SELMOS heartbeats are off (since 2026-10-01). No pull from the vendor
+      # API at all -- not the sync, not the raw sweep, not the map's background
       # refresh, not the drawer's status-history -- so SELMOS lanterns change
       # only through the heartbeat simulator (F key in the web app). The map
       # keeps serving what is already stored (SELMOS_MERGE_ENABLED stays on).
@@ -47,35 +41,33 @@ services:
       # for the fleet as a whole.
       SELMOS_SYNC_CRON: "*/5 * * * *"
       # --- raw 22-field telemetry sweep tuning ---
-      # Batch was 100 with only ~32 slots ever used; the backlog now tops up
-      # every unused live-tier slot, so the batch size is the real throughput
-      # knob. Timeout sits just above the measured p95 of healthy nodes so a
+      # The backlog tops up every unused live-tier slot, so the batch size is
+      # the real throughput knob. Timeout sits just above the measured p95 of healthy nodes so a
       # hanging uncommissioned node cannot hold a worker slot for 8s.
       SELMOS_RAW_SWEEP_BATCH_SIZE: "1500"
-      # 2026-09-03: vendor gateway (175.139.231.133:8096) serves a single
-      # request in ~1.3s but times out en masse at concurrency=16/0ms
-      # spacing/2.5s timeout — 9k+ failures across 2,130 nodes in 2h. Backing
-      # off concurrency/spacing and raising the timeout to let it drain
-      # requests serially instead of contending with itself.
+      # The vendor gateway (175.139.231.133:8096) serves a single request in
+      # ~1.3s but times out en masse at concurrency=16, no spacing and a 2.5s
+      # timeout (9k+ failures across 2,130 nodes in 2h on 2026-09-03). Low
+      # concurrency, spacing and a longer timeout let it drain requests
+      # serially instead of contending with itself.
       SELMOS_RAW_SWEEP_CONCURRENCY: "4"
       SELMOS_RAW_SWEEP_REQUEST_DELAY_MS: "150"
       SELMOS_RAW_REFRESH_MINUTES: "15"
       SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS: "8000"
       SELMOS_RAW_FAILURE_BACKOFF_CAP_MINUTES: "1440"
-      # --- real-time heartbeats (2026-11-30, iotserver01 / 192.168.18.129) ---
+      # --- real-time heartbeats ---
       # Live readings come from the ingestion Kafka on 192.168.18.133
       # (gateways -> .133 MQTT -> .133 Kafka, topic s5.telemetry.heartbeat.v1),
       # not from the local lightvision-kafka. That broker advertises
-      # 192.168.18.133:19092, so the API connects to it directly; no relay.
+      # 192.168.18.133:19092, so the API connects to it directly.
       KAFKA_INGESTION_BROKER: "192.168.18.133:19092"
-      # Must NOT be s5-api-canonical-heartbeat-v1: that group on .133 belongs to
-      # the old server (192.168.18.253). Two servers in one group split the 12
-      # partitions and each sees only part of the heartbeats. This is the group
-      # this server already uses, so its committed offsets carry on (no replay,
-      # no gap). Do not copy these two lines to .253.
+      # Must NOT be s5-api-canonical-heartbeat-v1: another server
+      # (192.168.18.253) reads .133 with that group. Two servers in one group
+      # split the 12 partitions and each sees only part of the heartbeats.
+      # Keep this group so its committed offsets carry on (no replay, no gap).
       KAFKA_CANONICAL_GROUP_ID: "s5-api-canonical-heartbeat-v2-john"
 
-  # The API's front door (16 Nov 2026): nginx -> 127.0.0.1:8181 -> here ->
+  # The API's front door: nginx -> 127.0.0.1:8181 -> here ->
   # whichever s5-api copy is accepting connections (only the one holding the
   # lead does). While no copy accepts -- a crash, an ordinary restart -- it
   # holds connections for up to 30 s instead of turning them away. A pinned
@@ -99,9 +91,9 @@ services:
     networks:
       - default
 
-  # V1 site retired 2026-12-03 (user): the website is LightVision (/v2/).
-  # Starts only with `--profile v1`; its source was removed from app/s5-web
-  # (archive: /home/iotserver01/backups/cleanup-20261203/s5-web-v1-source.tgz).
+  # The old V1 website is retired; LightVision (/v2/) is the website. This
+  # keeps the base file's s5-web service off: it starts only with
+  # `--profile v1`, and its source is not in the repo.
   s5-web:
     profiles: ["v1"]
     build: !reset null
@@ -119,30 +111,10 @@ services:
     init: true
     ports:
       - "127.0.0.1:5434:5432"
-    #[]
 
-  # Kafka: expose only to Tailscale IP for OTBR usage (not public WAN)
+  # Kafka: exposed on the LAN address only (S5_LAN_IP), not the public WAN.
   kafka:
     ports:
-      #- "100.110.141.31:19092:9092"
       - "${S5_LAN_IP:-192.168.18.253}:9092:9092"
     environment:
-      #KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://kafka:29092,PLAINTEXT_EXTERNAL://100.110.141.31:19092,CONTROLLER://kafka:9093"
       KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://${S5_LAN_IP:-192.168.18.253}:9092,CONTROLLER://kafka:9093"
-
-  # NEW: staging MQTT broker
-#   mqtt:
-#     image: eclipse-mosquitto:2
-#     restart: unless-stopped
-#     ports:
-#       # Expose only to Tailscale IP (NOT public WAN)
-#       - "100.110.141.31:1884:1883"
-#     volumes:
-#       - /opt/s5/staging/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-#       - /opt/s5/certs/server.crt:/app/certs/server.crt:ro
-#       - mqtt-staging-data:/mosquitto/data
-#       - mqtt-staging-log:/mosquitto/log
-
-# volumes:
-#   mqtt-staging-data:
-#   mqtt-staging-log:

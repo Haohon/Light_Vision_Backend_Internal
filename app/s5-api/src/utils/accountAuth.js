@@ -10,10 +10,9 @@ const CONTROL_ROOM_ROLE = 'control_room';
  * Sessions are standard JWTs (RFC 7519): HS256, signed with
  * ACCOUNT_JWT_SECRET, carried in the HttpOnly `s5_session` cookie.
  *
- * The secret has no fallback. The token this replaced (2026-10-01) fell back
- * to the database name, user and password when no secret was set -- and none
- * was -- so anyone holding the database password could mint a session for any
- * account. A missing or short secret now refuses sign-in (503) rather than
+ * The secret has no fallback: one built from the database name, user and
+ * password would let anyone holding the database password mint a session for
+ * any account. A missing or short secret refuses sign-in (503) rather than
  * signing with something guessable.
  */
 const JWT_ALGORITHM = 'HS256';

@@ -17,7 +17,6 @@ const SWITCH_ON_GRACE_MINUTES = Math.max(
 // lamp band (engineLampBand.js; below it the lamp is "not lighting"). S3 nodes
 // draw 2-14 W while dark and send the dim output as a 0/1 bit, so the generic
 // "any power, or a dim level" test below would call a dark S3 lantern lit.
-// Until 23 Oct this read the retired V2 engine's setting.
 const S3_LIT_WATTS = LAMP_DARK_BELOW_W;
 
 /*
@@ -25,8 +24,7 @@ const S3_LIT_WATTS = LAMP_DARK_BELOW_W;
  * own time profile's first lit stage (nodeSwitchWindowService, the lookup the
  * rule engine and the switch-on carry-over use), on the evening that opens the
  * night. A profile that never lights the lamp gives no time, and the lantern
- * is not judged on switch-on. Until 2026-10-05 switch-on was computed for
- * SELMOS lanterns only, so once SELMOS stopped every lantern read "No data".
+ * is not judged on switch-on.
  */
 async function expectedSwitchOnTimes(operationDate, transaction) {
   const nodes = await sequelize.query(
@@ -162,7 +160,7 @@ export async function generateNightOperationDailyForDate(
   const earlyOffTo = new Date(`${operationDate}T07:00:00.000+08:00`);
   const switchOnTimes = await expectedSwitchOnTimes(operationDate, transaction);
   // Entries replaced on their pole and already silent that night are not
-  // lanterns of the night, as on the live and Historical maps (10 Nov).
+  // lanterns of the night, as on the live and Historical maps.
   const replacedKeys = await replacedKeysForNight(from);
 
   const rows = await sequelize.query(
@@ -354,10 +352,10 @@ export async function generateNightOperationDailyForDate(
         -- the ONLY accepted power-cut evidence is a genuine controller
         -- acknowledgement code 'E2'. SELMOS's status/secondary_status/final_status
         -- columns ('power_loss', 'cut', ...) are SELMOS's own derived verdict, not
-        -- an ack the node sent, and synthesizing 'E2' from them previously caused
-        -- this daily pipeline's critical/early-off numbers to disagree with the
-        -- authoritative V2 replay (see node 6426 false-positive incident referenced
-        -- in streetlightRuleEngineV2.js).
+        -- an ack the node sent, and synthesizing 'E2' from them makes this daily
+        -- pipeline's critical/early-off numbers disagree with the authoritative
+        -- V2 replay (see the node 6426 false-positive incident in
+        -- streetlightRuleEngineV2.js).
         CASE
           WHEN upper(btrim(coalesce(h.ack_code, ''))) = 'E2'
           THEN 'E2'
@@ -475,9 +473,8 @@ export async function generateNightOperationDailyForDate(
         *,
         CASE
           WHEN upper(coalesce(ack_code, '')) IN ('E2', 'POWER_CUT', 'POWERCUT', 'AC_LOSS', 'AC_MISSING') THEN 'critical'
-          -- Lit from the engine's 15 W; DIM is a lit lamp at a reduced level.
-          -- Until 23 Oct any reading above 0 W under a 10 W line was 'dim': a
-          -- dark lamp's standby draw counted as lit.
+          -- Lit from the engine's lamp band (lampLitFromWatts, 21 W); DIM is a
+          -- lit lamp at a reduced level. A dark lamp's standby draw is not lit.
           WHEN coalesce(pwr, 0) >= :lampLitFromWatts AND coalesce(brightness, 0) > 0 AND coalesce(brightness, 0) < 100 THEN 'dim'
           WHEN coalesce(pwr, 0) >= :lampLitFromWatts THEN 'on'
           ELSE 'off'
@@ -581,8 +578,7 @@ export async function generateNightOperationDailyForDate(
     ),
     -- Early off: every lantern whose power cut BEGAN between 05:00 and its
     -- switch-off (07:00 unless its own timetable says earlier), +1 per
-    -- lantern. A cut already standing at 05:00 is not an early off (user rule,
-    -- 7 Oct, replacing the 6 Oct "standing counts too"): BF1C, cut at 02:41
+    -- lantern. A cut already standing at 05:00 is not an early off: BF1C, cut at 02:41
     -- and still out, belongs to the night, not to the morning, which is also
     -- how the historical 05:00 and 06:00 hours treat it. A new cut inside the
     -- window still counts when an earlier one had cleared. It is read from the
@@ -593,10 +589,11 @@ export async function generateNightOperationDailyForDate(
     -- An explicit E2 inside the window counts too: the engine's stale gate
     -- can drop an E2 that arrives late (canonical-e2-dropped-as-stale).
     --
-    -- It used to read only E2s in the legacy heartbeats table, which a node
-    -- has only once it owns a devices row. On 6 Oct the historical map showed
-    -- RND TESTING 01-03 cut since the 19:00 switch-on and 9D7F cut at 06:57,
-    -- and early off read 0. Device-owned nodes appear in both sources, so
+    -- E2s in the legacy heartbeats table alone are not enough: a node has
+    -- them there only once it owns a devices row (on 6 Oct, read that way,
+    -- early off was 0 while the historical map showed RND TESTING 01-03 cut
+    -- since the 19:00 switch-on and 9D7F cut at 06:57). Device-owned nodes
+    -- appear in both sources, so
     -- final_rows combines them with least()/greatest(), never adds them.
     -- Both sliced by time first, on (rule_id, occurred_at) and
     -- (data_source, source_timestamp): joined to the node keys before that,

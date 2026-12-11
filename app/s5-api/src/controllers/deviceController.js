@@ -448,9 +448,9 @@ function normalizeTsMs(raw) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-// The newest stored heartbeat per id, in one round trip. This used to be one
-// query per lantern, awaited in turn (52 on 26 Oct), which was most of the
-// 2.3-3.4 s every map spent on this list.
+// The newest stored heartbeat per id, in one round trip. One query per
+// lantern, awaited in turn (52 on 26 Oct), costs most of the 2.3-3.4 s a map
+// spends on this list.
 async function findLatestStoredHeartbeatProfiles(ids) {
   const aliases = [...new Set(ids.map((id) => normalizeId(id)).filter(Boolean))];
   if (!aliases.length) return new Map();

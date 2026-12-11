@@ -311,8 +311,8 @@ export async function evaluateGroupBlackout(groupId, now = new Date()) {
       blackout_incident_id: stateResult.status === 'ACTIVE' ? stateResult.incident_id : null,
     };
     // Only the rows that do not already hold these values. This runs on every
-    // heartbeat and rewrote the whole street each time (~170 rows a message,
-    // ~45% of the database's write log on 19 Oct) to the values it already had.
+    // heartbeat; rewriting the whole street each time (~170 rows a message) to
+    // the values it already had was ~45% of the database's write log on 19 Oct.
     await LatestHeartbeat.update(blackout, {
       where: {
         node_id: { [Op.in]: nodeIds },

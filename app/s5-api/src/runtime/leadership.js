@@ -1,10 +1,10 @@
 import pg from 'pg';
 
 /*
- * Which API copy is "the one" (user, 16 Nov 2026: zero-downtime deploys).
+ * Which API copy is "the one" (for zero-downtime deploys).
  *
  * Normally one copy runs. During a deploy a second one starts beside it
- * (scripts/s5-api-deploy.sh), warms its caches while the first keeps serving,
+ * (bin/s5-api-deploy.sh), warms its caches while the first keeps serving,
  * and takes over when the first stops -- no gap, no cold start. Only one of
  * them may answer the website and do the work that must not run twice: the
  * Kafka and MQTT readers, the scheduled jobs, the night report. That one is
@@ -162,8 +162,8 @@ export function createLeadership({ connect = defaultConnect, log = console } = {
     },
 
     // The lock could not be reached at start (the database down): run as the
-    // only copy, as before 16 Nov, and take the lock as soon as it can be
-    // reached. If another copy got it first, this one stops (onLost).
+    // only copy, and take the lock as soon as it can be reached. If another
+    // copy got it first, this one stops (onLost).
     runSolo({ retryMs = 10_000 } = {}) {
       holding = true;
       role = 'solo';

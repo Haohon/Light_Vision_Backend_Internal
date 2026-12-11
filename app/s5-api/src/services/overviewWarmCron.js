@@ -95,16 +95,12 @@ async function runOverviewWarmCycle(source) {
     // Skip any slot whose cache entry is still valid, not just the unscoped
     // one.
     //
-    // This guard used to apply to the unscoped query alone, because a
-    // parliament slot was keyed on the overview revision: it went stale on
-    // every ~60s bump, so testing its freshness would always have said
-    // "rebuild" anyway. Parliament slots are now TTL-keyed
-    // (see overviewSnapshotCacheKey), which made the narrow guard actively
-    // harmful -- the cron rebuilt all eleven every single cycle even though
-    // each entry stays valid for ~180s, so ~11 full rebuilds per minute ran
-    // permanently against the same DB the map's own requests need. That is
-    // what made a real parliament click take anywhere from 0.2s to 15s
-    // depending on what the cron happened to be doing at the time.
+    // Parliament slots are TTL-keyed (see overviewSnapshotCacheKey) and each
+    // entry stays valid for ~180s. Without this check the cron would rebuild
+    // all eleven every cycle -- ~11 full rebuilds per minute against the same
+    // DB the map's own requests need -- and a real parliament click took
+    // anywhere from 0.2s to 15s depending on what the cron happened to be
+    // doing at the time.
     if (isOverviewSnapshotFresh(query)) {
       skipped += 1;
       continue;
@@ -165,5 +161,5 @@ export function startOverviewWarmCron({ runNow = true } = {}) {
 }
 
 // One warm cycle now, awaited: a stand-in copy warms the live map before it
-// takes over (runtime/standIn.js, 16 Nov 2026).
+// takes over (runtime/standIn.js).
 export const warmOverviewNow = (source = 'now') => runOverviewWarm(source);

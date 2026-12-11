@@ -119,7 +119,7 @@ test('within its stale window an answer is served at once and recomputed behind 
   );
   await call(handler, '/n?lanterns=0');
   clock = 5000;
-  // Stale: the old answer straight away, one recompute started.
+  // Stale: the previous answer straight away, one recompute started.
   const stale = await call(handler, '/n?lanterns=0');
   assert.deepEqual(stale.res.body, { runs: 1 });
   const again = await call(handler, '/n?lanterns=0');

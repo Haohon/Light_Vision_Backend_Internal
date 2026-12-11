@@ -1,9 +1,6 @@
 /*
  * The lantern rows the maps are built from: the database query, the per-row
  * classification and the visualization response.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';
@@ -94,7 +91,7 @@ export function classifyLanternVisualizationRow(row = {}, referenceDate = new Da
   const updateMs = latestUpdateMs(row);
   // `online` is a statement about the radio, not about the lamp. It is
   // reported alongside the classification so callers can mark the reading as
-  // stale, but it no longer gates the classification itself: the conditions
+  // stale, but it does not gate the classification itself: the conditions
   // below are evaluated against whatever the last reading said, so a lantern
   // that stops reporting keeps the state and the fault it last held instead
   // of being rewritten to OFFLINE. `evaluated` is the real gate -- there has
@@ -122,7 +119,7 @@ export function classifyLanternVisualizationRow(row = {}, referenceDate = new Da
       R16: 'incomplete_telemetry',
       R18: 'faulty',
       R17: 'node_fault',
-      // Node Degraded (27 Oct): drawn as the node problem, counted on its own row.
+      // Node Degraded: drawn as the node problem, counted on its own row.
       R21: 'node_fault',
       R22: 'node_fault',
     };
@@ -582,7 +579,7 @@ async function queryLanternVisualizationRows(query = {}) {
         // that row is what carries their coordinates -- the canonical schema has
         // none, so dropping one earlier would remove the lantern from the map
         // rather than move it to a different source. See
-        // migrateCanonicalOwnedNodesToDevices.js.
+        // canonicalNodeAdoptionService.js.
         if (key && existing.has(key) && isCanonicalOwnedNode(key)) continue;
 
         if (key && existing.has(key)) {

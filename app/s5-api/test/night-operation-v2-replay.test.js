@@ -32,8 +32,7 @@ const observation = (timestamp, values = {}) => ({
   irms: 0.2,
   power_w: 50,
   zcd: 1,
-  // The workbook engine (21 Oct) takes the command the node itself reports
-  // applied, and the actuator's health from its control bits.
+  // The workbook engine takes the command the node itself reports applied.
   lamp_ctrl: 1,
   on_ctrl: 1,
   dim_ctrl: 1,
@@ -59,8 +58,7 @@ test('night replay confirms a V2 fault, clears it, and retains the worst night o
   assert.ok(record.rule_counts.R08 >= 1);
 });
 
-// R10 is a warning, so its night state is 'warning' -- the old 'supply_fault'
-// expectations here predated that. One reading raises a fault (user, 21 Oct);
+// R10 is a warning, so its night state is 'warning'. One reading raises a fault;
 // the pending cases set readingsToRaiseAndClear to 3, which stays configurable.
 const lowVoltage = (minute) => observation(`2026-08-13T11:0${minute}:00.000Z`, { vrms: 180 });
 const THREE = { confirmCount: 3 };
@@ -102,7 +100,7 @@ test('with three readings to raise, fault heartbeats that never reach three in a
   assert.equal(record.rule_counts.R08, 0);
 });
 
-// No "Unclassified Telemetry" outcome (user, 27 Oct): a reading no rule
+// No "Unclassified Telemetry" outcome: a reading no rule
 // matches -- here a healthy lit DIM reading, which no rule names normal --
 // leaves an otherwise normal night normal. The count stays in the evidence.
 test('a reading no rule matched does not make the night unclassified', () => {
@@ -130,8 +128,7 @@ test('heartbeat-present invalid telemetry is not reported as no data', () => {
   assert.equal(record.classification_evidence.classifiable_count, 0);
 });
 
-// An E2 that the quality gate cannot classify. Since 2026-10-02 a power-cut
-// night takes three of them in a row, like every other fault.
+// An E2 that the quality gate cannot classify.
 const incompleteE2 = (minute) =>
   observation(`2026-08-13T11:0${minute}:00.000Z`, {
     ack_code_label: 'E2',
@@ -294,7 +291,7 @@ test('historical replay classifies on the electrical fields it actually has, not
   // 'incomplete_telemetry' solely because of which channel delivered them.
   // telemetry_22_verified still correctly reports false (diagnostic only,
   // e.g. surfaced in classification_evidence for troubleshooting), but it
-  // must no longer force parse_ok=false when the columns the rule engine
+  // must not force parse_ok=false when the columns the rule engine
   // actually needs (vrms/irms/power_w) are present and valid.
   const reduced = normalizeHistoricalSelmosHeartbeat({
     node_id: 'NODE-1',
@@ -322,7 +319,7 @@ test('historical replay classifies on the electrical fields it actually has, not
   );
 
   // A genuinely incomplete reading (no usable vrms/irms/power anywhere on
-  // the row) must still fail to classify -- this fix only stops discarding
+  // the row) must still fail to classify -- this only stops discarding
   // data that IS there, it doesn't relax the rule engine's own requirements.
   const genuinelyIncomplete = normalizeHistoricalSelmosHeartbeat({
     node_id: 'NODE-1',

@@ -10,8 +10,8 @@ import {
 } from '../src/controllers/analytics/nightOperation.js';
 
 /*
- * lanterns=map: the night's rows cut to the Analytic map's 11 fields (user,
- * 7 Dec 2026: the page took very long to open for someone new). 48.7 MB ->
+ * lanterns=map: the night's rows cut to the Analytic map's 11 fields, so the
+ * page opens fast on a first visit. 48.7 MB ->
  * 7.1 MB for the night of 6 -> 7 Dec, with the page's figures identical.
  */
 const controller = readFileSync(

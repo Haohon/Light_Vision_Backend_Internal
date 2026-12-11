@@ -1,12 +1,12 @@
 /*
- * An orderly stop (16 Nov 2026, zero-downtime deploys).
+ * An orderly stop (zero-downtime deploys; docker compose up/stop sends
+ * SIGTERM).
  *
- * Until now a stop (docker compose up/stop sends SIGTERM) saved one cache and
- * exited within 5 s: requests in progress were cut, the Kafka readers never
- * left their groups (the next copy waited ~30 s for Kafka to give up on them)
- * and every browser lost its live connection at once.
+ * A quick exit would cut requests in progress, leave the Kafka readers in
+ * their groups (the next copy then waits ~30 s for Kafka to give up on them)
+ * and drop every browser's live connection at once.
  *
- * Now each part registers a step and a stop runs them in order:
+ * So each part registers a step and a stop runs them in order:
  *   10  stop the work that must not run twice (Kafka/MQTT readers, scheduled jobs)
  *   20  save the caches the next copy reads back
  *   30  let go of the lead (runtime/leadership.js)

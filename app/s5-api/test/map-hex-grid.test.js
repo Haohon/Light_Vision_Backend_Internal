@@ -13,8 +13,8 @@ import {
 
 /*
  * The map's hex grid: the 3D issue columns' cells (frontend getHexBin, 45 m)
- * and, since 4 Nov, the late power ON peers. The cells below are the ones the
- * frontend's getHexBin gives for the same positions (checked 4 Nov), so a
+ * and the late power ON peers. The cells below are the ones the
+ * frontend's getHexBin gives for the same positions, so a
  * change on either side shows up here.
  */
 test('the cells are the ones the map draws its columns in', () => {

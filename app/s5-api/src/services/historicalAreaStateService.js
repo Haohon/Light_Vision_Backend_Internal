@@ -1,6 +1,6 @@
 /*
- * The Historical map's right panel, built like the live map's (user spec
- * 2026-10-20): Operating state, Control profile, Device faults, Site issues
+ * The Historical map's right panel, built like the live map's: Operating
+ * state, Control profile, Device faults, Site issues
  * and Asset conditions, for the reviewed hour instead of now. Each lantern is
  * classified the way the live map classifies it (src/features/map/
  * stateDimensions.js in the browser), as of the end of the hour:
@@ -9,7 +9,7 @@
  *                     no reading in the 48 h before (the live retention);
  *                     else the stored state the transitions had then
  *                     (lanternStateService), else lit by the hour's own
- *                     reading (15 W) or OFF; from 21 Oct a lamp fault is OFF
+ *                     reading (21 W) or OFF; from 21 Oct a lamp fault is OFF
  *                     and a stuck-lit one ON, as on the live map
  *   Device faults     the hour's faults -- the same rows the hex bars count
  *                     (historicalV2HourRows): Lantern for R08 / R09 / R14,
@@ -43,17 +43,18 @@ export const LIFECYCLE_OF_REPORT = Object.freeze({
   node_issue: 'PROJECT',
   decommissioned: 'DECOMMISSIONED',
 });
-// Every device fault the system detects is the lantern's (user rule 6 Nov
-// 2026, "all blame to lantern fault"): the controller's rules count under
+// Every device fault the system detects is the lantern's: the controller's
+// rules count under
 // Lantern fault too, and Node fault holds only what an operator reported by
 // hand (facts.fieldIssue, fieldIssueTypes.js). Node degraded keeps its row.
 const LANTERN_RULES = new Set(['R08', 'R09', 'R14']);
 const NODE_RULES = new Set(['R04', 'R06', 'R07', 'R16', 'R17', 'R18', 'R19', 'R20']);
-// Node degraded (user, 27 Oct): the node reported a failed command while its
-// lamp obeyed. Its own panel row, as on the live map. Since 29 Oct the failed
-// voltage sensor (R05, device fault layer 3) is filed here too.
+// Node degraded: the node reported a failed command while its lamp obeyed.
+// Its own panel row, as on the live map. The failed voltage sensor (R05,
+// device fault layer 3) is filed here too.
 const NODE_DEGRADED_RULES = new Set(['R05', 'R21', 'R22']);
-// Not faults for an audience without diagnostics (DBKL; utils/mapAudience.js).
+// Not faults for an audience without diagnostics (DBKL; the browser's
+// utils/mapAudience.js).
 const DIAGNOSTIC_RULES = new Set(['R05', 'R06', 'R07', 'R16', 'R17', 'R19', 'R20']);
 const RETENTION_MS = 48 * 60 * 60 * 1000;
 const LAMP_COMMANDS = Object.freeze({ 0: 'OFF', 1: 'ON', 2: 'DIM' });
@@ -170,7 +171,7 @@ function classifyDetectedLantern(
     } else if (LANTERN_RULES.has(row.rule_id)) kind = 'LANTERN';
     else if (NODE_RULES.has(row.rule_id)) kind = 'NODE';
     else if (NODE_DEGRADED_RULES.has(row.rule_id)) kind = 'NODE_DEGRADED';
-    // Detected on the node, blamed on the lantern (6 Nov).
+    // Detected on the node, blamed on the lantern.
     if (kind === 'NODE') kind = 'LANTERN';
     if (kind && (!deviceRule || priorityOf(row.rule_id) < priorityOf(deviceRule))) {
       device = kind;
@@ -190,7 +191,7 @@ function classifyDetectedLantern(
   // ON / OFF for a fault as the live map sets it (lanternStateService
   // operatingFromReading): a lamp that does not light is OFF, one stuck lit is
   // ON, whatever the command. The stored transitions were written under the
-  // faults of their day, which the re-judged history no longer has.
+  // faults of their day, which differ from the re-judged history.
   let operatingShown = operating;
   if (
     atMs >= DEVICE_FAULT_LAYERS_FROM_MS &&
@@ -319,8 +320,8 @@ export async function loadAreaLanterns({ parlimen = null } = {}) {
 
 /* ------------------------------------------------------- a whole night at once
  *
- * The Historical chart plots the picked panel row hour by hour (user,
- * 2026-10-20), so a night's 24 hours are classified together: each input is
+ * The Historical chart plots the picked panel row hour by hour, so a
+ * night's 24 hours are classified together: each input is
  * read once for the whole night, as ordered lists per lantern, and every hour
  * asks the lists for its own instant. One hour took ~2 s on its own; asked
  * 24 times that was 45-50 s.
@@ -396,12 +397,12 @@ async function queryHourlyReadings(fromMs, toMs) {
 }
 
 /*
- * A settled night's hourly readings kept in the database (user, 11 Nov 2026:
- * opening an old night in Historical took minutes after every restart). The
+ * A settled night's hourly readings kept in the database, so opening an old
+ * night in Historical does not take minutes after every restart. The
  * query above reads the whole night's readings -- ~21 s cold on the HDD --
  * and their answer never changes once the night is over and late Kafka
  * readings have arrived (SETTLED_AFTER_MS). Kept as one compact row per
- * window; a failure only means the query runs as before.
+ * window; a failure only means the query runs instead.
  */
 const HOURLY_STORE = 'historical_hourly_readings';
 const SETTLED_AFTER_MS = 6 * 60 * 60 * 1000;

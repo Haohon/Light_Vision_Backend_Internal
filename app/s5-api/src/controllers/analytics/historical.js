@@ -1,9 +1,6 @@
 /*
  * The Historical map: hour rows, issue maps, the area panel, the trend and
  * the night warm-up.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import { fieldIssueOf } from '../../services/fieldIssueTypes.js';
 import sequelize from '../../config/db.js';
@@ -137,8 +134,8 @@ function historicalV2StatusForRule(ruleId) {
   if (id === 'R04') return 'DAY_BURNER';
   if (['R05', 'R07', 'R19'].includes(id)) return 'SENSOR_FAULT';
   if (id === 'R16') return 'INCOMPLETE_TELEMETRY';
-  // R18 relay stuck closed is the node's relay (user rule 2026-10-13: a fault
-  // judged the node's is never called a lantern fault).
+  // R18 relay stuck closed is the node's relay: a fault judged the node's is
+  // never called a lantern fault.
   if (['R06', 'R18', 'R17', 'R20', 'R21', 'R22'].includes(id)) return 'NODE_FAULT';
   if (['R08', 'R09'].includes(id)) return 'LANTERN_FAULT';
   // R10 returns null below: under-voltage is a warning, so the historical
@@ -156,9 +153,8 @@ function historicalV2StatusForRule(ruleId) {
 /*
  * Blackout groups (blackoutClusterService) in the reviewed hour.
  *
- * Their lanterns stay one Critical Fault each (user, 8 Oct: "show normal
- * critical fault ... by individual"), so every hour's counts are what they
- * were before groups were recorded. Blackout counts the GROUPS: a group is in
+ * Their lanterns stay one Critical Fault each, so grouping does not change
+ * any hour's counts. Blackout counts the GROUPS: a group is in
  * an hour when one of its lanterns' power losses counts in that hour -- the
  * 05:59 cut is the 05:00 hour's, like any other cut -- and blackout_lanterns
  * counts those critical faults. Neither is part of all_faults. Matched on the
@@ -210,7 +206,7 @@ function historicalHourBlackoutGroups(groups = [], rows = []) {
     );
 }
 
-// A failed lookup leaves the hour as it was before groups were recorded.
+// A failed lookup leaves the hour without groups.
 async function historicalBlackoutGroups(from, to) {
   try {
     return await loadBlackoutGroupsBetween(from, to);
@@ -221,15 +217,15 @@ async function historicalBlackoutGroups(from, to) {
 }
 
 /*
- * A row's status: its rule's, except R08 on a lantern whose controller was
- * holding the lamp off at the moment reviewed, which is the node's fault as on
- * the live map (lampFaultNodeOutputs.isControllerHoldingLampOff). Its
- * `node_outputs` is stamped by withHistoricalControllerOutputs.
+ * A row's status: its rule's. R08 on a lantern whose controller was holding
+ * the lamp off at the moment reviewed is LANTERN_FAULT too, as on the live map
+ * (lampFaultNodeOutputs.isControllerHoldingLampOff). Its `node_outputs` is
+ * stamped by withHistoricalControllerOutputs.
  */
-// Every fault detected on a node is the lantern's (user rule 6 Nov 2026, "all
-// blame to lantern fault"): the controller's and the sensors' rules are
-// counted and drawn as LANTERN_FAULT, as on the live map. The voltage sensor
-// reading 0 V (R05) and the failed-result-bit rules keep Node degraded.
+// Every fault detected on a node is the lantern's: the controller's and the
+// sensors' rules are counted and drawn as LANTERN_FAULT, as on the live map.
+// The voltage sensor reading 0 V (R05) and the failed-result-bit rules keep
+// Node degraded.
 const NODE_DEGRADED_RULE_IDS = new Set(['R05', 'R21', 'R22']);
 function historicalV2StatusForRow(row = {}) {
   const ruleId = String(row.night_outcome_rule_id || row.rule_id || '')
@@ -513,24 +509,24 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  *       evening's 18:00 (night hours, 18:00-07:59) or inside the hour
  *       (08:00-17:59); see historicalCarryFromMs.
  *
- * (b) is the half this used to be missing, and its absence was visible: an R12
- * power loss that latched at 19:00 and was still being re-confirmed by a
- * heartbeat every 15 minutes appeared in the 19:00 bucket and in no bucket
- * after it, so 01:00 reported zero critical faults while the live drawer for
- * the same lantern read "R12 - Power loss - ACTIVE, ongoing since 19:00".
- * An hour is a state of the network, not a list of the minute's new alarms.
+ * Without (b), an R12 power loss that latched at 19:00 and is still
+ * re-confirmed by a heartbeat every 15 minutes appears in the 19:00 bucket and
+ * in no bucket after it, so 01:00 reports zero critical faults while the live
+ * drawer for the same lantern reads "R12 - Power loss - ACTIVE, ongoing since
+ * 19:00". An hour is a state of the network, not a list of the minute's new
+ * alarms.
  *
- * Until 17 Nov 2026 (b) also needed a reading INSIDE the hour, so a lantern
- * that went silent after its fault dropped off every later hour of the night
- * (7360: R08 re-confirmed at 23:42, absent at 00:00). The user's rule: through
- * the night a lantern keeps its last state; by day only fresh heartbeats count.
+ * At night (b) needs no reading INSIDE the hour, or a lantern that goes silent
+ * after its fault would drop off every later hour of the night (7360: R08
+ * re-confirmed at 23:42, absent at 00:00). Through the night a lantern keeps
+ * its last state; by day only fresh heartbeats count.
  *
- * Still true, and still the point of the "v2" in the name: no raw SELMOS
- * status or voltage reading may manufacture a fault. Every row here is a V2
+ * The point of the "v2" in the name: no raw SELMOS status or voltage reading
+ * may manufacture a fault. Every row here is a V2
  * rule activation the engine persisted.
  */
 /*
- * When a silent lantern keeps its last fault (user, 17 Nov 2026).
+ * When a silent lantern keeps its last fault.
  *
  *  - Night, 18:00 to 07:59 Malaysia time: a lantern keeps the last state its
  *    heartbeats showed since THIS EVENING's 18:00. A fault carried into a
@@ -540,14 +536,14 @@ const HISTORICAL_V2_STANDING_LOOKBACK_DAYS = Math.max(
  *  - Day, 08:00 to 17:59: no carrying. A fault shows only on a lantern that
  *    reported inside that window, so the day is judged on fresh heartbeats.
  *
- * Why the night starts at 18:00 (user, 19 Nov 2026): 7360 held R08 and
- * reported at 18:50 and 18:55, then not again until 20:04. With the night
- * starting at 19:00 it showed at 18:45, vanished for the whole 19:00 hour and
- * came back at 20:00. The user then asked for the 18:00-18:59 windows to carry
- * as well, so a fault heard at 18:20 no longer drops out at 18:30 and 18:45.
- * 18:00 is where the Historical window and its "Lit 18:00-07:00" band begin.
+ * Why the night starts at 18:00: 7360 held R08 and reported at 18:50 and
+ * 18:55, then not again until 20:04. A night starting at 19:00 shows it at
+ * 18:45, drops it for the whole 19:00 hour and shows it again at 20:00. From
+ * 18:00 the 18:00-18:59 windows carry as well, so a fault heard at 18:20 still
+ * shows at 18:30 and 18:45. 18:00 is where the Historical window and its
+ * "Lit 18:00-07:00" band begin.
  *
- * Last night's faults still do not carry: they need a heartbeat from this
+ * Last night's faults do not carry: they need a heartbeat from this
  * evening (18:00 onwards) before they count again.
  *
  * Listed in both storeLogicOf fingerprints below, so kept nights and hours are
@@ -588,8 +584,8 @@ const HISTORICAL_V2_MAP_COUNT_SEMANTICS = 'hourly_v2_standing_or_activated_fault
  *
  * A historical review asks "what was faulted AT 06:00", so it has to be the
  * reading's own clock. Ingest time answers "what did we learn between 06:00
- * and 07:00", which is a live-monitoring question and the reason this screen
- * disagreed with the night report's Early OFF tile for the same two hours.
+ * and 07:00", which is a live-monitoring question and would make this screen
+ * disagree with the night report's Early OFF tile for the same two hours.
  *
  * Switching the axis reorders almost nothing -- 72 of 273,157 events (0.03%)
  * change position within their lantern's sequence -- so the lifecycle the
@@ -605,18 +601,17 @@ async function historicalV2EventsOutcomeRows(
     includeLocations = false,
     dedupe = true,
     // Include faults that were already standing when the window opened and had
-    // not been resolved when it closed, on lanterns that reported inside it.
-    // See HISTORICAL_V2_MAP_COUNT_SEMANTICS for why an hour needs these.
+    // not been resolved when it closed, on lanterns that reported recently
+    // enough (historicalCarryFromMs). See HISTORICAL_V2_MAP_COUNT_SEMANTICS
+    // for why an hour needs these.
     carryStanding = true,
     // When set, each row is marked with whether the lantern actually reported
     // telemetry within this many seconds before `to`, as `telemetry_fresh`.
     //
-    // This used to be a filter that DROPPED stale rows, on the same
-    // "stale heartbeat outranks fault severity" rule the live overview applied.
-    // Both are gone: a latched fault on a lantern that has stopped reporting is
-    // still the last thing known about that lantern, so the reviewed hour keeps
-    // showing it and reports the silence as staleness instead. The probe is
-    // retained as a projected flag so the map can mark those rows.
+    // It marks rows, never drops them: a latched fault on a lantern that has
+    // stopped reporting is still the last thing known about that lantern, so
+    // the reviewed hour keeps showing it and reports the silence as staleness
+    // instead, and the map can mark those rows.
     freshTelemetrySeconds = null,
     // Every activation whose interval reaches into [from, to] -- one per
     // event, with its id as `event_id` -- rather than one window's faults: the
@@ -701,7 +696,7 @@ async function historicalV2EventsOutcomeRows(
 
   // Still ACTIVE at the end of the window, and the lantern reported between
   // historicalCarryFromMs(from) and the window's end: since this evening's
-  // 18:00 at night, inside the window by day (user, 17 + 19 Nov 2026). Probed on
+  // 18:00 at night, inside the window by day. Probed on
   // `source_timestamp`, the clock the hour itself is measured on
   // (HISTORICAL_V2_OBSERVED_AT).
   const carriedStanding = intersecting
@@ -866,16 +861,16 @@ async function historicalV2EventsOutcomeRows(
 // and every other browser ask for the same few hours, and a browser that
 // aborts and re-asks never cancels the query already running -- on 2026-09-25
 // four hours were requested 24 times in one hour, 20 of them aborted, each a
-// full event-table scan. Same TTLs as historicalV2OutcomeRows; bounded low
+// full event-table scan. TTLs are the HISTORICAL_V2_ROWS_TTL_* ones; bounded
 // because a peak hour is ~2,600 rows carrying their evidence.
 //
-// Performance pass (user, 21 Oct): the cache held 8 hours, so stepping through
-// a night -- 24 hours, against the night before -- kept rebuilding hours at
-// 1.1-4.4 s each. Rows are cached without the event's `evidence` (1.2-3 KB
-// each, read by neither historicalV2Feature nor countHistoricalV2Outcomes),
-// which makes four nights affordable; an hour that ended over 6 hours ago keeps
-// 2 hours (late readings land within hours, not days); and an expired hour is
-// served at once while it is rebuilt behind it, up to six of its lifetimes old.
+// Stepping through a night -- 24 hours, against the night before -- with only
+// 8 hours cached keeps rebuilding hours at 1.1-4.4 s each. Rows are cached
+// without the event's `evidence` (1.2-3 KB each, read by neither
+// historicalV2Feature nor countHistoricalV2Outcomes), which makes four nights
+// affordable; an hour that ended over 6 hours ago keeps 2 hours (late
+// readings land within hours, not days); and an expired hour is served at
+// once while it is rebuilt behind it, up to six of its lifetimes old.
 const HISTORICAL_V2_HOUR_ROWS_CACHE_MAX = 96;
 const HISTORICAL_V2_ROWS_TTL_SETTLED_MS = 2 * 60 * 60_000;
 const HISTORICAL_SETTLED_AFTER_MS = 6 * 60 * 60_000;
@@ -903,7 +898,7 @@ const HISTORICAL_HOUR_ROWS_STORE_LOGIC = storeLogicOf(
 );
 
 // A whole hour (not a 15/30-minute part), judged to its end, that ended over 6
-// hours ago: it no longer changes unless re-judged, so its rows are kept.
+// hours ago: it does not change unless re-judged, so its rows are kept.
 function isKeepableHour(ctx, snapshotAsOf) {
   if (ctx?.span && ctx.span < 60) return false;
   if (snapshotAsOf.getTime() < ctx.snapshotAt.getTime()) return false;
@@ -1158,10 +1153,10 @@ async function historicalIdentityAreas(identities = []) {
 }
 
 /*
- * An area's issues are the city's, filtered by each lantern's area. The
- * scoped SQL re-ran the whole event scan plus a location join per area and
- * per day -- 2.3-3.1 s for each of the three trend days an area click asks for
- * (performance pass, 21 Oct) -- while the city's hours are already warm. Same
+ * An area's issues are the city's, filtered by each lantern's area. Scoped
+ * SQL would re-run the whole event scan plus a location join per area and per
+ * day -- 2.3-3.1 s for each of the three trend days an area click asks for --
+ * while the city's hours are already warm. Same
  * membership test as its WHERE: any of the lantern's resolved areas.
  */
 async function historicalV2IssuesByHourCached(hourWindows = [], { parlimen = null } = {}) {
@@ -1397,9 +1392,9 @@ function countHistoricalV2RuleIds(ruleIdsByIssue, groupOf = null, statusOf = nul
 
 /*
  * The trend is one query over a whole operation day of observations (~20s on a
- * cold disk, several hundred MB of sort spill) and it had no cache: the Live
- * map's Historical warm-up asks for three days on every page load, so every
- * reload re-ran all three beside the live requests. Same TTL policy as the
+ * cold disk, several hundred MB of sort spill): the Live map's Historical
+ * warm-up asks for three days on every page load, so without a cache every
+ * reload re-runs all three beside the live requests. Same TTL policy as the
  * rows cache above: a finished operation day is held for 10 minutes, the one
  * still running for 30 seconds. Concurrent identical requests share one build.
  */
@@ -1409,7 +1404,7 @@ const historicalV2TrendInFlight = new Map();
 
 // A day's trend: under way 30 s, finished 10 min, settled (ended over 6 h
 // ago) 2 h; an expired one is served at once while it is rebuilt behind it,
-// up to six of its lifetimes old (performance pass, 21 Oct).
+// up to six of its lifetimes old.
 function refreshHistoricalV2Trend(calendarDate, query, cacheKey) {
   let build = historicalV2TrendInFlight.get(cacheKey);
   if (build) return build;
@@ -1455,8 +1450,7 @@ async function historicalV2TrendPayload(calendarDate, query = {}, { awaitRefresh
   return (await refreshHistoricalV2Trend(calendarDate, query, cacheKey)).payload;
 }
 
-// Always true once answered, so historicalIssueTrend never falls through to
-// the retired raw-telemetry trend below -- whatever `res.json` returns.
+// Always true once answered, whatever `res.json` returns.
 async function sendHistoricalV2IssueTrend(res, calendarDate, query = {}) {
   res.json(await historicalV2TrendPayload(calendarDate, query));
   return true;
@@ -1623,9 +1617,9 @@ async function buildHistoricalV2IssueTrend(calendarDate, query = {}) {
  *   parlimen     – optional parliament filter
  */
 /*
- * The Historical map's right panel, laid out like the live one (user spec
- * 2026-10-20): every lantern of the scope classified on the live map's four
- * sections plus the Control profile, as of the end of the reviewed hour
+ * The Historical map's right panel, laid out like the live one: every
+ * lantern of the scope classified on the live map's four sections plus the
+ * Control profile, as of the end of the reviewed hour
  * (historicalAreaStateService). The faults are the hex bars' own hour rows,
  * so a count here and the bars never disagree. `parlimen` scopes it to an
  * area; `points=1` also returns each lantern (packed), for an area's lantern
@@ -1656,9 +1650,9 @@ const HISTORICAL_AREA_POINT_FIELDS = [
   // Heartbeat; null when it sent none.
   'last_heartbeat_at',
   // True for a project / accident lantern whose period has ended (the panel's
-  // Pending Review row), else null. Without it the panel's own count of the
-  // lanterns read 0 against the counts' 16 (27 Nov 2026). Last, so a website
-  // from before reads the other fields unchanged.
+  // Pending Review row), else null. Without it the panel's own count of these
+  // lanterns reads 0 while the counts show them. Last, so an older website
+  // still reads the other fields unchanged.
   'review_due',
 ];
 const HISTORICAL_PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2', '']);
@@ -1667,7 +1661,7 @@ const HISTORICAL_PLACEHOLDER_KEYS = new Set(['DEFAULT', 'NULL', '-', '1', '2', '
  * A whole operation night (18:00 to 18:00), read once and classified hour by
  * hour: the panel's hour and the chart of a picked row then come from the
  * same classification, so the chart's point at an hour is the row's number at
- * that hour (user, 2026-10-20). The faults are the hourly V2 issues the trend
+ * that hour. The faults are the hourly V2 issues the trend
  * plots (historicalV2IssuesByHour, the map's own standing-or-activated rule).
  */
 const HISTORICAL_NIGHT_HOURS = [
@@ -1691,7 +1685,7 @@ function historicalNightWindows(opDate, now) {
  * re-judged; see historicalNightStore.js). These are what a cold night spends
  * its time on, and what is kept in the database for a settled night.
  * `track.incomplete` is set when any of them fell back to an empty answer: such
- * a night is drawn, as before, but never kept.
+ * a night is drawn but never kept.
  */
 async function loadHistoricalNightInputs(opDate, windows, fromMs, toMs, now, track) {
   const settled = (promise, fallback, label) =>
@@ -1763,7 +1757,7 @@ function loadHistoricalNightCurrent() {
     });
   return Promise.all([
     // A silent entry on a pole another node now reports from is not drawn
-    // (replacedRegisterEntries.js, 10 Nov).
+    // (replacedRegisterEntries.js).
     loadAreaLanterns({}).then(withoutReplacedEntries),
     settled(loadControlProfiles(), null, 'control profiles'),
     settled(loadLanternStates(), new Map(), 'lantern states'),
@@ -1854,7 +1848,7 @@ async function loadHistoricalNight(opDate, { keep = true, awaitKeep = false } = 
     lateLists,
   } = inputs;
   const evenings = [addDaysToMalaysiaDate(opDate, -1), opDate];
-  // Each evening's late lanterns, shown from 20:00 on (user, 18 Nov 2026):
+  // Each evening's late lanterns, shown from 20:00 on:
   // first heard at or after 20:00 (countsAsLate, which reads the 'cleared'
   // verdicts kept before that day too); the hours before 20:00 show none.
   const lateByEvening = new Map(
@@ -1929,11 +1923,11 @@ async function loadHistoricalNight(opDate, { keep = true, awaitKeep = false } = 
 }
 
 /*
- * A night under way is rebuilt each minute, a finished one every 2 hours
- * (was 30 minutes); in between, an expired night is served at once while it
- * is rebuilt behind it -- up to 10 minutes old under way, 6 hours finished --
- * so stepping hours never waits on the 3-14 s rebuild (performance pass,
- * user 21 Oct). `awaitRefresh`: the warm-up waits for the rebuild instead.
+ * A night under way is rebuilt each minute, a finished one every 2 hours; in
+ * between, an expired night is served at once while it is rebuilt behind it
+ * -- up to 10 minutes old under way, 6 hours finished -- so stepping hours
+ * never waits on the 3-14 s rebuild. `awaitRefresh`: the warm-up waits for the
+ * rebuild instead.
  */
 function buildHistoricalNight(opDate) {
   const promise = loadHistoricalNight(opDate).then((night) => withCarriedResults(opDate, night));
@@ -1965,7 +1959,7 @@ function buildHistoricalNight(opDate) {
 /*
  * The hours the night being replaced had already judged, carried into its
  * rebuild when they had settled (historicalResultCarry.js). Without the
- * rewrite list nothing is carried: the rebuild judges afresh, as before.
+ * rewrite list nothing is carried: the rebuild judges afresh.
  */
 async function withCarriedResults(opDate, night) {
   const previous = historicalNightCache.get(opDate)?.night;
@@ -2034,8 +2028,8 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
       const night = await historicalNight(opDate, { awaitRefresh: true });
       // The city's panel counts of every settled hour, with and without the
       // diagnostics, so the first step onto an hour and a picked row's chart
-      // (historical-area-series, every hour of both nights) find them judged
-      // (user, 27 Nov 2026). Rebuilds carry them for half an hour, so each is
+      // (historical-area-series, every hour of both nights) find them judged.
+      // Rebuilds carry them for half an hour, so each is
       // judged about once per half hour; already judged ones cost nothing.
       for (const window of night?.windows || []) {
         if (window.ctx.snapshotAt.getTime() + HISTORICAL_CARRY_SETTLED_MS > Date.now()) continue;
@@ -2046,7 +2040,7 @@ export async function warmHistoricalNights({ now = new Date() } = {}) {
       }
     }
     // The two nights' 15- and 30-minute parts, so the first step below an
-    // hour finds them read (user, 2 Nov). One at a time; only what expired,
+    // hour finds them read. One at a time; only what expired,
     // which for the finished night before is once every 2 hours.
     for (const opDate of [latest, addDaysToMalaysiaDate(latest, -1)]) {
       const frame = historicalNightFrame(opDate);
@@ -2177,7 +2171,7 @@ export function startHistoricalStoreFill({
 // readings and controller outputs; an hour reads the night's.
 //
 // `match` (tokens, with withPoints): only the lanterns matching one of them
-// are kept (historicalPointMatch.js, 9 Dec 2026). That result is cached on
+// are kept (historicalPointMatch.js). That result is cached on
 // its own key and holds a few hundred lanterns instead of the city's 40,000;
 // the counts are the whole scope's either way.
 function classifyHistoricalNightHour(
@@ -2378,21 +2372,19 @@ function classifyHistoricalNightHour(
 }
 
 /*
- * A 15- or 30-minute window of a night (user, 23 Oct: "see by 15 minute and
- * 30 minute and 1 hour window data change"). Judged exactly as an hour is,
- * on the window's own faults (activated inside it, or standing at its close on
- * a lantern that reported inside it -- the hour's rule, on the shorter
+ * A 15- or 30-minute window of a night. Judged exactly as an hour is, on the
+ * window's own faults (activated inside it, or standing at its close on a
+ * lantern that reported recently enough -- the hour's rule, on the shorter
  * window), its operating states at its close, and each lantern's last reading
  * in the hour up to that close (the live map's "reported within the last
  * hour"). The night's readings by quarter hour and its sub-hour faults are
  * read once, on the first such window asked for, and kept like the night:
  * a finished night 2 hours, one under way 1-5 minutes. Nothing is stored.
  *
- * Performance (user, 2 Nov: "after 15 or 30 minute the data load very slow"):
- * an expired part is served at once while it is read again behind it, as the
- * night is (it used to hold the next window for its 1-2 s rebuild every
- * minute of a night under way), and the map's windows are cut from the night
- * in memory too (historicalSubHourMapRows).
+ * Performance: an expired part is served at once while it is read again
+ * behind it, as the night is, so the next window never waits on its 1-2 s
+ * rebuild; the map's windows are cut from the night in memory too
+ * (historicalSubHourMapRows).
  */
 const HISTORICAL_SUB_HOUR_RESULTS_MAX = 24;
 const HISTORICAL_SUB_HOUR_CACHE_MAX = 6;
@@ -2600,13 +2592,13 @@ export function subHourWindowRows(issues, byKey, endMs) {
 }
 
 /*
- * One 15- or 30-minute window of the map, from the night in memory
- * (performance, user 2 Nov). Its faults are the panel's own for the window
- * (historicalSubHourIssues), so the bars and the panel count the same set;
- * each is drawn from its lantern's latest activation by the window's close,
- * the row the window's own query keeps (that activation is the one standing
- * or begun in the window). Each window used to be that query -- a 30-day scan
- * of the event log, 1.4-4.2 s cold -- so stepping quarters outran the map.
+ * One 15- or 30-minute window of the map, from the night in memory. Its
+ * faults are the panel's own for the window (historicalSubHourIssues), so the
+ * bars and the panel count the same set; each is drawn from its lantern's
+ * latest activation by the window's close, the row the window's own query
+ * keeps (that activation is the one standing or begun in the window). That
+ * query per window is a 30-day scan of the event log, 1.4-4.2 s cold, too
+ * slow for stepping quarters.
  *
  * Null when the night's parts do not cover the window -- one still running,
  * or one read before it ended -- and the caller asks the window's query.
@@ -2720,9 +2712,9 @@ export async function historicalAreaState(req, res, next) {
 }
 
 /*
- * Every hour of a night's panel counts, for the chart of a picked row (user,
- * 2026-10-20): `date` is the night's operation date (its 18:00). Each hour is
- * the same classification historicalAreaState serves for it.
+ * Every hour of a night's panel counts, for the chart of a picked row: `date`
+ * is the night's operation date (its 18:00). Each hour is the same
+ * classification historicalAreaState serves for it.
  */
 export async function historicalAreaSeries(req, res, next) {
   try {
@@ -2763,9 +2755,8 @@ export async function historicalIssueMap(req, res, next) {
       return res.status(400).json({ error: 'date (YYYY-MM-DD) and hour (0-23) are required' });
     }
 
-    // There is one historical authority: the V2 heartbeat-window replay.
-    // Never fall through to the retired raw telemetry classifier, even when an
-    // old client sends snapshot=telemetry.
+    // There is one historical authority: the V2 heartbeat-window replay, even
+    // when a client sends snapshot=telemetry.
     return await sendHistoricalV2IssueMap(res, dateStr, hour, query);
   } catch (e) {
     next(e);
@@ -2781,9 +2772,8 @@ export async function historicalIssueTrend(req, res, next) {
       return res.status(400).json({ error: 'date (YYYY-MM-DD) is required' });
     }
 
-    // The trend uses the same V2 heartbeat-window authority as the map. Never
-    // fall through to the retired raw telemetry classifier, even when an old
-    // client sends snapshot=telemetry.
+    // The trend uses the same V2 heartbeat-window authority as the map, even
+    // when a client sends snapshot=telemetry.
     return await sendHistoricalV2IssueTrend(res, dateStr, query);
   } catch (e) {
     next(e);

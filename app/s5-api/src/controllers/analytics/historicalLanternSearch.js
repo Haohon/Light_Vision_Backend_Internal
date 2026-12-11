@@ -1,5 +1,5 @@
 /*
- * Search for Historical's "Select Area" box (user, 10 Nov 2026): areas are
+ * Search for Historical's "Select Area" box: areas are
  * matched in the browser; groups and lanterns here, over the lantern register
  * Historical classifies (loadAreaLanterns -- every SELMOS node and device with
  * a position, ~45k rows).

@@ -71,7 +71,6 @@ test('a new gateway takes the parliament most of its nodes stand in; each node k
 
 test('a node in another parliament than its gateway is adopted under its own', () => {
   // 9D7F stands in Bandar Tun Razak but reports through s3-gw-55 (Seputeh).
-  // Until 12 Oct it was skipped as parliament_differs and stayed on SELMOS.
   const gateways = new Map([['s3-gw-55', 'Seputeh']]);
   const plan = planCanonicalAdoption({
     heard: [
@@ -205,7 +204,7 @@ test('an owned node follows its gateway; an unowned device row is left alone', (
 test("an owned node follows its gateway into another parliament's, keeping its own parliament", () => {
   const plan = planCanonicalAdoption({
     heard: [
-      // A row from before devices.parlimen: pinned to where it was read until now.
+      // A row with no devices.parlimen yet: pinned to the parliament of the gateway it leaves.
       heard({
         node_id: '8F1B',
         device_id: 11,

@@ -18,7 +18,7 @@ const Group = sequelize.define(
       validate: { len: [1, 255] },
     },
 
-    // Keep for legacy compatibility (DB column exists)
+    // Kept for compatibility (the DB column exists)
     name: {
       type: DataTypes.TEXT,
       allowNull: true,

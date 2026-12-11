@@ -1,9 +1,6 @@
 /*
  * One lantern's history: its heartbeats, its rule timeline and the
  * visualization replay.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';
@@ -270,7 +267,7 @@ export async function lanternHeartbeatHistory(req, res, next) {
           canonical_payload ->> 'siv' AS siv,
           -- The gateway the reading came through (Kafka rows only).
           nullif(btrim(canonical_payload ->> 'gateway_id'), '') AS gateway_id
-        -- Each lantern through its own index, newest first (2 Nov). As one
+        -- Each lantern through its own index, newest first. As one
         -- IN () query the planner may walk the (data_source, source_timestamp)
         -- index newest-first instead, expecting the lantern's rows soon: for a
         -- lantern with none of that source in the window that read every
@@ -461,8 +458,8 @@ export async function lanternRuleTimeline(req, res, next) {
       },
     );
 
-    // An R08 interval is judged at its own end (or the window's): the node's
-    // fault while its controller was holding the lamp off, as on the map.
+    // An R08 interval is judged at its own end (or the window's), with the
+    // controller's outputs at that moment, as on the map.
     const intervalEndMs = (row) =>
       Math.min(
         row.superseded_at ? new Date(row.superseded_at).getTime() : to.getTime(),

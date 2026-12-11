@@ -1,9 +1,7 @@
 /*
- * A window of the Historical rail: a whole hour, or a quarter or half of one
- * (user, 23 Oct: "see by 15 minute and 30 minute and 1 hour window data
- * change"). `span` is 15, 30 or 60 minutes; `minute` is where the window
- * starts inside its hour, aligned to the span. Anything else asks for the
- * whole hour, as every request did before.
+ * A window of the Historical rail: a whole hour, or a quarter or half of one.
+ * `span` is 15, 30 or 60 minutes; `minute` is where the window starts inside
+ * its hour, aligned to the span. Anything else asks for the whole hour.
  *
  * Nothing extra is stored for this: readings, rule events and state
  * transitions are all kept with their own times, so a shorter window is only a

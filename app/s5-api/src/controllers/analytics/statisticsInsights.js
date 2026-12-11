@@ -1,9 +1,6 @@
 /*
  * Statistics' insight sections: warnings by zone, repeated faults, fault
  * persistence, energy, resolution and reliability.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import sequelize from '../../config/db.js';
 import { QueryTypes } from 'sequelize';
@@ -614,8 +611,8 @@ export async function nightEnergyPattern(req, res, next) {
   try {
     const dates = nightOperationTrendDates(req.query || {});
 
-    // Same sequential-await problem as nightOperationTrend; see the note there.
-    // The v2 frontend now derives this series from the trend response, but the
+    // Dates are read ENERGY_PATTERN_CONCURRENCY at a time, not one by one.
+    // The v2 frontend derives this series from the trend response, but the
     // endpoint stays correct and bounded for any other caller.
     const ENERGY_PATTERN_CONCURRENCY = 6;
     const collected = new Array(dates.length).fill(null);

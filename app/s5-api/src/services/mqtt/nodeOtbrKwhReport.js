@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/nodeOtbrKwhReport.js
 // Incoming: mainserver/node_otbr/{otbr_id}/kwh_report/{eui64}, a Node-OTBR's
 // own cumulative kWh.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Otbr from '../../models/OTBR.js';
 import { saveKwhReport } from '../kwhReportService.js';
 import {

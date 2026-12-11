@@ -1,11 +1,11 @@
 /*
- * Schedule-Triggered Backend State Transition (2026-10-14).
+ * Schedule-Triggered Backend State Transition.
  *
  * Each lantern keeps two independent states (models/LanternState.js):
  *
  *   Health     GOOD / FAULTY -- the rule engine's verdict, with its own
  *              hysteresis (streetlightRuleEngineV2.reduceRuleLifecycle:
- *              raise on 1 reading, clear on 1, lamp fault 15 W / 20 W,
+ *              raise on 1 reading, clear on 1, lamp fault under 21 W / 50 W,
  *              voltage 206/211 V and 260/255 V). A schedule never touches it.
  *              It reads UNKNOWN once its last validation is older than
  *              HEALTH_FRESH_MS.
@@ -53,26 +53,24 @@ export const MAINS_MIN_VRMS = 120;
 export const HEALTH_FRESH_MS = 48 * 60 * 60 * 1000;
 // A cycle start sets ON (not yet confirmed) from a valid heartbeat or E1
 // within this long before the lantern's own switch-on: 18:00-19:00 for a
-// 19:00 timetable (user rules 2026-10-16). Without one it is OFF until its
-// first heartbeat (user rule 2026-10-30). It used to take the state it ended
-// its previous lit cycle in: on 29 Oct that set 1,757 lanterns ON at 19:00
-// with nothing heard since the morning, and 988 of them never reported and
-// went OFF at 19:30. An ON no heartbeat confirms by SWITCH_ON_CONFIRM_MS
-// turns OFF, together with its card label and every map layer (they all read
-// the stored state).
+// 19:00 timetable. Without one it is OFF until its first heartbeat. Not the
+// state it ended its previous lit cycle in: on 29 Oct that set 1,757 lanterns
+// ON at 19:00 with nothing heard since the morning, and 988 of them never
+// reported and went OFF at 19:30. An ON no heartbeat confirms by
+// SWITCH_ON_CONFIRM_MS turns OFF, together with its card label and every map
+// layer (they all read the stored state).
 export const INFERENCE_FRESH_MS =
   Math.max(1, Number(process.env.SWITCH_ON_EVIDENCE_MINUTES) || 60) * 60 * 1000;
 // A timetable switch-on is not yet confirmed until the lantern's own first
 // heartbeat after it. One no heartbeat has confirmed within this long of its
-// switch-on (19:30 for 19:00) becomes OFF (user rules 2026-10-16: "after 30
-// minutes, which is 7.30, no new heartbeat to confirm, then we make it OFF";
-// UNKNOWN is only a lantern with no heartbeat for over 48 hours). Heard at
+// switch-on (19:30 for 19:00) becomes OFF (UNKNOWN is only a lantern with no
+// heartbeat for over 48 hours). Heard at
 // 18:45, it may still have lost its supply at 19:00. On 15 Oct 1,119 of
 // 1,224 such lanterns reported by 19:30.
 export const SWITCH_ON_CONFIRM_MS =
   Math.max(1, Number(process.env.SWITCH_ON_CONFIRM_MINUTES) || 30) * 60 * 1000;
-// "Nothing ON before switch-on" (user rule 2026-10-07): a lit reading in the
-// hour before the cycle starts does not switch the lantern on.
+// Nothing ON before switch-on: a lit reading in the hour before the cycle
+// starts does not switch the lantern on.
 export const PRE_SWITCH_ON_HOLD_MS = 60 * 60 * 1000;
 // Outside the lit cycle an ON must be re-confirmed by a heartbeat within this
 // long, or it returns to OFF. A lamp still lit just after the cycle ends goes
@@ -83,7 +81,7 @@ export const DAY_ON_RECONFIRM_MS = 60 * 60 * 1000;
 // Open faults that mean the lamp does not light: the lamp or driver (R08, R09)
 // or a controller holding it off (R17), or both control and current sensing
 // failed (R20) -- the card's "Lantern out of service". Such a lantern is not
-// assumed lit at its switch-on (user, 22 Oct); a lit reading turns it ON.
+// assumed lit at its switch-on; a lit reading turns it ON.
 export const NOT_LIGHTING_RULE_IDS = new Set(['R08', 'R09', 'R17', 'R20']);
 const hasNotLightingFault = (state = {}) =>
   upper(state.health_state) === 'FAULTY' && NOT_LIGHTING_RULE_IDS.has(upper(state.health_rule_id));
@@ -92,11 +90,11 @@ const hasNotLightingFault = (state = {}) =>
 export const STUCK_ON_RULE_IDS = new Set(['R18', 'R04']);
 const hasStuckOnFault = (state = {}) =>
   upper(state.health_state) === 'FAULTY' && STUCK_ON_RULE_IDS.has(upper(state.health_rule_id));
-// An open power loss (R12, or R13 in a blackout) is OFF whatever the command
-// (user, 28 Oct: "power loss shall not be ON"). The engine's verdict, not the
-// reading's mains test: on s3-gw-56 the zero-cross flag stays 1 at 0 V, even
-// on the E2 itself, so D1EA's next H1 after the 20:49 cut on 27 Oct passed
-// mainsPresent and turned it back ON with R12 still open.
+// An open power loss (R12, or R13 in a blackout) is OFF whatever the command.
+// The engine's verdict, not the reading's mains test: on s3-gw-56 the
+// zero-cross flag stays 1 at 0 V, even on the E2 itself, so D1EA's next H1
+// after the 20:49 cut on 27 Oct passed mainsPresent and turned it back ON with
+// R12 still open.
 export const POWER_LOSS_RULE_IDS = new Set(['R12', 'R13']);
 const hasPowerLossFault = (state = {}) =>
   upper(state.health_state) === 'FAULTY' && POWER_LOSS_RULE_IDS.has(upper(state.health_rule_id));
@@ -107,7 +105,7 @@ const COUNTER_RESET_STEP = 50;
 // lower counter is a node that restarted, however small the step: F61D was
 // silent from 3 Nov 07:08 (counter 10124) and came back on 7 Nov at 18:46 at
 // 10089, and every reading was held as out of order until 03:28 -- OFF all
-// evening while lit at 151 W (user, 10 Nov).
+// evening while lit at 151 W.
 const COUNTER_ORDER_WINDOW_MS = 60 * 60 * 1000;
 
 // Rules whose ACTIVE state is a fault. R10 under-voltage is a warning, R01-R03
@@ -133,7 +131,7 @@ export const FAULT_RULE_IDS = new Set([
   'R21',
   'R22',
 ]);
-// The diagnostics the DBKL role does not see (utils/mapAudience.js).
+// The diagnostics the DBKL role does not see (the browser's utils/mapAudience.js).
 const DIAGNOSTIC_RULE_IDS = new Set(['R05', 'R06', 'R07', 'R16', 'R17', 'R19', 'R20']);
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -193,8 +191,7 @@ const mytHour = (atMs) => new Date(atMs + MYT_OFFSET_MS).getUTCHours();
 // A power-up (E1) or power-cut (E2) message is the supply coming or going:
 // the lamp flickers while the voltage ramps (8ECA, 22 Oct 18:46-18:59: 30-72 V,
 // told OFF, 14-98 W in bursts). The rule engine judges no lamp or relay on one
-// (supply_transient), so it cannot re-check those faults either. Until 22 Oct
-// the card read "re-confirmed 18:56" off such a message.
+// (supply_transient), so it cannot re-check those faults either.
 const isSupplyTransient = (reading) => ['E1', 'E2'].includes(upper(reading.ack));
 
 export function canRetestFault(ruleId, reading = {}) {
@@ -291,8 +288,8 @@ export function readingFrom(canonical = {}, decision = {}, fallbackAt = null) {
     lampCtrl: finite(canonical.lamp_ctrl ?? evidence.lamp_ctrl),
     command: upper(evidence.effective_command ?? canonical.effective_command),
     ack: upper(canonical.ack_code_raw ?? canonical.ack_code ?? raw.ack_code ?? decision.ack_code),
-    // The engine judged this told-ON reading a normal OFF: a lantern fault's
-    // voltage and power but the current outside 0.04-0.2 A (user, 5 Nov).
+    // The engine judged this told-ON reading a normal OFF: under the lantern
+    // fault band (2 W), or outside 0.04-0.2 A while the engine checks current.
     normalOffByCurrent:
       upper(decision.primary_rule_id) === 'R01' && evidence.reason === 'outside_fault_current',
     counter: finite(String(canonical.message_id ?? raw.msg_id ?? '').replace(/\D/g, '') || null),
@@ -338,21 +335,21 @@ export const isVoltageSensorBlind = (reading = {}) =>
     ack: reading.ack,
   });
 
-// The operating state from a reading (user rule, 22 Oct, = the workbook's
-// Decision Flow): ON is the lantern switched on, not lit. It follows the
-// command while the lantern is healthy (step 14: "matches command"), and an
-// open fault overrides it -- a lantern that is not operating (Lantern out of
-// service: R08 "OFF when failed ON", R09, R17, R20) is OFF whatever it was
-// told; one that will not switch off (R18, or R04 in daylight) is ON. 7D6A on
+// The operating state from a reading (the workbook's Decision Flow): ON is
+// the lantern switched on, not lit. It follows the command while the lantern
+// is healthy (step 14: "matches command"), and an open fault overrides it --
+// a lantern that is not operating (Lantern out of service: R08 "OFF when
+// failed ON", R09, R17, R20) is OFF whatever it was told; one that will not
+// switch off (R18, or R04 in daylight) is ON. 7D6A on
 // 21 Oct: commanded ON with R08 open, drawn ON all night. No mains is OFF
 // whatever the command. `state` carries the health this reading just set.
 export function operatingFromReading(reading = {}, state = {}) {
   if (!mainsPresent(reading) || hasPowerLossFault(state))
     return { state: 'OFF', reason: 'no_mains' };
-  // Since 26 Oct R17 / R18 are raised on the node's own result bit, whatever
-  // the lamp shows (user: the control path is the first layer). The map's
-  // ON / OFF then follows the lamp for them (user, 26 Oct): an R17 lantern
-  // drawing lamp power is ON, an R18 lantern that is dark is OFF.
+  // R17 / R18 are raised on the node's own result bit, whatever the lamp
+  // shows (the control path is the first layer). The map's ON / OFF then
+  // follows the lamp for them: an R17 lantern drawing lamp power is ON, an
+  // R18 lantern that is dark is OFF.
   const ruleId = upper(state.health_rule_id);
   const lampLit =
     isLitByPower(reading.power) || (isVoltageSensorBlind(reading) && isLitByCurrent(reading.irms));
@@ -366,8 +363,8 @@ export function operatingFromReading(reading = {}, state = {}) {
       return { state: 'OFF', reason: 'dark_with_control_fault' };
     return { state: 'ON', reason: 'stuck_on_fault' };
   }
-  // Told ON, but the engine judged it a normal OFF: a lantern fault's power
-  // with the current outside 0.04-0.2 A (user, 5 Nov).
+  // Told ON, but the engine judged it a normal OFF: under the lantern fault
+  // band (2 W), or outside 0.04-0.2 A while the engine checks current.
   if (reading.normalOffByCurrent) return { state: 'OFF', reason: 'outside_fault_current' };
   if (['ON', 'DIM'].includes(reading.command) || reading.lampCtrl === 1 || reading.lampCtrl === 2) {
     return { state: 'ON', reason: 'switched_on' };
@@ -377,8 +374,7 @@ export function operatingFromReading(reading = {}, state = {}) {
   // No command reported: what the lamp shows. With a blind voltage sensor the
   // node's power figure is 0 whatever the lamp does, so the current decides.
   // Lit by the engine's lamp band (engineLampBand.js): over 0.25 A by the
-  // current, from 15 W by the power. Until 23 Oct 0.07 A here, which the engine
-  // reads as a dark lamp's driver.
+  // current, from 21 W by the power.
   if (isVoltageSensorBlind(reading) && isLitByCurrent(reading.irms)) {
     return { state: 'ON', reason: 'lit_by_current' };
   }
@@ -582,8 +578,7 @@ export function decideBoundary(
   if (cycle.kind === 'START') {
     // A heartbeat in the INFERENCE_FRESH_MS before this switch-on sets it
     // ON, not yet confirmed; without one it is OFF until its first
-    // heartbeat (user rule 2026-10-30, replacing 2026-10-16's "shown with
-    // their last state"). Last night's state still decides the R17 case.
+    // heartbeat. Last night's state still decides the R17 case.
     const validatedMs = ms(state.health_validated_at);
     const evidenceAgeMs = cycle.boundaryMs - validatedMs;
     const fresh =
@@ -593,7 +588,7 @@ export function decideBoundary(
     // A lamp with an open "not lighting" fault starts the night OFF: nothing
     // says it lights now, and the last readings said it did not.
     // An R17 on the node's bit with the lamp lit at the end of the last
-    // cycle (user, 26 Oct) is not one.
+    // cycle is not one.
     const notLighting =
       hasNotLightingFault(state) && !(upper(state.health_rule_id) === 'R17' && lastOn);
     // Its power loss still open: OFF until a reading shows the supply back.
@@ -616,7 +611,7 @@ export function decideBoundary(
   }
   // End of the cycle: ON (or FAULTY) goes OFF. A lantern with no evidence
   // stays UNKNOWN; one already OFF only moves into the new phase. One whose
-  // controller will not switch it off (R18) stays ON (user rule, 22 Oct).
+  // controller will not switch it off (R18) stays ON.
   if (current !== 'ON' || hasStuckOnFault(state)) return { fields: base, cycle, marksOnly: true };
   return {
     fields: {
@@ -640,7 +635,7 @@ export function decideBoundary(
 export function decideSwitchOnExpiry(state = {}, window = {}, nowMs = Date.now()) {
   if (upper(state.operating_state) !== 'ON' || upper(state.state_source) !== 'SCHEDULE')
     return null;
-  // cycle_start_last_state: written before 30 Oct, expired the same way.
+  // cycle_start_last_state: an older reason, expired the same way.
   if (
     !['cycle_start', 'cycle_start_faulty', 'cycle_start_last_state'].includes(
       String(state.state_reason || ''),
@@ -728,8 +723,8 @@ export function resolveDisplayState(
   if (health === 'UNKNOWN')
     return { display: 'UNKNOWN', operating: 'UNKNOWN', health, inferred: false };
   // Node Fault Matrix 7/8: lighting that cannot be verified is shown
-  // Unverified and judged as UNKNOWN (user, 19 Oct). DBKL, which does not see
-  // R17, keeps its ON/OFF.
+  // Unverified and judged as UNKNOWN. DBKL, which does not see R17, keeps its
+  // ON/OFF.
   if (
     health === 'FAULTY' &&
     upper(state.health_rule_id) === 'R17' &&
@@ -737,8 +732,8 @@ export function resolveDisplayState(
   ) {
     return { display: 'UNVERIFIED', operating: 'UNKNOWN', health, inferred: false };
   }
-  // UNKNOWN is only a lantern with no valid heartbeat for HEALTH_FRESH_MS
-  // (user rule 2026-10-16); one heard since that has no decided state is OFF.
+  // UNKNOWN is only a lantern with no valid heartbeat for HEALTH_FRESH_MS;
+  // one heard since that has no decided state is OFF.
   const operating = upper(state.operating_state) === 'ON' ? 'ON' : 'OFF';
   const display = operating === 'ON' && health === 'FAULTY' ? 'FAULTY' : operating;
   return { display, operating, health, inferred };
@@ -1257,7 +1252,7 @@ export function faultCheckSummary(state, nowMs = Date.now()) {
 }
 
 /*
- * Newly Installed (user, 2026-10-15): a lantern installed within the last
+ * Newly Installed: a lantern installed within the last
  * N days, drawn in its usual colour with a green ring and badge. N is the
  * highlight period an administrator sets (30-180, default 90:
  * assetLifecycleSettingsService); past it the marker goes by itself.
@@ -1271,7 +1266,7 @@ export function faultCheckSummary(state, nowMs = Date.now()) {
  *                   from its first reading ever ('heartbeat'), or from the rule
  *                   engine's first record of it once tracking had begun
  *                   ('engine_history', backfillFirstHeard) -- moved back to
- *                   any earlier sighting in SELMOS or the old heartbeats table
+ *                   any earlier sighting in SELMOS or the heartbeats table
  *                   (verifyFirstHeard)
  *
  * The devices table's registered_at is NOT used: the automatic gateway
@@ -1359,7 +1354,7 @@ export async function backfillFirstHeard() {
  * canonical feed. Moved back to the earliest sighting anywhere else: the
  * SELMOS roster (its row is made when SELMOS first lists a node -- the
  * readings table holds the same answer but costs ~0.7 s a node cold) and
- * the old heartbeats table. One before tracking began makes it 'baseline'.
+ * the heartbeats table. One before tracking began makes it 'baseline'.
  * Index lookups per candidate node (a few dozen, 15 Oct), so it runs with
  * the hourly fill and once at a node's first reading. `keys` limits it.
  */
@@ -1485,8 +1480,8 @@ export function applyLanternStateOverlay(
     point.health_state = resolved.health;
     // Out of service under a field report: the operating state above is
     // LIFECYCLE, so the one it is in underneath goes alongside for the
-    // lantern's card (user mock-ups, 20 Oct: an Accident lantern still shows
-    // ON or OFF). Null on every other point.
+    // lantern's card (an Accident lantern still shows ON or OFF). Null on
+    // every other point.
     point.lifecycle_operating_state = point.field_report_id
       ? resolveDisplayState(state, { nowMs, hideDiagnostics }).operating
       : null;
@@ -1620,7 +1615,8 @@ export function startLanternStateScheduler({ intervalMs = 60 * 1000, io = null }
         // A boundary moves thousands of lanterns at once: the overview's
         // overlay is rebuilt for the next request rather than within the
         // revision step, and open maps are told to fetch it now instead of at
-        // their next one-minute poll (realtime.js, lantern-state:cycle-update).
+        // their next one-minute poll (the browser's services/realtime.js,
+        // lantern-state:cycle-update).
         forceLanternStateRevision();
         io?.emit?.('lantern-state:cycle-update', {
           changed: result.changed,

@@ -1,12 +1,11 @@
 /*
  * Which judged windows of a Historical night survive its rebuild.
  *
- * A night under way is rebuilt every minute until its 18:00 end, and each
- * rebuild used to start with nothing judged: every hour already judged was
- * judged again on its next request -- 0.2-0.7 s for the city's counts, up to
- * 2 s with every lantern, 4 s for a picked row's chart -- so a morning review
- * of last night moved at that pace all day (user, 27 Nov 2026: "it is slow
- * and keep loading"). A window's result now carries into the rebuild when:
+ * A night under way is rebuilt every minute until its 18:00 end. A rebuild
+ * that started with nothing judged would judge every hour again on its next
+ * request -- 0.2-0.7 s for the city's counts, up to 2 s with every lantern,
+ * 4 s for a picked row's chart -- so a morning review of last night would move
+ * at that pace all day. A window's result carries into the rebuild when:
  *
  *   - the window had closed an hour before the inputs it was judged on were
  *     read, so its readings and faults were in (HISTORICAL_CARRY_SETTLED_MS);

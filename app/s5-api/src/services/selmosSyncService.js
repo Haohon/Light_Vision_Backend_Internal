@@ -54,10 +54,10 @@ const SELMOS_LIVE_STATE_REFRESH_SECONDS = Math.max(
   Math.min(300, Number(process.env.SELMOS_LIVE_STATE_REFRESH_SECONDS || 60) || 60),
 );
 // About 18% of the fleet (7.4k nodes) are uncommissioned and answer
-// /nodes/{id}/status-history with a permanent HTTP 500. Under the old flat
-// SELMOS_RAW_FAILURE_RETRY_MINUTES gate every one of them re-entered the
+// /nodes/{id}/status-history with a permanent HTTP 500. Under a flat
+// SELMOS_RAW_FAILURE_RETRY_MINUTES gate every one of them would re-enter the
 // candidate pool once an hour, forever, consuming batch slots that a real
-// node could have used. Failures now back off exponentially from that same
+// node could use. Failures back off exponentially from that same
 // base delay (x2 per consecutive failure, capped), so a permanently dead
 // node settles at one probe per SELMOS_RAW_FAILURE_BACKOFF_CAP_MINUTES
 // instead of 24 per day. A single success resets the counter, so a node that
@@ -85,9 +85,9 @@ const SELMOS_RAW_TRANSIENT_FAILURE_BACKOFF_CAP_MINUTES = Math.max(
   Number(process.env.SELMOS_RAW_TRANSIENT_FAILURE_BACKOFF_CAP_MINUTES || 20) || 20,
 );
 const SELMOS_TRANSIENT_ERROR_STATUSES = new Set([502, 503, 504]);
-// Every sweep batch previously ranked all currently on/dim/faulted nodes
-// ahead of the aging backlog with no cap on how many of those "live" rows
-// could fill the batch. On a fleet where 100+ nodes are lit at any moment
+// Ranking all currently on/dim/faulted nodes ahead of the aging backlog,
+// with no cap on how many of those "live" rows can fill a sweep batch,
+// starves the backlog. On a fleet where 100+ nodes are lit at any moment
 // (routine at night), the live tier alone fills every slot every cycle and
 // an idle/off node with no active fault can never reach the front of the
 // queue -- observed in production as a raw telemetry record stuck 2 days
@@ -100,7 +100,7 @@ const SELMOS_RAW_SWEEP_BACKLOG_RESERVE_RATIO = Math.max(
 );
 // The fast bulk status poll covers the whole fleet every sync, while the raw
 // per-node sweep only revisits a node every SELMOS_RAW_REFRESH_MINUTES. Rule
-// states used to advance on the raw path alone, so a cleared fault could stay
+// states advanced on the raw path alone would leave a cleared fault
 // displayed for hours. Evaluating the changed bulk rows keeps classification
 // staleness at the bulk-poll cadence.
 const SELMOS_BULK_V2_EVAL_ENABLED =
@@ -662,7 +662,7 @@ export async function syncSelmosRawTelemetryBatch({
     const seenCandidateIds = new Set();
     // Live rows stay in front (they are the ones a user is most likely to be
     // looking at), then the oldest backlog rows fill every remaining slot.
-    // Previously both lists were hard-capped, so on a fleet that is entirely
+    // Neither list is hard-capped: with caps, on a fleet that is entirely
     // off during daylight the live tier contributed ~2 rows and the other ~68
     // slots of a 100-row batch were simply left empty -- the sweep ran all day
     // at a third of its configured throughput.
@@ -1037,10 +1037,10 @@ export function buildSelmosCanonicalStatusInput(row = {}, syncedAt = new Date())
      * controller's own E2 ack (the COMPACT_ACK note in
      * streetlightRuleEngineV2.js). `status`, `final_status` and
      * `secondary_status` above are SELMOS's own DERIVED verdicts and the
-     * engine refuses to read a cut out of them. So while this path had three
-     * fields that look like a power cut, it had none the engine would accept,
-     * and the historical review reported 0 critical faults for hours in which
-     * lanterns did acknowledge one.
+     * engine refuses to read a cut out of them. So of the three fields on this
+     * path that look like a power cut, the engine accepts none; read from them
+     * alone, the historical review reported 0 critical faults for hours in
+     * which lanterns did acknowledge one.
      *
      * DO NOT use `row.ack_code`. That column is written on INSERT and is
      * absent from the status upsert's updateOnDuplicate list, so it is frozen
@@ -1389,7 +1389,7 @@ export async function syncSelmosStatuses({ source = 'manual', io = null } = {}) 
     const persisted = await persistSelmosStatusRows(rawRows, { source, io });
     const rawReconciliation = await reconcileStoredSelmosRawOperationalSnapshots({ io });
 
-    // Legacy SELMOS-specific fault/blackout classifiers are intentionally not
+    // SELMOS-specific fault/blackout classifiers are intentionally not
     // invoked. Extended raw observations flow through the shared V2 engine.
     const incidents = { authority: 'streetlight_rule_engine_v2', legacy_reconciliation: false };
     const deviceAlerts = { authority: 'streetlight_rule_engine_v2', legacy_reconciliation: false };

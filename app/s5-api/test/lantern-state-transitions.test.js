@@ -25,7 +25,7 @@ import {
 } from '../src/services/assetLifecycleSettingsService.js';
 
 /*
-| Schedule-Triggered Backend State Transition (2026-10-14). Health and
+| Schedule-Triggered Backend State Transition. Health and
 | operating state are separate; the operating state changes on a heartbeat
 | (confirmed) or at the lantern's own lit-cycle boundary (inferred).
 */
@@ -62,7 +62,7 @@ test('the lit cycle: its latest boundary and which side of it we are on', () => 
   );
 });
 
-// User rule, 22 Oct (= the workbook's Decision Flow): ON is the lantern
+// The workbook's Decision Flow: ON is the lantern
 // switched on, not lit. The command decides while it is healthy; an open
 // fault overrides it.
 const faultyWith = (ruleId) => ({ health_state: 'FAULTY', health_rule_id: ruleId });
@@ -129,7 +129,7 @@ test('a reading: the command decides, a not-operating fault makes it OFF, a stuc
     state: 'OFF',
     reason: 'no_mains',
   });
-  // An open power loss is OFF whatever the reading's flags (user, 28 Oct):
+  // An open power loss is OFF whatever the reading's flags:
   // D1EA's H1 at 20:51 on 27 Oct, 0 V but zero-cross 1, R12 still open.
   const d1ea = {
     power: 0,
@@ -203,8 +203,8 @@ test("the specification's day: FAULTY stays FAULTY while operating goes ON, OFF,
     [state.operating_state, state.state_source, state.confirmed],
     ['OFF', 'TELEMETRY', true],
   );
-  // 19:00 schedule with no heartbeat in the 30 minutes before it (user rule
-  // 2026-10-16): OFF, and the fault is kept.
+  // 19:00 schedule with no heartbeat in the 30 minutes before it: OFF, and
+  // the fault is kept.
   const unheard = decideBoundary(state, TT, MYT('2026-10-14', '19:00'));
   assert.deepEqual(
     [unheard.fields.operating_state, unheard.fields.state_reason],
@@ -245,7 +245,7 @@ test("the specification's day: FAULTY stays FAULTY while operating goes ON, OFF,
   );
 });
 
-// User, 28 Oct: a lantern whose power loss is still open is not ON at its
+// A lantern whose power loss is still open is not ON at its
 // switch-on; the first reading with the supply back (clearing R12) is.
 test('an open power loss: OFF at switch-on, its command again once the supply returns', () => {
   const state = {
@@ -270,7 +270,7 @@ test('an open power loss: OFF at switch-on, its command again once the supply re
   assert.deepEqual([back.fields.operating_state, back.fields.state_reason], ['ON', 'switched_on']);
 });
 
-// User rule, 22 Oct: a lantern that is not operating (an open lamp or
+// A lantern that is not operating (an open lamp or
 // controller fault) is OFF, at its switch-on and on every reading, until the
 // fault clears; then its command decides again.
 test('a lamp fault: OFF at switch-on and on every reading while open, its command again once it clears', () => {
@@ -336,7 +336,7 @@ test('a lamp fault: OFF at switch-on and on every reading while open, its comman
 });
 
 test('a cycle start sets ON only from a heartbeat in the hour before it (18:00-19:00); older ones leave it OFF', () => {
-  // User rule 2026-10-16: heartbeats from the previous cycle are invalid.
+  // Heartbeats from the previous cycle are invalid.
   const healthy = {
     operating_state: 'OFF',
     health_state: 'GOOD',
@@ -368,7 +368,7 @@ test('a cycle start sets ON only from a heartbeat in the hour before it (18:00-1
     assert.equal(verdict.fields.state_reason, 'cycle_start_no_recent_reading');
     assert.equal(verdict.fields.state_source, 'SCHEDULE');
   }
-  // User rule 2026-10-16: OFF, not UNKNOWN, even when silent for a day...
+  // OFF, not UNKNOWN, even when silent for a day...
   const silent = {
     ...healthy,
     health_validated_at: new Date(MYT('2026-10-13', '17:00')),
@@ -842,7 +842,7 @@ test('newly installed: the asset register date first, else when the node was fir
     installationOf(heard, null, { nowMs: now, fieldReportType: 'decommissioned' }).isNew,
     false,
   );
-  // 90 days on, no longer new.
+  // After 90 days: not new.
   assert.equal(installationOf(heard, null, { nowMs: MYT('2027-01-05', '12:00') }).isNew, false);
 });
 
@@ -1069,9 +1069,9 @@ test('a heartbeat taken in the hour before switch-on but delivered after it stil
 });
 
 test('no heartbeat 18:00-19:00: OFF at the switch-on until its first heartbeat, however last night ended', () => {
-  // User rule 2026-10-30 (replacing 2026-10-16's "its last state"): BEED
-  // ended last night lit; nothing heard since 07:15. On 29 Oct 988 of the
-  // 1,757 lanterns set ON this way never reported and went OFF at 19:30.
+  // BEED ended last night lit; nothing heard since 07:15. Last night's state
+  // is not used: on 29 Oct 988 of the 1,757 lanterns set ON from it never
+  // reported and went OFF at 19:30.
   const beed = {
     operating_state: 'OFF',
     health_state: 'GOOD',
@@ -1115,7 +1115,7 @@ test('no heartbeat 18:00-19:00: OFF at the switch-on until its first heartbeat, 
     decideSwitchOnExpiry(state, TT, MYT('2026-10-16', '19:30')).fields.operating_state,
     'OFF',
   );
-  // An ON written by the old rule before the change still expires at 19:30.
+  // An ON stored as cycle_start_last_state still expires at 19:30.
   assert.equal(
     decideSwitchOnExpiry(
       { ...state, state_reason: 'cycle_start_last_state' },
@@ -1221,8 +1221,7 @@ test('a late heartbeat taken after switch-on still confirms it, even after the 1
   );
 });
 
-// User, 26 Oct: R17 / R18 are raised on the node's result bit whatever the
-// lamp shows, and the map's ON / OFF then follows the lamp.
+// With an open control fault (R17 / R18), the map's ON / OFF follows the lamp.
 test('a control fault on the bit alone: ON / OFF follows the lamp', () => {
   const faulty = (rule) => ({ health_state: 'FAULTY', health_rule_id: rule });
   const lit = reading('2026-10-25', '21:00', {
@@ -1263,8 +1262,8 @@ test('a control fault on the bit alone: ON / OFF follows the lamp', () => {
   assert.equal(operatingFromReading(lit, faulty('R08')).state, 'OFF');
 });
 
-// User, 5 Nov: told ON at a lantern fault's voltage and power but under
-// 0.04 A is a normal OFF, so the map draws it OFF.
+// A told-ON reading the engine judged a normal OFF (reason
+// outside_fault_current) is drawn OFF.
 test('a told-ON reading the engine judged a normal OFF (no load current) is OFF', () => {
   const decision = {
     primary_rule_id: 'R01',

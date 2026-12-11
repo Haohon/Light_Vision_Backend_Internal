@@ -1,6 +1,5 @@
-// 10 Dec 2026: john asked to delete the commented-out code (665 lines in 11
-// files, mostly old copies of whole controllers). Old code lives in git and
-// in archive/; this keeps it from piling up in src/ again.
+// No commented-out code in src/: old code lives in git, and this keeps it from
+// piling up in src/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

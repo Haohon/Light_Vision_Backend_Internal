@@ -4,7 +4,7 @@ import test from 'node:test';
 import { msUntilNextPass } from '../src/services/lanternStateService.js';
 
 // The cycle pass starts one second after each minute, so the 19:00 switch-on
-// is applied at 19:00:01 (user, 20 Oct: "switch on exactly at 7.00 pm").
+// is applied at 19:00:01.
 test('the cycle pass is aimed at one second past the next minute', () => {
   const at = (iso) => Date.parse(iso);
   assert.equal(msUntilNextPass(at('2026-10-20T10:59:30.000Z')), 31_000);

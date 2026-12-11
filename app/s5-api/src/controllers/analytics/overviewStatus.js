@@ -1,9 +1,6 @@
 /*
  * What each lantern shows on the live map: its status, the OFF reasons, the
  * warning and issue counts.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import { DEFAULT_V2_CONFIG } from '../../services/streetlightRuleEngineV2.js';
 import { isLitByPower } from '../../services/engineLampBand.js';
@@ -26,7 +23,7 @@ export function overviewStatusForFeature(props = {}) {
     String(props.classification_authority || '')
       .trim()
       .toLowerCase() === 'streetlight_rule_engine_v2';
-  // Connectivity is no longer folded into the operational state here. A silent
+  // Connectivity is not folded into the operational state here. A silent
   // controller means the reading below is old, not that the lantern changed,
   // so this maps the record's own evidence to a state and nothing else.
   // Whether that evidence is recent enough to be worth reporting at all is
@@ -42,10 +39,10 @@ export function overviewStatusForFeature(props = {}) {
     // Issues -- 17% of every issue on the map.
     const isWarningOnly = ruleId === 'R10';
     // A latched R12 on a lantern its own timetable expects OFF is the
-    // scheduled de-energisation, not an outage. The engine stops asserting it
-    // going forward (see streetlightRuleEngineV2), but a fault latched before
-    // that -- or on a node that has since gone quiet and cannot clear it --
-    // must not keep being presented as CRITICAL either. Same test on both
+    // scheduled de-energisation, not an outage. The engine does not assert it
+    // (see streetlightRuleEngineV2), but one already latched -- or on a node
+    // that has gone quiet and cannot clear it -- must not be presented as
+    // CRITICAL either. Same test on both
     // sides: the lantern's expectation, not the clock.
     //
     // `expected_lantern_on` here is isExpectedLanternOn's resolved answer, so
@@ -85,23 +82,19 @@ export function overviewStatusForFeature(props = {}) {
         : Number(directPowerValue);
     const effectiveCommand = String(props.effective_command || '').toUpperCase();
     const expectedOn = props.expected_lantern_on === true || props.expected_on === true;
-    // The SELMOS normalizer resolves lamp state against a 30W lamp-load
-    // threshold corroborated by current, which is stronger evidence than the
-    // 10W parasitic-draw boundary below. A standby reading landing between the
-    // two thresholds must not be projected as ON while the normalizer, and the
-    // point's own actual_state, both report OFF.
+    // The lamp state the reading itself reports (its normalizer's verdict).
+    // For a lantern not expected on, an OFF here wins over a power that reads
+    // lit (below).
     const reportedLampState = String(
       props.lantern_actual_state || props.lamp_state || props.actual_state || '',
     )
       .trim()
       .toLowerCase();
     // The engine's day burner as it has it (one reading raises it, one
-    // clears it). Until 23 Oct this re-checked the newest reading against a
-    // copy of the R04 row on the retired V2 engine's 10 W line, and showed
-    // the engine's day burner as ON or OFF when the copy disagreed.
+    // clears it).
     if (lifecycle === 'ACTIVE' && ruleId === 'R04') return 'day_burning';
     // Parliament status is refreshed more frequently than some persisted
-    // normal rule rows. Apply the V2 10 W boundary to the newest direct
+    // normal rule rows. Apply the engine's lamp band to the newest direct
     // electrical value so a stale R02/R03 cannot inflate live ON aggregates.
     // ACTIVE fault rules above remain authoritative.
     if (projectedLifecycle === 'NORMAL' && Number.isFinite(directPower)) {
@@ -117,18 +110,18 @@ export function overviewStatusForFeature(props = {}) {
     if (projectedLifecycle === 'NORMAL' && normalRule === 'R03') return 'dim';
     if (projectedLifecycle === 'NORMAL' && normalRule === 'R01') return 'off';
     // V2 has deliberately held valid-but-contradictory evidence, so no rule may
-    // be asserted here and the legacy power-only heuristic must not run. The
-    // normalizer's lamp state is a measured fact rather than a legacy guess,
-    // so report it when definite. This keeps the status panel on the same value
-    // the lantern details card shows for the same record; previously these
-    // records became an 'unknown' bucket the UI rendered as OFF.
+    // be asserted here and the power-only heuristic below must not run. The
+    // normalizer's lamp state is a measured fact rather than a guess, so
+    // report it when definite. This keeps the status panel on the same value
+    // the lantern details card shows for the same record, rather than an
+    // 'unknown' bucket the UI renders as OFF.
     if (['on', 'dim', 'off'].includes(reportedLampState)) return reportedLampState;
     return 'unknown';
   }
 
-  // Only ACTIVE V2 rules above become faults. Any legacy candidate falls
-  // through to its physical ON/DIM/OFF state until a valid observation is
-  // evaluated under the current one-heartbeat policy.
+  // Only ACTIVE V2 rules above become faults. A record without V2 authority
+  // falls through to its physical ON/DIM/OFF state until a valid observation
+  // is evaluated under the one-heartbeat policy.
   const powerValue = props.pwr ?? props.power;
   if (powerValue !== null && powerValue !== undefined && powerValue !== '') {
     const power = toNumber(powerValue);
@@ -174,11 +167,11 @@ export function overviewStatusForFeature(props = {}) {
 // reporting it as ON would put dead inventory into the headline counters.
 //
 // Matches MAP_LAST_STATUS_RETENTION_MS / LAST_STATUS_RETENTION_MS in the
-// browser (src/components/MapView.jsx, src/utils/lanternStatus.js), which
-// apply the same bound to the same records. Kept in step deliberately: when
-// the two disagreed, a city rollup counted a lantern as ON that the group
-// drill-down had already aged out, and the same parliament reported
-// different ON figures at different zoom levels.
+// browser (src/features/map/lanternStateInfo.js, src/utils/lanternStatus.js),
+// which apply the same bound to the same records. Kept in step deliberately:
+// if the two disagree, a city rollup counts a lantern as ON that the group
+// drill-down has already aged out, and the same parliament reports different
+// ON figures at different zoom levels.
 const LAST_KNOWN_STATE_RETENTION_MS = Math.max(
   60 * 60 * 1000,
   Number(process.env.ANALYTICS_LAST_KNOWN_RETENTION_MS || 48 * 60 * 60 * 1000),
@@ -213,8 +206,8 @@ const UNUSABLE_CONTROLLER_STATES = ['stale', 'offline', 'missing', 'invalid'];
 // 05:19 is still lit at 05:30 whether or not its radio spoke. It stops being
 // the right answer once that window has closed. Every lantern is commanded
 // off during the day, so a retained ON at 11:00 is not a state we still
-// believe -- it is last night reprinted, and it put lit lanterns all over the
-// daytime map with 17-hour-old heartbeats behind them.
+// believe -- it is last night reprinted, and it puts lit lanterns all over
+// the daytime map with 17-hour-old heartbeats behind them.
 //
 // Three terms, all required:
 //   * nothing fresh has arrived to say otherwise. A lantern that is genuinely
@@ -225,21 +218,20 @@ const UNUSABLE_CONTROLLER_STATES = ['stale', 'offline', 'missing', 'invalid'];
 //     reading, not of the clock: the state must not come back when the next
 //     window opens on the strength of a heartbeat from before the reset;
 // There is deliberately NO exception for a lantern whose own timetable still
-// says it should be lit. There used to be, for a group on a later profile --
-// but the expectation columns are written with the row rather than evaluated
-// per instant, so a lantern that went quiet at 07:10 carries last night's
+// says it should be lit (say, a group on a later profile): the expectation
+// columns are written with the row rather than evaluated per instant, so a
+// lantern that went quiet at 07:10 carries last night's
 // expected_lantern_on=true / lantern_expected_pwm=100 into the morning with
 // it. Measured at 09:15 on 2026-09-15: 128 of the 145 lit-state records
 // claimed expected-on, against 215 in the whole 40,490-lantern fleet. The
-// field meant to prove the lantern's own window was still open was the same
-// leftover as the state it was protecting, and it kept 117 stale lanterns
-// lit on the morning map.
+// field meant to prove the lantern's own window is still open is the same
+// leftover as the state it would protect; such an exception kept 117 stale
+// lanterns lit on the morning map.
 //
 // Only the plain lit states reset. A latched fault is not a statement about
-// whether the lamp is lit, so neither silence nor the clock clears it -- see
-// the 2026-09-10 state/freshness split. Resetting those here would empty
-// Active Issues every morning and hide standing faults, which is exactly the
-// behaviour that split was introduced to stop.
+// whether the lamp is lit, so neither silence nor the clock clears it.
+// Resetting those here would empty Active Issues every morning and hide
+// standing faults.
 const POST_WINDOW_RESET_LIT_STATUSES = new Set(['on', 'dim']);
 
 // Whether the clock is inside the daytime detection window: past the morning
@@ -270,7 +262,7 @@ function lastMorningResetMs(nowMs = Date.now()) {
 // reading belongs to an operating window that has since been closed out.
 //
 // This is what makes the reset an event rather than a state the day passes
-// through. Gated on the clock alone it un-did itself: node 0148, silent since
+// through. Gated on the clock alone it undoes itself: node 0148, silent since
 // 06:10, resolved to off all through the daylight hours and then came back on
 // at 19:00 when the next window opened, still standing on the same heartbeat,
 // by then 13 hours old. Once a 09:00 has gone by with nothing reported, only
@@ -301,10 +293,9 @@ export function applyPostWindowLitStateReset(props = {}, status, nowMs = Date.no
   return 'off';
 }
 
-// The evening switch-on hold (user rule, 2026-10-07): no lantern is shown lit
-// before the 19:00 switch-on. From then on its latest reading decides as
-// before, so a lantern that lit at 18:53 shows ON at 19:00 without waiting for
-// another heartbeat.
+// The evening switch-on hold: no lantern is shown lit before the 19:00
+// switch-on. From then on its latest reading decides, so a lantern that lit
+// at 18:53 shows ON at 19:00 without waiting for another heartbeat.
 //
 // Why: S3 feeders are energised from about 18:43, and some lamps light as soon
 // as mains arrives. On 6 Oct, 8F17 and 8F1B lit themselves at 18:53 (lamp_ctrl
@@ -352,11 +343,11 @@ function resolveObservedOverviewLanternStatus(
   controllerStatus = null,
   nowMs = Date.now(),
 ) {
-  // Connectivity no longer outranks the electrical projection. The previous
-  // product rule ("stale heartbeat shall be offline") rewrote the lantern's
-  // state whenever its radio went quiet, so a lit lantern that missed an hour
-  // of heartbeats was reported as OFF and a latched fault disappeared. State
-  // and freshness are now two independent facts: this resolver reports the
+  // Connectivity does not outrank the electrical projection. A rule of "stale
+  // heartbeat shall be offline" would rewrite the lantern's state whenever its
+  // radio went quiet, so a lit lantern that missed an hour of heartbeats would
+  // read OFF and a latched fault would disappear. State and freshness are two
+  // independent facts: this resolver reports the
   // last state actually observed, and the caller reports how old that
   // observation is (lanternDataFreshness below). A lantern with no reading at
   // all -- never reported, or a controller we have never reached -- still has
@@ -386,8 +377,8 @@ function resolveObservedOverviewLanternStatus(
     return 'offline';
   }
   // Retention has one more bound than the age cap above: a lit state that
-  // belongs to an operating window which has since closed is no longer worth
-  // retaining. See applyPostWindowLitStateReset.
+  // belongs to an operating window which has closed is not worth retaining.
+  // See applyPostWindowLitStateReset.
   return applyPostWindowLitStateReset(props, overviewStatusForFeature(props), nowMs);
 }
 
@@ -514,15 +505,15 @@ function isHeldOffManually(point, nowMs) {
 // For a current reading the timetable's own answer comes first
 // (timetable_expected_on, from the rule state). expected_state is the lamp
 // command the reading reported whenever it reports lamp_ctrl, and for a lamp
-// held off by hand that command is OFF -- read as the schedule, it filed every
-// fresh manual switch-off as Scheduled OFF, so Manual override OFF could only
-// ever fire on a reading that carried no lamp command at all.
+// held off by hand that command is OFF -- read as the schedule, it would file
+// every fresh manual switch-off as Scheduled OFF, so Manual override OFF could
+// only fire on a reading that carried no lamp command at all.
 function isTimetableOffAt(point, nowMs) {
   const at = new Date(nowMs);
   if (point.data_freshness === 'FRESH') {
     // A fresh reading taken before the window opened (an S3 power-up at
     // 18:46) carries the timetable's answer for 18:46. From 19:00 that answer
-    // is out of date, and every such lantern read "Scheduled OFF" until its
+    // is out of date, and such a lantern would read "Scheduled OFF" until its
     // next heartbeat -- up to 86 minutes on 1 Oct. Across a window boundary
     // the window decides, as it does for a stale reading.
     const readingMs = lastReadingMs(point);
@@ -551,10 +542,6 @@ function countOverviewOffReason(counts, point) {
   if (point.off_reason && Object.hasOwn(counts, point.off_reason)) counts[point.off_reason] += 1;
 }
 
-// The exact buckets summed into summary.issues and parliament_breakdown[].issues.
-// Anything that reports an issue count -- counters, issue-scoped point payloads
-// -- must read this one list, so a new fault rule can never be counted in one
-// place and filtered out in another.
 // Warning rules and the summary counter each one feeds. Warnings are a
 // separate axis from status_counts: a warned lantern is still counted under
 // its own ON/OFF state there, and appears here as well.
@@ -563,14 +550,13 @@ export const OVERVIEW_WARNING_COUNT_KEYS = Object.freeze({
 });
 
 // Counted from the points AFTER the rule-state overlay has run, because that
-// is what writes warning_rule_id onto them. Counting in the base build read
-// them before the field existed and reported zero warnings next to 894
-// warned points.
+// is what writes warning_rule_id onto them. Counted in the base build, they
+// would read zero warnings next to 894 warned points.
 // Only on lanterns with a current reading: one counted `offline` has had none
 // for the 48 h retention, and a warning latched on it is no more current than
-// a fault would be (user rule 2026-10-13, the live map's Site issues row --
+// a fault would be (as on the live map's Site issues row). Without this,
 // 1,179 city-wide included warnings held on SELMOS readings frozen since
-// 29 Sept, against 7 in Seputeh's own current count).
+// 29 Sept, against 7 in Seputeh's own current count.
 export function countOverviewWarnings(points = []) {
   return points.reduce(
     (counts, point) => {
@@ -586,6 +572,10 @@ export function countOverviewWarnings(points = []) {
   );
 }
 
+// The exact buckets summed into summary.issues and parliament_breakdown[].issues.
+// Anything that reports an issue count -- counters, issue-scoped point payloads
+// -- must read this one list, so a new fault rule can never be counted in one
+// place and filtered out in another.
 export const OVERVIEW_ISSUE_STATUS_BUCKETS = Object.freeze([
   'critical',
   'lantern_fault',

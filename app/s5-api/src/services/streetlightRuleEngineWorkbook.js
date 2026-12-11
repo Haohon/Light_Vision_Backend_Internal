@@ -1,5 +1,5 @@
 /*
- * The street-light rule engine as the user's workbook defines it (21 Oct 2026):
+ * The street-light rule engine as the rule workbook defines it:
  * the Node Fault Matrix, the SL Engine Rule Matrix, the Parameters Baseline,
  * the Command vs Observed State Model, the Signal Contract and the
  * deterministic Decision Flow (steps 00-15). The workbook's own acceptance
@@ -7,13 +7,13 @@
  *
  * The workbook decides every fault from independent health flags -- current
  * sensor, voltage sensor, zero-cross detector, relay/triac, 5 V rail -- that
- * the node firmware does not send yet. The user chose (21 Oct) to follow the
- * workbook with stand-in checks until it does: a flag the reading carries is
+ * the node firmware does not send yet. The engine follows the workbook with
+ * stand-in checks until it does: a flag the reading carries is
  * used as sent; one it lacks is worked out from the reading by the check named
  * in its `source`, and a fault resting on one is marked `inferred`. Each
  * stand-in stops on its own once the firmware sends the real flag.
  *
- * Runs beside streetlightRuleEngineV2 (shadow) until the user switches it on.
+ * The system runs it through streetlightRuleEngine.js, with field thresholds.
  * Rule numbers are the workbook's: R17 is control stuck OFF and R18 control
  * stuck ON, the reverse of V2.
  */
@@ -67,7 +67,7 @@ export const WORKBOOK_CONFIG = Object.freeze({
   gpsFaultRequiresDim: true, // R06: "source rule currently restricts to DIM command"
   currentSensorAliveWindowMs: DEFAULT_V2_CONFIG.currentSensorAliveWindowMs,
   /*
-   * Stand-ins (user, 21 Oct). Each keeps an alarm the workbook would lose
+   * Stand-ins. Each keeps an alarm the workbook would lose
    * only for want of a flag the firmware does not send yet.
    *
    * powerCutAckIsMainsLoss: the node's own E2 "Power Cut" acknowledgement is
@@ -82,12 +82,12 @@ export const WORKBOOK_CONFIG = Object.freeze({
   powerCutAckIsMainsLoss: true,
   v5dcGateSkipsSupplyTransients: true,
   /*
-   * Field thresholds (user, 21 Oct: "switch on with field thresholds"), the
-   * two places the workbook's numbers do not fit this fleet, measured on the
-   * 7-day replay of 14-21 Oct:
+   * Field thresholds, the two places the workbook's numbers do not fit this
+   * fleet, measured on the 7-day replay of 14-21 Oct:
    *
-   * fieldThresholds: lit / dark is the measured power, below 15 W dark and
-   * above 20 W to clear a lamp fault (the operators' rule of 2 Oct). The
+   * fieldThresholds: lit / dark is the measured power, below
+   * lampDarkMaxExclusive dark and above lampClearMinExclusive lit (the
+   * operators' rule). The
    * workbook's rows -- dark under 10 W AND under 0.100 A, stuck OFF only at
    * 0.010 A or less -- left about 400 dark lamps a night unflagged: a dark
    * lamp on these drivers draws 10-15 W, or 0.08-0.22 A with its driver
@@ -102,9 +102,8 @@ export const WORKBOOK_CONFIG = Object.freeze({
    * WORKBOOK_EXACT_CONFIG turns both back to the workbook as written.
    */
   fieldThresholds: true,
-  // Lit from 21 W since 11 Nov 2026 (user: "maximum threshold is 20, now we
-  // made it 21"); from 20 W on 6 Nov (D14A told ON at 15.9-16.9 W shown ON),
-  // 15 W before. Under 21 W is a lantern fault or a normal OFF, never
+  // Lit from 21 W (D14A on 6 Nov, told ON at 15.9-16.9 W, must not show ON).
+  // Under 21 W is a lantern fault or a normal OFF, never
   // lit, so the lit line meets the lamp-fault clear line.
   lampDarkMaxExclusive: 21,
   lampClearMinExclusive: 21,
@@ -121,44 +120,29 @@ export const WORKBOOK_CONFIG = Object.freeze({
   currentLitMinExclusive: 0.25,
   scheduledSupplyOffIsPowerLoss: false,
   /*
-   * Device faults in three layers (user, 29 Oct), each judged on the
-   * reading's own numbers, the first that matches wins; the control path
-   * (the ON / OFF / DIM result bits) is not checked for now:
+   * Device faults in three layers, each judged on the reading's own numbers,
+   * the first that matches wins; the control path (the ON / OFF / DIM result
+   * bits) is not checked:
    *   1 Lantern fault (R08 told ON, R09 told DIM)
-   *       206-260 V, 0.04-0.2 A, 5 W to under 20 W, ZCD not 0, lamp_ctrl not 0
-   *   2 Node fault, the lamp failed to turn on (R17) -- DISABLED 6 Nov 2026
-   *       (user: "We disable R17, since Isen also can't provide a reliable
-   *       status for node fault"; a node fault is reported by hand from the
-   *       Field report tab). Under 5 W is judged by layer 1's current rule.
+   *       206-260 V, the power band below, ZCD not 0, lamp_ctrl not 0
+   *   2 Node fault, the lamp failed to turn on (R17) -- DISABLED: the current
+   *       sensor cannot give a reliable status for a node fault, so a node
+   *       fault is reported by hand from the Field report tab.
    *   3 Node degraded, the voltage sensor failed (R05, a warning)
    *       0 V, 0 W, ZCD not 0 (mains is there), any lamp_ctrl
-   * Layer 1 since 5 Nov (user): 0.04-0.2 A (was the power alone from 4 Nov,
-   * 0.1-0.2 A before that) and up to under 20 W (was 15 W inclusive); 20 W
-   * and over clears a lantern fault. A told-ON reading at 5-20 W outside
-   * 0.04-0.2 A is a normal OFF, not a fault (user, 5 Nov: "if irms < 0.04,
-   * it will make it as normal off, not lantern fault"; over 0.2 A "normal
-   * off, since ... follow the threshold strictly, only those value within the
-   * threshold only we set it as the specific fault"). Layer 2 is still the
-   * power alone.
+   * Only a reading within a layer's thresholds is that fault; a told-ON
+   * reading outside them is a normal OFF.
    *
-   * The newest reading decides (user, 4 Nov): a told-ON reading that can
-   * judge the lamp (lampJudgedBy) keeps a lamp fault only if it is in that
-   * fault's layer itself, and ends it otherwise. Before, it ended only on a
-   * reading above 20 W or in the other layer, and anything else held the
-   * fault an older reading had raised: 855B's 4.5 W reading at 19:30 stood
-   * through 7.9 W at 19:47 (3 Nov). Layer 3 clears on a voltage read again.
+   * The newest reading decides: a told-ON reading that can judge the lamp
+   * (lampJudgedBy) keeps a lamp fault only if it is in that fault's layer
+   * itself, and ends it otherwise. Layer 3 clears on a voltage read again.
    */
   /*
-   * 6 Nov 2026 (user): R17 is disabled. A lantern fault is a told-ON / DIM
-   * reading inside the power band AND at 0.04-0.2 A; every other reading under
-   * the band's top -- below its bottom at any current, or inside it outside
-   * 0.04-0.2 A -- is a normal OFF, never a fault. The band was 5 to under 20 W
-   * ("lantern fault is power between 5 to 20"); 6 to under 21 W on 11 Nov
-   * 2026 (user: "from 5 for minimum to 6", maximum "20 ... to 21"); back to
-   * 5 to under 21 W since 12 Nov 2026 (user: "change back to 5 to 21");
-   * 2 to under 21 W since 23 Nov 2026 (tester, approved by the user: "if <2W
-   * then clear the fault. Only apply for lantern fault"). A dead lamp on a
-   * closed relay draws 3-11 W and dipped under 5 W a few times a night, which
+   * R17 is disabled. A lantern fault is a told-ON / DIM reading inside the
+   * power band, 2 to under 21 W (and at 0.04-0.2 A only while
+   * lanternFaultChecksCurrent is on); every other reading under the band's
+   * top is a normal OFF, never a fault. A dead lamp on a closed relay draws
+   * 3-11 W and dips under 5 W a few times a night, which with a 5 W bottom
    * ended its fault and raised it again on the next reading (A0A4, 22 Nov: 6
    * breaks; 412 of that night's 435 lantern fault ends were 2-5 W readings).
    * A node with its relay open draws about 1.4 W, so only under 2 W is off.
@@ -168,29 +152,25 @@ export const WORKBOOK_CONFIG = Object.freeze({
   // max_lantern_fault_threshold, exclusive: a fault is raised under 21 W.
   lanternFaultPowerMaxExclusive: 21,
   /*
-   * 18 Nov 2026 (user): "for lantern fault clearance, set the threshold from
-   * 21 to 50 for power ... in between we put on monitor state". A lantern
-   * fault (R08 / R09) clears only on a reading of 50 W or more. A judging
-   * reading at 21 to under 50 W holds it, marked monitoring (evidence
+   * A lantern fault (R08 / R09) clears only on a reading of 50 W or more. A
+   * judging reading at 21 to under 50 W holds it, marked monitoring (evidence
    * `lamp_monitoring`): still a Lantern fault in every count, with a
    * Monitoring tag where it is shown. A lantern with no fault at 21-50 W is a
-   * normal ON (user, the same day); the lit line stays at 21 W.
+   * normal ON; the lit line stays at 21 W.
    */
   lanternFaultClearPowerMin: 50,
   /*
-   * 12 Nov 2026 (user): "for lantern fault detection, we ignore current value
-   * for checking". A told-ON / DIM reading at 206-260 V inside the power band
-   * is a lantern fault whatever its current. The 0.04-0.2 A window (user,
-   * 5 Nov) is kept here, unused, should it be wanted back.
+   * Lantern fault detection ignores the current: a told-ON / DIM reading at
+   * 206-260 V inside the power band is a lantern fault whatever its current.
+   * The 0.04-0.2 A window is kept here, unused, should it be wanted back.
    */
   lanternFaultChecksCurrent: false,
   lanternFaultIrmsMin: 0.04, // inclusive, only when lanternFaultChecksCurrent
   lanternFaultIrmsMax: 0.2, // inclusive, only when lanternFaultChecksCurrent
   /*
-   * Readings to raise and to clear every fault (user, 21 Oct: "still one ...
-   * other issue just 1 sequence"), the operators' rule since 2 Oct: the first
-   * fault reading raises it and the first reading proving recovery clears
-   * it, the lamp fault's proof being a reading above 20 W. null: the
+   * Readings to raise and to clear every fault, the operators' rule: the first
+   * fault reading raises it and the first reading proving recovery
+   * (recoveryProven) clears it. null: the
    * workbook's Rule Matrix Assert / Clear columns (WORKBOOK_LIFECYCLE).
    */
   readingsToRaiseAndClear: 1,
@@ -209,8 +189,8 @@ export const WORKBOOK_EXACT_CONFIG = Object.freeze({
  * Fault Matrix device health, and the operating state the rule fixes (null:
  * the observed one). `health` / `category` / `domain` are the tokens the rest
  * of the system reads. Each rule has ONE meaning, the Rule Matrix's Device
- * Health (user, 22 Oct): only R08/R09 are lantern faults; R04 and R18 are the
- * controller's (Node Degraded), so they no longer carry V2's lantern-fault
+ * Health: only R08/R09 are lantern faults; R04 and R18 are the
+ * controller's (Node Degraded), so they do not carry V2's lantern-fault
  * tokens. R10 stays a site-issue warning on the map (`isWarning`) while its
  * severity is the workbook's Major.
  */
@@ -378,7 +358,7 @@ export const WORKBOOK_RULE_CATALOG = Object.freeze({
     'sensor',
     'UNKNOWN',
   ),
-  // A warning since 29 Oct (user: the node fault "shows warning state").
+  // A warning: a node fault shows a warning state.
   R17: entry(
     'CONTROL_STUCK_OFF',
     'Node Fault - lamp failed to turn on',
@@ -423,11 +403,11 @@ export const WORKBOOK_RULE_CATALOG = Object.freeze({
     'UNKNOWN',
   ),
   /*
-   * Node Degraded (user, 27 Oct): the node's own result bit reports the
+   * Node Degraded: the node's own result bit reports the
    * command failed, but the lamp did what it was told -- told ON and lit
-   * (R21), told OFF and dark (R22). Under the control-path-first rule these
-   * were R17 / R18, a fault on lamps that worked (472 on 26 Oct, mostly at
-   * 100-200 W). A warning: no ticket, a "Node degraded" row of its own; the
+   * (R21), told OFF and dark (R22). Under the control-path-first rule alone
+   * these would be R17 / R18, a fault on lamps that work (472 on 26 Oct,
+   * mostly at 100-200 W). A warning: no ticket, a "Node degraded" row of its own; the
    * health stays NODE_FAULT so the map draws it as the node problem it is.
    */
   R21: entry(
@@ -546,10 +526,10 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
   if (vsenFlag) vsen = fromFirmware(vsenFlag);
   else if (vrms === null) vsen = signal('UNKNOWN', 'not_reported', true);
   else if (transient) vsen = signal('UNKNOWN', 'supply_transient', true);
-  // Device fault layer 3 (user, 29 Oct): 0 V and 0 W while the zero-cross
+  // Device fault layer 3: 0 V and 0 W while the zero-cross
   // still sees mains is the voltage sensor's fault -- unless the node's own
-  // vsensor bit reads 1 (OK): "the voltage sensor says ok, so no way u put it
-  // failed". The zero-cross reads 1 for a few seconds into a power cut.
+  // vsensor bit reads 1 (OK), which overrules it. The zero-cross reads 1 for a
+  // few seconds into a power cut.
   else if (
     config.deviceFaultLayers &&
     vrms === 0 &&
@@ -636,10 +616,10 @@ export function deriveSignalHealth(observation = {}, context = {}, suppliedConfi
  * Switching the lamp on (an ON or a DIM command) is the ON bit's alone.
  * Measured 19-22 Oct, commanded ON at night: ON bit 1 lit 99.5-99.8% whatever
  * the DIM / OFF bits (1/1/1 on 3,012 lanterns, 1/0/1 on 244); ON bit 0 lit
- * 2-6% (0/1/1 on 392 lanterns, 0/0/1 on 397); commanded DIM the same. Until
- * 22 Oct only 0/0/1 counted, so 0/1/1 lanterns such as 90C3 (dark every
- * night, 0.14 A: the Node Fault Matrix row 2 "Isen not return 0 value") were
- * graded a lamp fault (R08) rather than a failed switch-on (R17).
+ * 2-6% (0/1/1 on 392 lanterns, 0/0/1 on 397); commanded DIM the same.
+ * Counting only 0/0/1 would grade 0/1/1 lanterns such as 90C3 (dark every
+ * night, 0.14 A: the Node Fault Matrix row 2 "Isen not return 0 value") a
+ * lamp fault (R08) rather than a failed switch-on (R17).
  */
 export function relayHealthFor(observation = {}, command) {
   const flag = firmwareFlag(observation.relay_triac_health);
@@ -667,8 +647,9 @@ export function relayHealthFor(observation = {}, command) {
  * is valid, else by a trusted current with the 0.010-0.100 A deadband (the
  * State Model leaves the deadband indeterminate only with "no other
  * independent evidence"). The rules do not use it: each rule tests its own
- * Rule Matrix row (loadConditions). Measured 20-21 Oct: 1,065 healthy OFF
- * lanterns draw 0.010-0.100 A at about 4 W, so they show OFF but are not R01.
+ * Rule Matrix row (the load tests in classifyStreetlightWorkbook). Measured
+ * 20-21 Oct: 1,065 healthy OFF lanterns draw 0.010-0.100 A at about 4 W, so
+ * they show OFF but are not R01.
  */
 export function observedLampState(signals, suppliedConfig = {}) {
   const config = { ...WORKBOOK_CONFIG, ...suppliedConfig };
@@ -694,8 +675,8 @@ export function observedLampState(signals, suppliedConfig = {}) {
  * Whether a reading can judge the lamp for layers 1-2: told ON or DIM, at a
  * normal voltage, with the zero-cross seeing mains and the voltage, current
  * and power all read. (A power-up or power-cut message cannot either; the
- * caller checks that.) Such a reading is in layer 1, in layer 2, or shows
- * the lamp lit from 20 W.
+ * caller checks that.) Such a reading is in layer 1, a normal OFF, or shows
+ * the lamp lit from 21 W.
  */
 export function lampJudgedBy(signals = {}, command = null, suppliedConfig = {}) {
   const config = { ...WORKBOOK_CONFIG, ...suppliedConfig };
@@ -714,8 +695,8 @@ export function lampJudgedBy(signals = {}, command = null, suppliedConfig = {}) 
 }
 
 /*
- * The device fault layer a reading falls in (user, 29 Oct), first match wins:
- * 'LANTERN' (lantern fault), 'NODE' (the lamp failed to turn on), 'VSEN' (the
+ * The device fault layer a reading falls in, first match wins:
+ * 'LANTERN' (lantern fault), 'OFF' (a normal OFF), 'VSEN' (the
  * voltage sensor failed), or null. `command` is the applied lamp_ctrl
  * (OFF / ON / DIM), null when the reading carries none. Bounds are inclusive.
  */
@@ -739,8 +720,7 @@ export function deviceFaultLayerOf(signals = {}, command = null, suppliedConfig 
       return 'LANTERN';
     // Under the band's bottom (2 W) at any current is a normal OFF -- and, only
     // while lanternFaultChecksCurrent is on, the band's power at a current
-    // outside 0.04-0.2 A too (user, 5 Nov; the current is ignored since
-    // 12 Nov). No 'NODE' layer since 6 Nov: R17 is not raised.
+    // outside 0.04-0.2 A too. No 'NODE' layer: R17 is not raised.
     if (p >= 0 && p < config.lanternFaultPowerMaxExclusive) return 'OFF';
   }
   if (v === 0 && i >= 0 && p === 0) return 'VSEN';
@@ -891,11 +871,11 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   // Parameters CTRL_SETTLE_S: "wait for output settle before comparing
   // command and physical feedback". A power-up (E1) or power-cut (E2) message
   // is sent while the supply comes or goes, the node just booted or dying: no
-  // control verdict is drawn from it (V2 never did; the workbook port lost it).
+  // control verdict is drawn from it, as in V2.
   // 22 Oct: 81 of 112 R18s in 7 days were raised on such messages, mostly at
   // the feeder's 18:57-19:00 switch-on (6AA9: 13 W of standby read as lit).
   const supplyTransient = isSupplyTransientAck(observation);
-  // Device fault layers (user, 29 Oct): "don't check for control path" -- the
+  // Device fault layers do not check the control path: the
   // result bits judge nothing, so R17 / R18 / R20 / R21 / R22 never rest on them.
   const layered = config.deviceFaultLayers === true;
   let relay = layered
@@ -968,12 +948,11 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
   const powerOr = (test) => !signals.power_valid || test(signals.power);
   const field = config.fieldThresholds === true;
   const watts = signals.power;
-  // Field thresholds (user, 21-22 Oct: "15-20 W for fault, 1 to raise 1 to
-  // clear"): ONE band for every lamp-state test -- under 15 W is dark, over
-  // 20 W is lit, 15-20 W is neither. A powered driver with its lamp dark draws
+  // Field thresholds: ONE band for every lamp-state test -- under 21 W is
+  // dark, over 21 W is lit. A powered driver with its lamp dark draws
   // 0.08-0.22 A at 10-14 W, which the rows' 10 W / 0.100 A call lit: in the 3
   // days to 22 Oct, 31 of 81 R18s were raised on such a dark reading.
-  // Lit while commanded OFF (R04, R18): rows over 0.100 A and 10 W; field over 20 W.
+  // Lit while commanded OFF (R04, R18): rows over 0.100 A and 10 W; field over 21 W.
   // By the current, when the power is not trusted: the field band in amps.
   const currentLit = currentTrusted && signals.irms > config.currentLitMinExclusive;
   const currentDark = currentTrusted && signals.irms < config.currentDarkMaxExclusive;
@@ -983,35 +962,35 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
       : currentLit
     : currentTrusted && signals.irms > config.iOnMin && powerOr((w) => w > config.pOffMax);
   // Dark while commanded OFF (R01, and what clears R04 / R18): the rows' 0.010 A,
-  // or with field thresholds under 15 W.
+  // or with field thresholds under 21 W.
   const loadOff = field
     ? signals.power_valid
       ? watts < config.lampDarkMaxExclusive
       : currentDark
     : currentTrusted && signals.irms <= config.iOffMax && powerOr((w) => w <= config.pOffMax);
   // Dark while commanded ON: R08 (rows: under 0.100 A and 10 W) and R17
-  // (rows: the R01 bounds); field: under 15 W, by the current when power is
+  // (rows: the R01 bounds); field: under 21 W, by the current when power is
   // not valid.
   const darkField = signals.power_valid ? watts < config.lampDarkMaxExclusive : currentDark;
   const loadLow = field
     ? darkField
     : currentTrusted && signals.irms < config.iOnMin && powerOr((w) => w < config.pOffMax);
   const loadStuckOff = field ? darkField : loadOff;
-  // Lit while commanded ON (R02): rows over 0.100 A and 10 W; field from 15 W.
+  // Lit while commanded ON (R02): rows over 0.100 A and 10 W; field from 21 W.
   const loadLit = field
     ? signals.power_valid
       ? watts >= config.lampDarkMaxExclusive
       : currentTrusted && signals.irms >= config.currentDarkMaxExclusive
     : loadOn;
-  // What clears a lamp or stuck-OFF fault: the R02 row, or above 20 W.
+  // What clears a lamp or stuck-OFF fault: the R02 row, or above 21 W.
   const litForRecovery = field
     ? signals.power_valid && watts > config.lampClearMinExclusive
     : loadOn;
   loadEvidence({ load_on: loadOn, load_off: loadOff, lit_for_recovery: litForRecovery });
   // The device fault layers judge and clear on the reading's own numbers,
   // without the sensor-health gates above.
-  // The node's vsensor bit reading 1 (OK) overrules layer 3 (user, 29 Oct),
-  // and layer 3 is judged in lit hours only (user, 29 Oct): at the morning
+  // The node's vsensor bit reading 1 (OK) overrules layer 3,
+  // and layer 3 is judged in lit hours only: at the morning
   // switch-off a node reports 0 V with the zero-cross still 1 and the bit 0
   // for seconds to minutes (9710, 29 Oct 07:06 E4, then E2), which raised 169
   // voltage sensor faults outside lit hours from 21 to 29 Oct. The same test
@@ -1032,8 +1011,8 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
       // judgeable, and not a power-up / power-cut message.
       lamp_judged:
         !supplyTransient && lampJudgedBy(signals, commandApplied ? command : null, config),
-      // From 50 W the lamp is lit enough for its fault to clear (user, 18 Nov;
-      // 21 W from 11 Nov, 20 W from 5 Nov). With no power, by the current.
+      // From 50 W the lamp is lit enough for its fault to clear. With no
+      // power, by the current.
       lamp_seen_lit:
         watts !== null
           ? watts >= config.lanternFaultClearPowerMin
@@ -1048,13 +1027,13 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
         lampJudgedBy(signals, commandApplied ? command : null, config),
     });
   }
-  // The control path is the first layer (user, 26 Oct, on the S-Protocol:
-  // ON / OFF Ctrl 0 = Fail, 1 = OK): with the field settings a result bit
+  // The control path is the first layer (the S-Protocol: ON / OFF Ctrl
+  // 0 = Fail, 1 = OK): with the field settings a result bit
   // reading Fail is a failed command whatever the lamp shows -- told ON with
   // the ON bit 0 is R17, told OFF with the OFF bit 0 is R18 -- and only a bit
-  // reading OK lets the lamp be judged. Until 26 Oct a lit lamp after ON, or a
-  // dark one after OFF, overruled the bit, so a node reporting 0/0/0 while its
-  // lamp obeyed read as normal (7D68, 23 Oct, 193 W). The workbook as written
+  // reading OK lets the lamp be judged. If a lit lamp after ON, or a dark one
+  // after OFF, overruled the bit, a node reporting 0/0/0 while its lamp
+  // obeyed would read as normal (7D68, 23 Oct, 193 W). The workbook as written
   // (its acceptance tests) still needs the lamp to confirm (NM24).
   const bitsFirst = field;
   if (
@@ -1116,7 +1095,7 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
     // the first layer, so a current sensor not yet proven (UNKNOWN) does not
     // hold it back; a failed one is R20 above.
     // When the lamp did what it was told anyway, only the bit reports the
-    // failure: Node Degraded (R21 / R22, user 27 Oct), not a fault.
+    // failure: Node Degraded (R21 / R22), not a fault.
     if (
       commandApplied &&
       relay.state === 'FAIL' &&
@@ -1150,7 +1129,7 @@ export function classifyStreetlightWorkbook(observation = {}, context = {}, supp
         add('R05', { reason: 'voltage_sensor_failed' });
       // Told ON / DIM at a lantern fault's voltage but under the band's power
       // (or, while the current is checked, outside 0.04-0.2 A): a normal OFF.
-      // The reason keeps its 5 Nov name. Its R01 keeps the normal rows
+      // One reason name covers both cases. Its R01 keeps the normal rows
       // (R02 / R03) out below, and as the newest reading it ends a lamp fault.
       if (!supplyTransient && faultLayer === 'OFF') add('R01', { reason: 'outside_fault_current' });
     } else {
@@ -1323,11 +1302,11 @@ export function recoveryProven(ruleId, decision = {}, suppliedConfig = {}) {
   if (config.deviceFaultLayers === true) {
     switch (ruleId) {
       // Layers 1-2: the newest reading that can judge the lamp decides -- the
-      // fault stays only if that reading names it again (user, 4 Nov). One
+      // fault stays only if that reading names it again. One
       // that cannot judge it (told OFF, a power-up or power-cut message, no
       // zero-cross, the voltage out of range) leaves it as the last one did,
       // unless it shows the lamp lit from 50 W. One at 21 to under 50 W holds
-      // it too, monitored (user, 18 Nov).
+      // it too, monitored.
       case 'R08':
       case 'R09':
       case 'R17':

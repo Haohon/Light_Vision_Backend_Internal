@@ -46,11 +46,11 @@ const LanternFieldReport = sequelize.define(
     closed_by_id: { type: DataTypes.STRING, allowNull: true },
     closed_by_name: { type: DataTypes.STRING(120), allowNull: true },
     close_note: { type: DataTypes.TEXT, allowNull: true },
-    // Project / construction / accident run for a period (user, 2026-10-15;
-    // assetLifecycleSettingsService): copied from the setting when the report is
-    // made, from when the problem was found. At its end the lantern stays out of
-    // service exactly as it is and the operator is asked to extend the period
-    // or decommission the lantern. Null for the types without a period.
+    // Project / construction / accident run for a period
+    // (assetLifecycleSettingsService): copied from the setting when the report
+    // is made, from when the problem was found. At its end the lantern stays out
+    // of service exactly as it is and the operator is asked to extend the
+    // period or decommission the lantern. Null for the types without a period.
     lifecycle_days: { type: DataTypes.INTEGER, allowNull: true },
     lifecycle_ends_at: { type: DataTypes.DATE, allowNull: true },
     extended_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
@@ -67,8 +67,8 @@ const LanternFieldReport = sequelize.define(
     // Replace asset: the node fitted in its place, when it has a new id. The
     // replaced lantern (and this node) is Newly Installed from closed_at.
     replacement_node_id: { type: DataTypes.STRING(64), allowNull: true },
-    // A decommissioned lantern an operator chose to take off the live map
-    // (user, 2026-10-16): not drawn and not in the operating counts, still
+    // A decommissioned lantern an operator chose to take off the live map:
+    // not drawn and not in the operating counts, still
     // listed under Asset conditions > Decommissioned. Only a decommissioned
     // report can be hidden.
     hidden_from_map: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },

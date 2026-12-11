@@ -1,9 +1,8 @@
 /*
  * The controller's own outputs behind every lamp-not-lighting fault (R08), so
- * the map can say whether the lamp or the controller is at fault (user rule
- * 2026-10-13: Device faults split into Lantern fault and Node fault).
+ * the map can say whether the lamp or the controller is at fault.
  *
- * R08 is "told ON, mains normal, under 15 W". Whether the lamp was ever
+ * R08 is "told ON, mains normal, under 21 W". Whether the lamp was ever
  * switched is in the node's status byte: its ON, DIM and OFF outputs. Over the
  * night of 12-13 Oct, of S3 readings told ON at 206-260 V with zero-cross:
  *
@@ -135,8 +134,8 @@ export async function applyLampFaultNodeOutputs(
 
 /*
  * The same evidence as of a moment in the past, for the historical views
- * (user rule 2026-10-13: a fault judged the node's is never called a lantern
- * fault, in history either). For each identity and instant: the outputs of
+ * (a fault judged the node's is never called a lantern fault, in history
+ * either). For each identity and instant: the outputs of
  * the latest reading told ON at or before it, within the same 48 h. A night
  * hour finds one of its own readings; a daytime hour, the night before's
  * last. Judged at each moment rather than from today's outputs, since a
@@ -187,8 +186,8 @@ export function resetControllerOutputsAtCache() {
 }
 
 /*
- * The settled part of the cache, to keep across a restart (27 Oct). A
- * restart emptied it, and the first Historical warm-up then probed every
+ * The settled part of the cache, to keep across a restart. A restart
+ * empties it, and the first Historical warm-up then probes every
  * lantern-hour of two nights again on the hard disk: 442 s against 5.6 s
  * warm, long enough to stall Kafka and restart the ingestion services. A
  * settled moment's outputs never change, so a saved one is as good as new.

@@ -1,20 +1,19 @@
 /*
- * The asset lifecycle periods an administrator sets from the app (user,
- * 2026-10-15): "for those markers which can be updated by operator --
- * project/construction/accident pole/new lantern -- each one of them should
- * have a configurable lifecycle. Action at the end of the lifecycle:
- *   1. project/construction/accident pole -- prompt operator to update/extend
- *      lifecycle (status unchanged)/decommissioned
- *   2. new lantern -- auto remove marker"
+ * The asset lifecycle periods an administrator sets from the app. Each marker
+ * an operator can set (project / construction, accident pole, new lantern)
+ * has a configurable lifecycle. At its end:
+ *   1. project / construction / accident pole -- the operator is prompted to
+ *      extend it (status unchanged) or decommission it;
+ *   2. new lantern -- the marker is removed automatically.
  *
- * Lifecycle table (user, 2026-10-15): Project / Construction 90 days and
+ * Lifecycle table: Project / Construction 90 days and
  * Accident pole 30 days, then operator review; Newly Installed 90 days, then
  * the green marker goes by itself; Decommissioned permanent, no expiry.
  *
  * newly_installed is read live, not stamped on the lantern: shorten it from
  * 90 to 60 days and every marker older than 60 days goes at the next
  * overview. The field report periods are copied onto each report when it is
- * made (lanternFieldReport.lifecycle_ends_at), so changing one applies to new
+ * made (LanternFieldReport.lifecycle_ends_at), so changing one applies to new
  * reports and an extension changes only its own report.
  * Cached a minute; a change made here is in force at once.
  */
@@ -30,8 +29,8 @@ export const LIFECYCLE_PERIODS = Object.freeze({
     max: 180,
     default: days(process.env.NEWLY_INSTALLED_DAYS, 90),
   },
-  // Project / Construction is one category (user's lifecycle table,
-  // 2026-10-15): 90 days, then operator review. Accident pole: 30 days.
+  // Project / Construction is one category: 90 days, then operator review.
+  // Accident pole: 30 days.
   // Decommissioned is permanent, with no period.
   project: { key: 'project_days', min: 7, max: 365, default: 90 },
   accident: { key: 'accident_days', min: 7, max: 365, default: 30 },

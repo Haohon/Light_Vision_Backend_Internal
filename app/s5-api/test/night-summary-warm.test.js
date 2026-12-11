@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 /*
- * Last Night after a page refresh (user, 27 Oct: "it still loads when I
- * refresh and click Last Night"). The summary is served stale while a fresh
+ * Last Night after a page refresh. The summary is served stale while a fresh
  * one is built, and the city's latest night is kept warm under the URL the
  * Statistics page asks for.
  */
@@ -22,7 +21,7 @@ const client = (() => {
 })();
 
 test('only the full 48 MB answer is built on the request; the rest are served stale', () => {
-  // lanterns=0 (Statistics) and lanterns=map (the Analytic map, 7 Dec 2026).
+  // lanterns=0 (Statistics) and lanterns=map (the Analytic map).
   assert.match(
     routes,
     /staleMs: \(req\) =>\s+wantsNightLanterns\(req\.query \|\| \{\}\) && !wantsNightLanternMap\(req\.query \|\| \{\}\)\s+\? 0\s+: NIGHT_SUMMARY_STALE_MS,/,
@@ -57,9 +56,9 @@ test('every area is warmed too, one at a time, after the city', () => {
     /for \(const parlimen of await nightAreaFilters\(\)\) await warmNightSummary\(parlimen\);/,
   );
   assert.match(routes, /\.then\(\(\) => nightSummaryRoute\.whenSettled\(url\)\)/);
-  // Out of the start-up rush (4 Nov: the restart's rebuilds froze the API).
+  // Out of the start-up rush (rebuilds at a restart can freeze the API).
   assert.match(routes, /areasFirstDelayMs = 15 \* 60_000/);
   assert.match(routes, /setTimeout\(warmAreaNightSummaries, areasFirstDelayMs\)/);
-  // Its own lane: never queued behind the heavy dashboard reports (3 Nov).
+  // Its own lane: never queued behind the heavy dashboard reports.
   assert.match(routes, /sharedJsonResponse\(nightSummaryLane\(nightOperationSummary\)/);
 });

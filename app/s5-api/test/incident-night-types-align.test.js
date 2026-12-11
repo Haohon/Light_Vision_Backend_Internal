@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 /*
- * User, 30 Nov 2026: the Incidents tab's types are the Historical / live
+ * The Incidents tab's types are the Historical / live
  * panel's Device faults and Site issues rows -- Lantern fault, Node fault,
  * Node degraded, Group power loss / Blackout, Individual supply loss, Late
  * power ON, Under-voltage / Over-voltage -- filed as the Historical

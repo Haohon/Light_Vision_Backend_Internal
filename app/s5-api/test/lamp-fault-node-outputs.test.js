@@ -12,7 +12,7 @@ import {
 } from '../src/services/lampFaultNodeOutputs.js';
 
 /*
-| Lantern fault vs Node fault (2026-10-13): a lamp-not-lighting fault (R08)
+| Lantern fault vs Node fault: a lamp-not-lighting fault (R08)
 | carries the controller outputs of the lantern's latest reading told ON, so
 | the map can tell a dead lamp from a controller holding a good one off.
 */

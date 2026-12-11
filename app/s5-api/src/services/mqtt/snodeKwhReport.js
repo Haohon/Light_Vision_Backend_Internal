@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/snodeKwhReport.js
 // Incoming: mainserver/{otbr|node_ftd}/{otbr_id}/snode/kwh_report/{eui64}, a
 // Node-FTD's cumulative kWh.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { saveKwhReport } from '../kwhReportService.js';
 import {
   NODE_CLASSES,

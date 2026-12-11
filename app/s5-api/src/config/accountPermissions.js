@@ -68,16 +68,15 @@ export const ACCOUNT_ROLES = {
   // ON, OFF and the dispatchable issues (Site issue, Lantern fault, Day
   // burner). Without map.diagnostics the map treats controller and sensor
   // diagnostics (R05/R06/R07/R16/R17/R19/R20) as normal lanterns and shows no warnings
-  // (R10): see hideDiagnosticsOnPoint in analyticsController.js.
+  // (R10): see hideDiagnosticsOnPoint in analytics/overviewOverlay.js.
   dbkl: {
     id: 'dbkl',
     label: 'DBKL',
     description:
       'Monitoring and reporting, and can add field reports. The live map shows every issue; statuses not yet confirmed by a heartbeat are not ringed.',
-    // Read-only, like viewer, minus Schedules (2026-10-01, at the user's
-    // request). map.diagnostics since 26 Oct (user: DBKL sees all issues).
-    // fieldreports.create since 1 Dec 2026 (user: DBKL can add a field
-    // report); closing, reviewing or hiding one still needs incidents.manage.
+    // Read-only, like viewer, minus Schedules. map.diagnostics: DBKL sees all
+    // issues. fieldreports.create: DBKL can add a field report; closing,
+    // reviewing or hiding one still needs incidents.manage.
     permissions: [
       'map.view',
       'map.diagnostics',

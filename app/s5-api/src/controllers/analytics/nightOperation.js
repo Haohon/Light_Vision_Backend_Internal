@@ -1,9 +1,6 @@
 /*
  * The night review: classification, the stored nights, the summary, warnings
  * and the 7/30-day trend.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import crypto from 'node:crypto';
 import sequelize from '../../config/db.js';
@@ -1049,7 +1046,7 @@ async function getStoredNightSummary(operationDate, query = {}) {
        * telemetry-quality signal, not a lantern condition.
        */
       count(*) FILTER (WHERE d.worst_state = 'warning' AND d.night_outcome_rule_id = 'R10')::int AS under_voltage,
-      -- Node Degraded (R21 / R22, 27 Oct): a node reporting a failed command
+      -- Node Degraded (R21 / R22): a node reporting a failed command
       -- while its lamp obeyed. A warning of its own, not under-voltage.
       count(*) FILTER (WHERE d.worst_state = 'warning' AND d.night_outcome_rule_id IN ('R05', 'R21', 'R22'))::int AS node_degraded,
       count(*) FILTER (WHERE d.worst_state = 'warning' AND (d.night_outcome_rule_id IS NULL OR d.night_outcome_rule_id NOT IN ('R05', 'R10', 'R21', 'R22')))::int AS unclassified,
@@ -1301,8 +1298,9 @@ async function getStoredNightSummary(operationDate, query = {}) {
     // add up to the On time and Late On cards. An on-time lantern first heard
     // after the grace, already lit, has no known switch-on time (its delay is
     // null): the report calls it on time, so it is placed at its scheduled
-    // switch-on. Bucketed by when it was first heard, it stood among the late
-    // hours -- 7 Oct: 76 on s3-gw-58 at 02:00, 92 in all, beside a Late On of 10.
+    // switch-on. Bucketed by when it was first heard, it would stand among the
+    // late hours -- 7 Oct: 76 on s3-gw-58 at 02:00, 92 in all, beside a Late
+    // On of 10.
     sequelize.query(
       `
       WITH switched AS (
@@ -1377,8 +1375,8 @@ async function getStoredNightSummary(operationDate, query = {}) {
   ]);
 
   /*
-   * A lamp fault the controller caused is a node fault (user rule 2026-10-13,
-   * as on the live map): every R18, and an R08 whose controller was holding
+   * A lamp fault the controller caused is a node fault (as on the live map):
+   * every R18, and an R08 whose controller was holding
    * the lamp off. The stored night files both as lantern_fault, so they move
    * here, in the totals and on each lantern's row.
    */
@@ -1481,7 +1479,7 @@ export async function generateNightOperationDailyHandler(req, res, next) {
 /*
  * The night's blackout groups (blackoutClusterService), each with the critical
  * faults inside it: its lanterns whose night was a power loss. Those lanterns
- * stay one Critical Fault each in the night's counts (user, 8 Oct); the groups
+ * stay one Critical Fault each in the night's counts; the groups
  * are listed on their own, as the Live Map showed them while they stood.
  */
 async function nightBlackoutGroupsRaw(window = {}, query = {}) {
@@ -1550,12 +1548,11 @@ export const wantsNightLanterns = (query = {}) =>
   );
 
 /*
- * `lanterns=map`: the rows cut to what the Analytic map reads (user, 7 Dec
- * 2026: "for someone new to the website ... it takes very long time to load").
- * The page keeps 11 of a row's ~50 fields and no empty ones; the night of
- * 6 -> 7 Dec then weighs 7.1 MB instead of 48.7 MB, and the page's figures
- * come out identical (checked field for field). Built from the same night as
- * the full answer, and served from the cache like `lanterns=0`.
+ * `lanterns=map`: the rows cut to what the Analytic map reads, so a first
+ * visit loads quickly. The page keeps 11 of a row's ~50 fields and no empty
+ * ones; the night of 6 -> 7 Dec then weighs 7.1 MB instead of 48.7 MB, and the
+ * page's figures come out identical (checked field for field). Built from the
+ * same night as the full answer, and served from the cache like `lanterns=0`.
  */
 export const NIGHT_LANTERN_MAP_FIELDS = Object.freeze([
   'identity_key',
@@ -1586,8 +1583,7 @@ export const nightLanternsForMap = (rows = []) =>
 /*
  * A night on the live map's four sections (nightStateDimensions) for one
  * scope: the context its lanterns are judged in and the counts. Shared by the
- * night summary and each night of the 7/30-day charts (user, 10 Nov: the trend
- * showed the old outcomes -- Critical, Supply, Sensor, Day burner, Asset).
+ * night summary and each night of the 7/30-day charts.
  */
 const lateKeptNights = new Set();
 
@@ -2182,9 +2178,9 @@ const nightTrendScopeOf = (query = {}) =>
   );
 
 /*
- * Two nights summed at a time, each taking one heavy-report slot: the old six
- * at once (7 queries each) held 42 connections' worth of disk reads and
- * stalled everything else on the HDD. Each night is kept as soon as it is
+ * Two nights summed at a time, each taking one heavy-report slot: six at once
+ * (7 queries each) hold 42 connections' worth of disk reads and stall
+ * everything else on the HDD. Each night is kept as soon as it is
  * done, so a request the browser abandons still leaves its nights built.
  */
 const NIGHT_TREND_BUILD_CONCURRENCY = 2;

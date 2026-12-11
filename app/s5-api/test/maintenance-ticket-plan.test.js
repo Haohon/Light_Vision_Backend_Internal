@@ -44,7 +44,7 @@ test('only fresh faults a crew can fix are collected', () => {
       state('A1', 'R08'),
       state('A2', 'R12'),
       state('A3', 'R05'), // sensor diagnostic
-      state('A4', 'R17'), // controller won't switch the lamp on: urgent node replacement (22 Oct)
+      state('A4', 'R17'), // controller won't switch the lamp on: urgent node replacement
       state('A5', 'R10'), // under-voltage warning
       state('A6', 'R08', { seen: 60 }), // last reading 60 h ago
       state('A7', 'R02', { status: 'NORMAL' }),
@@ -168,7 +168,7 @@ test('a lamp that would not light is repaired only when it is seen lit as told',
   );
 });
 
-// Node degraded (user, 27 Oct): the lamp did what it was told and only the
+// Node degraded: the lamp did what it was told and only the
 // node's result bit reports a failure -- a warning, not a crew job.
 test('a Node degraded lantern answers its not-lighting or stuck-ON ticket', () => {
   const active = (identity, rule) => ({
@@ -289,7 +289,7 @@ test('times the plan passes as numbers still read as times', async () => {
   assert.ok(Number.isFinite(result.create[0].episodeStart));
 });
 
-// One meaning per rule (user, 22 Oct, the Rule Matrix): a ticket's title is
+// One meaning per rule (the Rule Matrix): a ticket's title is
 // its rule's name, whatever the controller's outputs. A controller that will
 // not switch the lamp on is R17, with a ticket of its own.
 test('a ticket is titled by its rule alone', () => {
@@ -331,8 +331,8 @@ test('a controller that will not switch the lamp on opens its own urgent ticket;
     assert.equal(plan({ faults: [state('A1', rule)] }).create.length, 0, rule);
 });
 
-// 13 Nov: the per-minute sync rewrote every open ticket with the values it
-// already had. Only fields that differ are written now.
+// The per-minute sync writes only the fields that differ, not every open
+// ticket with the values it already has.
 test('a ticket is only rewritten where a value actually changed', async () => {
   const { changedTicketFields } = await import('../src/services/maintenanceTicketService.js');
   const seen = new Date('2026-11-13T08:00:00Z');

@@ -9,7 +9,7 @@
 // its startup warm-up adds more load to the already saturated disk.
 //
 // Only transient DB connection errors are kept alive here. Any other unhandled
-// rejection is rethrown, so it still crashes the process exactly as before.
+// rejection is rethrown, so it still crashes the process as Node would.
 
 const TRANSIENT_DB_ERRORS = new Set([
   'SequelizeConnectionAcquireTimeoutError',

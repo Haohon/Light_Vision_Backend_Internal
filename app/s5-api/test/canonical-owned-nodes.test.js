@@ -13,8 +13,8 @@ const require = createRequire(import.meta.url);
 const catalog = require('../src/config/canonical_owned_nodes.json');
 
 /*
- * These nodes were migrated off the SELMOS poll onto the canonical Kafka
- * stream. The constraint that shapes everything here: the canonical schema
+ * These nodes are read from the canonical Kafka stream, not the SELMOS
+ * poll. The constraint that shapes everything here: the canonical schema
  * carries no coordinates, and none of these nodes has a `devices` row, so their
  * SELMOS row is the only thing that knows where they are. The overlay may
  * replace their telemetry; it must never replace their identity, or the
@@ -22,9 +22,9 @@ const catalog = require('../src/config/canonical_owned_nodes.json');
  */
 
 test('the commissioning list is loaded in full', () => {
-  // The list grows as gateways are adopted (s3-gw-101 since), so this checks
+  // The list grows as gateways are adopted, so this checks
   // that every gateway loads whole, not today's counts. s3-gw-48 and s3-gw-46
-  // were added 2026-10-06 from their Kafka traffic.
+  // come from their Kafka traffic.
   const ids = catalog.gateways.map((gateway) => gateway.gateway_id);
   for (const original of ['s3-gw-01', 's3-gw-55', 's3-gw-48', 's3-gw-46'])
     assert.ok(ids.includes(original), original);
@@ -43,9 +43,7 @@ test('the commissioning list is loaded in full', () => {
 });
 
 test('no node is listed under two gateways', () => {
-  // The position handover stamps each devices row with one gateway, and
-  // --undo for that gateway deletes it; a shared node would be torn out by
-  // undoing the other gateway.
+  // Each devices row carries one gateway, so a node belongs under one only.
   const seen = new Map();
   for (const gateway of canonicalOwnedGateways()) {
     for (const node of gateway.nodes) {
@@ -193,7 +191,7 @@ test('an aged canonical reading goes stale rather than flipping the lantern OFF'
 });
 
 test("SELMOS's own verdict is not carried over onto a canonical reading", () => {
-  // selmos_reported_state describes a measurement this point no longer shows.
+  // selmos_reported_state describes a measurement the overlaid point does not show.
   const overlaid = applyCanonicalTelemetryToPoint(selmosPoint, litReading);
   assert.equal(overlaid.selmos_reported_state, null);
 });

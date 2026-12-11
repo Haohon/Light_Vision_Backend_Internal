@@ -7,12 +7,9 @@ import { classifyStreetlight } from '../src/services/streetlightRuleEngine.js';
 after(() => sequelize.close());
 
 /*
- * HISTORY -- replaced on 29 Oct by the device fault layers, which do not read
- * the control path (tests below). The S-Protocol, Byte 2: ON Ctrl / OFF Ctrl /
- * DIM Ctrl, 0 = Fail, 1 = OK (user, 26 Oct). 0/0/0 is the node reporting its command failed, and only
- * R17 / R18 say so. The control path is the first layer: told ON with the ON
- * bit 0 is R17 and told OFF with the OFF bit 0 is R18, whatever the lamp
- * shows (Node Fault Matrix rows 2 and 3, "don't want so many status").
+ * The S-Protocol, Byte 2: ON Ctrl / OFF Ctrl / DIM Ctrl, 0 = Fail, 1 = OK.
+ * 0/0/0 is the node reporting its command failed. The device fault layers do
+ * not read the control path (tests below).
  */
 const at = (hm) => new Date(`2026-10-23T${hm}:00+08:00`);
 const judge = (hm, command, values) =>
@@ -45,8 +42,7 @@ const judge = (hm, command, values) =>
   );
 const named = (decision) => decision.candidates.map((candidate) => candidate.rule_id).sort();
 
-// Since 29 Oct (user: "don't check for control path, for device fault"): the
-// bits judge nothing, and the device fault layers read the lamp's numbers.
+// The bits judge nothing: the device fault layers read the lamp's numbers.
 test('7D69: told ON, 0/0/0, dark at 9 W and 0.101 A -- a lantern fault by layer 1, not R17', () => {
   assert.equal(
     judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 8.7, irms: 0.101 }).primary_rule_id,
@@ -102,8 +98,7 @@ test('a lantern fault seen lit clears; dark again it is back; under 2 W never a 
     judge('23:30', 'ON', { lamp_ctrl: 1, power_w: 8, irms: 0.06 }),
   );
   assert.equal(heldAgain.active_rule_id, 'R08');
-  // Under 2 W (5 W until 23 Nov), with or without current: a normal OFF,
-  // never R17 (6 Nov).
+  // Under 2 W, with or without current: a normal OFF, never R17.
   for (const values of [
     { power_w: 1.2, irms: 0.01 },
     { power_w: 1.9, irms: 0.06 },
@@ -111,7 +106,7 @@ test('a lantern fault seen lit clears; dark again it is back; under 2 W never a 
     const none = reduceStreetlightLifecycle({}, judge('22:00', 'ON', { lamp_ctrl: 1, ...values }));
     assert.equal(none.active_rule_id, null, JSON.stringify(values));
   }
-  // 3 W is a lantern fault since 23 Nov.
+  // 3 W is a lantern fault.
   const low = reduceStreetlightLifecycle(
     {},
     judge('22:00', 'ON', { lamp_ctrl: 1, power_w: 3, irms: 0.06 }),

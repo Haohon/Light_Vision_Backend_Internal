@@ -1,10 +1,9 @@
 /*
- * A night, counted the way the live map counts (user rule 2026-10-13: "update
- * the statistics for last night based on how we define it in the live map").
+ * A night, counted the way the live map counts.
  * The live map's right panel has four sections, and the Statistics night view
- * now shows the same four for the night under review:
+ * shows the same four for the night under review:
  *
- *   Operating state   ON       lit (15 W or more) at some reading of the night
+ *   Operating state   ON       lit (21 W or more) at some reading of the night
  *                     OFF      reported, never lit
  *                     UNKNOWN  no reading all night
  *   Device faults     Lantern  the lamp: R08 with the controller's ON output
@@ -85,8 +84,8 @@ export async function nightControllerFaults(rows = [], { lookup = controllerOutp
 }
 
 /*
- * Every device fault the system detected is the lantern's (user rule 6 Nov
- * 2026, "all blame to lantern fault"): the lamp, the controller holding it
+ * Every device fault the system detected is the lantern's: the lamp, the
+ * controller holding it
  * off, R17, R18, sensors, day burners alike. Node fault is only what an
  * operator reported by hand (fieldIssueTypes.js), added in classifyNightLantern.
  */
@@ -194,7 +193,7 @@ export async function nightClassificationContext({
   try {
     const verdicts = await latePowerOnVerdictsFor(evening);
     for (const [identity, verdict] of verdicts || []) {
-      // First heard at or after 20:00 (user, 18 Nov 2026).
+      // First heard at or after 20:00.
       if (countsAsLate(verdict, evening))
         lateMinutes.set(upper(identity), Math.round(Number(verdict.delayMinutes) || 0));
     }

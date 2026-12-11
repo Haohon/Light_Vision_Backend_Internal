@@ -4,11 +4,11 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
 /*
- * The live map's overview snapshots kept across an API restart (user, 29 Oct:
- * "when select a parliament can directly see every data"). Every restart
- * emptied the cache, so for the first minute each area's first request waited
- * on a 6-10 s cold rebuild while the warm-up worked through the city and the
- * eleven areas one by one -- the "Loading live status" seen after each deploy.
+ * The live map's overview snapshots kept across an API restart, so a picked
+ * parliament shows its data at once. A restart empties the cache, and for
+ * the first minute each area's first request would wait on a 6-10 s cold
+ * rebuild while the warm-up works through the city and the eleven areas one
+ * by one -- the "Loading live status" seen after each deploy.
  *
  * One row per city or area snapshot, saved as gzipped lines: the response and
  * density first, then the points 1,000 to a line. Both ways a line at a time,

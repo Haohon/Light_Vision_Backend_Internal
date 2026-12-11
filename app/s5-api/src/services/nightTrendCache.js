@@ -2,10 +2,10 @@ import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
 /*
- * Statistics' 7- and 30-day charts, one finished row per night and area
- * (28 Oct).
+ * Statistics' 7- and 30-day charts, one finished row per night and area.
  *
- * /night-operation-trend rebuilt every night it covered on every request:
+ * Without it /night-operation-trend rebuilds every night it covers on every
+ * request:
  * several aggregates over that night's ~38,000 stored lanterns (a 7 GB table)
  * plus the controller lookup over raw readings. Without the 13:30 backup that
  * was ~9 s for 7 days; beside it, 30 days took 271 s, and the browser gave up
@@ -26,10 +26,10 @@ import sequelize from '../config/db.js';
  */
 const ROWS = 'night_trend_row_cache';
 const CHANGES = 'night_trend_changes';
-// Each night's live-map section counts per area (10 Nov), kept by the night
+// Each night's live-map section counts per area, kept by the night
 // summary that computes them and read back by the 7/30-day trend.
 const SECTIONS = 'night_section_counts';
-// Each night's late power ON lanterns (11 Nov): the Incidents tab's late
+// Each night's late power ON lanterns: the Incidents tab's late
 // power ON card, read per lantern without re-judging the evening.
 const LATE = 'night_late_power_on';
 const RETRY_SETUP_MS = 5 * 60_000;
@@ -142,7 +142,7 @@ async function createCache() {
 }
 
 // True once the tables and the trigger stand. A failure is retried after
-// RETRY_SETUP_MS; until then the trend is built as before, uncached.
+// RETRY_SETUP_MS; until then the trend is built uncached.
 export async function nightTrendCacheReady() {
   if (!setup && Date.now() - setupFailedAt >= RETRY_SETUP_MS) {
     setup = createCache().then(
@@ -204,7 +204,7 @@ export async function storeNightTrendRow({ scope, logic, date, changes, row }) {
   );
 }
 
-// Rows built by code that is no longer running, kept for a day in case of a
+// Rows built by another version of the code, kept for a day in case of a
 // roll-back.
 export async function forgetOtherLogic(logic) {
   if (!(await nightTrendCacheReady())) return;

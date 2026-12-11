@@ -1,6 +1,6 @@
 /*
- * Register entries replaced on their pole (user, 10 Nov 2026: "this make user
- * don't know which to believe").
+ * Register entries replaced on their pole, so one pole never tells two
+ * stories.
  *
  * The lantern register is two lists, SELMOS nodes and our `devices` rows, and
  * a pole whose node was swapped can carry both: JRB7 - 1 (OpenThread node

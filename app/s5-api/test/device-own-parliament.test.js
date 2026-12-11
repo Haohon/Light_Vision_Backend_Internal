@@ -10,7 +10,7 @@ after(async () => {
 });
 
 /*
- * A lantern's own parliament (devices.parlimen, 12 Oct). A gateway can serve
+ * A lantern's own parliament (devices.parlimen). A gateway can serve
  * lanterns across a parliament boundary -- s3-gw-56 is a Seputeh row carrying
  * Lembah Pantai lanterns such as D1D1 -- so a blackout group is filed where
  * most of its lanterns stand, not where its first member's gateway is.

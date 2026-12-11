@@ -41,21 +41,21 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   voltageLowMaxExclusive: 206,
   voltageHighMaxInclusive: 260,
   powerOffMaxInclusive: 10,
-  // Lamp fault with a dead band, the operators' rule since 2026-10-02:
+  // Lamp fault with a dead band, the operators' rule:
   //   below 15 W  -> R08 (or R18), raised on the first such reading
   //   15-20 W     -> no change: raises nothing and clears nothing
   //   above 20 W  -> the only reading that clears an active R08/R18
   // The workbook's "Pwr < 12 W" raised and cleared on one boundary, so a lamp
   // drawing about 12 W flipped between fault and normal from one reading to
-  // the next. Power alone decides: the old "or Irms < 0.1 A" term was a second,
-  // higher cutoff in disguise (0.1 A at 230 V is about 21 W), which would have
-  // raised faults inside the 15-20 W band.
+  // the next. Power alone decides: an "or Irms < 0.1 A" term would be a second,
+  // higher cutoff in disguise (0.1 A at 230 V is about 21 W) and would raise
+  // faults inside the 15-20 W band.
   r08PowerMaxExclusive: envNumber('SL_V2_R08_POWER_MAX_EXCLUSIVE', 15),
   lanternClearPowerMinExclusive: envNumber('SL_V2_LANTERN_CLEAR_POWER_MIN_EXCLUSIVE', 20),
   currentOffMaxInclusive: 0.01,
   currentOnMinInclusive: 0.1,
   /*
-   * Node Fault Matrix (user, 19 Oct): the current sensor tells a relay that
+   * Node Fault Matrix: the current sensor tells a relay that
    * did not close from a lamp that does not light. Measured 19 Oct, commanded
    * ON at a healthy voltage: lit lanterns 0.23-0.92 A (p1-p99, median 0.75 A);
    * dark ones whose driver is powered 0.08-0.22 A; nothing connected at all
@@ -80,9 +80,8 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   /*
    * How many CONSECUTIVE valid heartbeats must name a rule before it is
    * accepted; one normal heartbeat clears it (clearCount, lanternClearCount).
-   * 1: the first fault reading raises the fault. It was 3 for a few hours on
-   * 2026-10-02, then the operators chose 1 again and widened the lamp-fault
-   * threshold instead (15 W to raise, above 20 W to clear -- see
+   * 1: the first fault reading raises the fault. The operators chose 1 and
+   * widened the lamp-fault threshold instead (15 W to raise, above 20 W to clear -- see
    * r08PowerMaxExclusive). Every detector follows this one setting: the
    * power-cut alarm and group blackout (blackoutClassifier.js), the nightly
    * E2 override, and the SELMOS lifecycles.
@@ -106,8 +105,8 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   clockAheadToleranceSeconds: DEVICE_CLOCK_AHEAD_TOLERANCE_MS / 1000,
   /*
    * SELMOS is POLLED, so a reading is already minutes old when it reaches us
-   * and this ceiling decides how old is too old to classify at all. It was one
-   * hour, and one hour silently lost every power cut.
+   * and this ceiling decides how old is too old to classify at all. One hour
+   * is too short: it silently loses power cuts.
    *
    * A lantern that loses power stops reporting, so its E2 is the LAST thing
    * SELMOS holds for it and it surfaces on a later sweep rather than the next
@@ -129,7 +128,7 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   r13MinRatio: Math.max(0, Math.min(1, envNumber('SL_V2_R13_MIN_RATIO', 0.7))),
   r13CorrelationSeconds: Math.max(1, envNumber('SL_V2_R13_CORRELATION_SECONDS', 30)),
   // 0: an area blackout clears on the first evaluation that no longer
-  // qualifies, as every fault clears on one normal reading (was 120 s). R13
+  // qualifies, as every fault clears on one normal reading. R13
   // has no confirmation count of its own because it is built only from
   // CONFIRMED R12s, each already confirmCount readings in a row.
   r13RecoverySeconds: Math.max(0, envNumber('SL_V2_R13_RECOVERY_SECONDS', 0)),
@@ -138,10 +137,9 @@ export const DEFAULT_V2_CONFIG = Object.freeze({
   gpsFaultRequiresDim: process.env.SL_V2_R06_REQUIRES_DIM !== 'false',
   r14Enabled: true,
   r15Enabled: false,
-  // Unchanged. sortCandidates orders by `priority` first and only uses this
-  // for ties, and R10's own priority (60, see RULE_CATALOG) already places
-  // under-voltage behind every fault row and ahead of the normal ones. This
-  // list stays as it was so no other pair's tie-break moves.
+  // sortCandidates orders by `priority` first and only uses this for ties,
+  // and R10's own priority (60, see RULE_CATALOG) already places
+  // under-voltage behind every fault row and ahead of the normal ones.
   equalPriorityOrder: Object.freeze([
     'R05',
     'R07',
@@ -183,8 +181,8 @@ export function streetlightConfigForSource(dataSource, suppliedConfig = {}) {
 //   selmos_node_statuses.status      -> on | off | offline | faulty | power_loss | supply_fault
 //   selmos_node_statuses.final_status-> on | off | cut | fault | new
 //
-// Those columns are SELMOS's own legacy classification vocabulary. Accepting
-// 'POWER_LOSS' / 'CUT' / 'AC_LOSS' as power-cut acks let that legacy verdict
+// Those columns are SELMOS's own classification vocabulary. Accepting
+// 'POWER_LOSS' / 'CUT' / 'AC_LOSS' as power-cut acks lets that verdict
 // override the whole V2 rule table: node 6426 reported Vrms 16.99 V, ZCD 1,
 // ack H2 — no R12 term in the workbook matches — yet SELMOS status
 // 'power_loss' forced R12 CRITICAL onto the live map. The workbook defines
@@ -201,11 +199,11 @@ export function isExplicitPowerCutAck(value) {
 }
 
 export const RULE_CATALOG = Object.freeze({
-  // Severity follows the Node Fault Matrix (user, 19 Oct): critical = the node
+  // Severity follows the Node Fault Matrix: critical = the node
   // needs urgent replacement (R18: control failed OFF, or lighting that cannot
   // be verified); warning = the lantern still works (R04/R17 day burner, R05
   // voltage sensor, R07 zero-cross). R05/R07 rank below the lamp and relay
-  // faults (35), so a sensor fault no longer hides one.
+  // faults (35), so a sensor fault does not hide one.
   R01: {
     label: 'NORMAL_OFF',
     category: 'NORMAL',
@@ -281,12 +279,12 @@ export const RULE_CATALOG = Object.freeze({
   // Under-voltage is a WARNING, not a fault: a lantern on a sagging supply is
   // still lit and still doing its job, so it keeps its ON/OFF state, stays out
   // of the red on the map and out of the Active Issues count, and is reported
-  // as a warning instead. Detection is untouched -- same thresholds, same
-  // hysteresis, same latch and clear behaviour.
+  // as a warning instead. Detection works as for a fault -- same thresholds,
+  // same hysteresis, same latch and clear behaviour.
   //
   // `health` must stay something other than 'NORMAL': the lifecycle reducer
   // reads NORMAL as "nothing to latch" (and as a clearing signal), so putting
-  // NORMAL here stopped the engine detecting under-voltage at all rather than
+  // NORMAL here would stop the engine detecting under-voltage at all rather than
   // reclassifying it. UNDER_VOLTAGE is its own token, which every fault
   // rollup simply does not match, and `isWarning` is what surfaces it.
   //
@@ -899,8 +897,7 @@ function isExplicitPowerCutObservation(observation = {}) {
 /*
  * The moment a reading is judged at: when it reached our Kafka broker
  * (`transport_timestamp`, the message's CreateTime), never later than `now`.
- * Only canonical readings carry one; every other source is judged at `now`,
- * as before.
+ * Only canonical readings carry one; every other source is judged at `now`.
  *
  * The time our own consumer then takes to get to the message says nothing
  * about the lantern. From 18 Oct the consumer ran hours behind at night
@@ -1137,7 +1134,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // schedule, and the rule state is where a new reading reaches the map.
     ctrl_mode: finite(observation.ctrl_mode),
     // Reported, not used by any rule: the map copies a newer reading onto its
-    // cached point from here, and without it the point kept the power factor
+    // cached point from here, and without it the point keeps the power factor
     // of an older reading (applyNewerReadingTelemetry).
     pf: finite(observation.pf),
     // Reported, not used by any rule: the 19:00 carry-over recognises an S3
@@ -1206,10 +1203,10 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
      * The voltage sensor is wrong while the lamp draws current
      * (isVoltageSensorBlind), whatever the lamp was commanded. 6B80 on 14 Oct:
      * 0 V, 0.93 A, ZCD 1, vsensor 0, commanded ON, then 245 V / 191 W from
-     * 19:30. Before, this matched no rule, and an unmatched reading counts
-     * towards clearing: it cleared 6B80's open R05 and left its rule state
-     * UNKNOWN. With no current the lamp may be dark, so the vsensor flag alone
-     * does not raise R05 (priority 10) over a real lamp fault.
+     * 19:30. Matching no rule here would count towards clearing: it would
+     * clear 6B80's open R05 and leave its rule state UNKNOWN. With no current
+     * the lamp may be dark, so the vsensor flag alone does not raise R05
+     * (priority 10) over a real lamp fault.
      */
     // Matrix 4: the current carries on; power is derived from it with an
     // injected supply voltage.
@@ -1223,7 +1220,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     );
   }
   // Spec section 4 assigns 206 V and 260 V to the normal-voltage region, so R07
-  // must own both boundaries inclusively. Using strict inequalities left a
+  // must own both boundaries inclusively. Strict inequalities would leave a
   // lantern at exactly 206.0 V or 260.0 V with ZCD=0 unclassified, because the
   // lamp-state branch below also excludes zcd === 0.
   if (
@@ -1250,8 +1247,8 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     loadProvesMains
   ) {
     // Matrix 5: voltage sensor and zero-cross both degraded, the lamp still
-    // drawing current. Not a power loss (the supply is there) -- the R12 below
-    // used to take it as one.
+    // drawing current. Not a power loss (the supply is there), so it does not
+    // reach the R12 below.
     candidates.push(
       candidate('R05', {
         ...electricalEvidence,
@@ -1292,7 +1289,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
      * The branch above needs `zcd === 0` -- a positive measurement that the
      * zero-cross detector sees no mains. SELMOS's bulk status feed carries no
      * ZCD register at all, so its lanterns arrive here with `zcd === null` and
-     * matched NO rule in the whole ladder: not R05 (needs zcd === 1), not R07
+     * match NO other rule in the whole ladder: not R05 (needs zcd === 1), not R07
      * or the healthy-voltage branch (need vrms >= 206), not R10 (needs
      * vrms >= 120), not R11. Measured 2026-09-17: 6,104 lanterns held VALID,
      * classifiable telemetry and no rule, 5,901 of them reading exactly
@@ -1301,8 +1298,8 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
      * replay folds unclassified readings into `warning`, inflated that bucket
      * too.
      *
-     * Absent is not the same as contradicting, the distinction R04 had to
-     * learn twice. This deliberately stays on the R01 side only: it requires
+     * Absent is not the same as contradicting. This deliberately stays on the
+     * R01 side only: it requires
      * an explicit `expected_on === false`, so it can never manufacture a
      * fault. A lantern reading no volts while it IS expected lit keeps falling
      * through to the branch above, where only a measured `zcd === 0` or an
@@ -1338,7 +1335,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // A real supply below 120 V: the zero-cross sees mains, the lamp draws
     // current and the sensor agrees with the power (C81E, 108 V / 30.9 W).
     // Under-voltage, not a power cut (the supply is there) and not the sensor.
-    // It used to match no rule, which counts towards clearing a fault.
+    // Matching no rule would count towards clearing a fault.
     candidates.push(candidate('R10', { ...electricalEvidence, below_loss_band: true }));
   }
   if (!isPowerCut && vrms > config.voltageHighMaxInclusive) {
@@ -1359,8 +1356,8 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     });
     candidates.push(r06);
     // R06 may coexist with the primary electrical result, so it is also emitted
-    // as a secondary fault. Previously secondary_faults was always empty and the
-    // timing evidence was lost whenever any electrical rule outranked R06.
+    // as a secondary fault. Otherwise the timing evidence is lost whenever any
+    // electrical rule outranks R06.
     secondary.push(r06);
   }
 
@@ -1389,7 +1386,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
 
   // The lamp is judged on voltage and current. A zero-cross reading 0 at a
   // healthy voltage is R07 above, but the lamp is still lit or not (matrix 6:
-  // normal lighting maintained), so it no longer hides the lamp's state.
+  // normal lighting maintained), so it does not hide the lamp's state.
   const healthyVoltage =
     vrms >= config.voltageLowMaxExclusive && vrms <= config.voltageHighMaxInclusive;
   if (healthyVoltage && effectiveCommand === 'OFF') {
@@ -1401,23 +1398,23 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     // evidence only and never gates the trigger.
     //
     // DELIBERATE DEVIATION from that table's GPS Fix = 0 column, agreed with the
-    // spec owner on 2026-08-27. GPS Fix = 0 describes one *cause* of a day
+    // spec owner. GPS Fix = 0 describes one *cause* of a day
     // burner: a controller with no time fix cannot know it is daytime. Requiring
-    // it made R04 miss every other cause -- above all a relay that failed to
+    // it makes R04 miss every other cause -- above all a relay that failed to
     // open, which burns just as much energy. On the day it was measured, 6 of
     // the 7 lanterns matching every other R04 term held a valid GPS lock
     // (666F at 172 W, 94D6 at 173 W) and so displayed as plain ON. R04 therefore
     // matches the symptom: commanded OFF, drawing lamp load, in daylight.
     // gps_timefix stays in the evidence payload for diagnosis.
     //
-    // SECOND DEVIATION, 2026-09-03: ZCD is likewise not required to be exactly
+    // SECOND DEVIATION: ZCD is likewise not required to be exactly
     // 1. The entire R04/R17 branch is only reached once `healthyVoltage`
     // above has already accepted zcd === null as healthy -- so requiring
-    // zcd === 1 again here just reintroduced the exact gap the GPS deviation
-    // was written to close. SELMOS's bulk feed (the only feed most lanterns
+    // zcd === 1 again here would reintroduce the exact gap the GPS deviation
+    // closes. SELMOS's bulk feed (the only feed most lanterns
     // ever get evaluated from -- see buildSelmosCanonicalStatusInput) never
-    // reports ZCD at all, so this requirement silently zeroed out R04/R17 for
-    // virtually the whole fleet: node 94D6 itself was caught still doing this
+    // reports ZCD at all, so this requirement would silently zero out R04/R17
+    // for virtually the whole fleet: node 94D6 was caught
     // on 2026-09-03 at 245.45 V / 0.727 A / 172.8 W, commanded OFF, displaying
     // as a plain healthy ON lantern because zcd was null rather than exactly 1.
     const relayFailureConfirmed = offCtrl === 0;
@@ -1438,7 +1435,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
       );
     }
     // R17 covers the same commanded-OFF-but-drawing-load symptom described in
-    // the 2026-08-27 deviation note above, for observations taken outside R04's
+    // the GPS deviation note above, for observations taken outside R04's
     // 9AM-6PM daytime detection window (e.g. 94D6 at 08:02, power_w=173.5).
     else if (
       r04Voltage &&
@@ -1553,7 +1550,7 @@ export function classifyStreetlightV2(observation = {}, context = {}, suppliedCo
     rule_category: primary?.rule_category ?? null,
     health_status: primary?.health_status ?? 'UNKNOWN',
     // A NORMAL rule deliberately carries fault_code null. Coalescing with ??
-    // treated that as "absent" and stamped UNCLASSIFIED on every healthy
+    // would treat that as "absent" and stamp UNCLASSIFIED on every healthy
     // lantern, which the output contract forbids.
     fault_code: primary
       ? primary.fault_code
@@ -1644,8 +1641,8 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     // source_timestamp (node 9194 sent an all-zero sample, then ~24 minutes
     // later by received_at, its real 238 V recovery reading -- both stamped
     // source_timestamp 00:19:13). Treating every same-timestamp observation
-    // as an unconditional duplicate discarded the second one before it could
-    // ever clear the fault the first one had latched. Only hold it when the
+    // as an unconditional duplicate would discard the second one before it
+    // could ever clear the fault the first one latched. Only hold it when the
     // new observation does not actually look like a later arrival.
     const observedReceivedMs = new Date(decision.received_at || 0).getTime();
     const previousReceivedMs = new Date(current.last_received_at || 0).getTime();
@@ -1727,14 +1724,12 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     status = 'ACTIVE';
     // A lamp fault clears only on a reading that shows the lamp lit: R02
     // drawing more than lanternClearPowerMinExclusive (20 W) for R08/R18, R03
-    // for R09. Operators' rule, 2026-10-02. A reading at 15-20 W is R02 for
+    // for R09. The operators' rule. A reading at 15-20 W is R02 for
     // raising purposes but proves nothing about the repair, so it holds.
     //
-    // A scheduled OFF (R01) no longer clears either. It used to, so that a
-    // lantern found dark at night was not left latched until the next
-    // evening -- which in practice wiped nearly every lamp fault at the 07:00
-    // switch-off, before a day crew could see it. The fault now stands until
-    // the lamp is seen lit.
+    // A scheduled OFF (R01) does not clear either: that would wipe nearly
+    // every lamp fault at the 07:00 switch-off, before a day crew could see
+    // it. The fault stands until the lamp is seen lit.
     const recoveryPower = finite(decision.evidence?.power_w);
     const lampSeenLit =
       ruleId === requiredLanternRecoveryRule &&
@@ -1746,7 +1741,7 @@ export function reduceRuleLifecycle(current = {}, decision = {}, suppliedConfig 
     } else {
       // Registry hysteresis: R10 may only clear once Vrms has recovered past
       // V_LOW_CLEAR (211 V) and R11 once it has fallen below V_HIGH_CLEAR
-      // (255 V). Without this a supply sitting on the 206/260 boundary flapped
+      // (255 V). Without this a supply sitting on the 206/260 boundary flaps
       // between SUPPLY_FAULT and NORMAL on every heartbeat.
       //
       // R10's own assert condition only ever fires for Vrms in

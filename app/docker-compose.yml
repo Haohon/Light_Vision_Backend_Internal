@@ -1,11 +1,9 @@
-#docker-compose file for local development. For staging/production, use docker-compose.staging.yml with Nginx as the public entry point.
-# file: app/docker-compose.yml
+# Base compose file for the API stack. On the server it runs with
+# ../docker-compose.staging.yml on top; nginx is the public entry point.
 services:
   s5-api:
     build: ./s5-api
     restart: unless-stopped
-    #ports:
-    #  - "127.0.0.1:8181:8081"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     env_file:
@@ -41,7 +39,7 @@ services:
       SL_V2_SELMOS_STALE_SECONDS: "10800"
       # Every detector: 1 reading raises a fault, 1 clears it. A lamp fault
       # is raised below 15 W and cleared only above 20 W; 15-20 W changes
-      # nothing (operators' rule, 2026-10-02). These match the code defaults.
+      # nothing (operators' rule). These match the code defaults.
       SL_V2_CONFIRM_COUNT: "1"
       SL_V2_CLEAR_COUNT: "1"
       SL_V2_LANTERN_CLEAR_COUNT: "1"
@@ -96,7 +94,6 @@ services:
       KAFKA_NODE_ID: 0
       KAFKA_PROCESS_ROLES: 'broker,controller'
       KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
-      #KAFKA_LISTENERS: 'PLAINTEXT_INTERNAL://0.0.0.0:29092,PLAINTEXT_EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
       KAFKA_LISTENERS: 'PLAINTEXT_INTERNAL://0.0.0.0:29092,PLAINTEXT_EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
       KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://175.139.231.133:9092,CONTROLLER://kafka:9093'
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,PLAINTEXT_EXTERNAL:PLAINTEXT'

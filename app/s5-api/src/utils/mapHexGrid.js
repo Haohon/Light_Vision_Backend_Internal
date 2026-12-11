@@ -7,7 +7,7 @@
  * latitude. Change nothing here without the frontend's copy: a column clicked
  * on the map has to be the same cell the server counted.
  *
- * Also the peers of a late power ON lantern (latePowerOnService, user 4 Nov):
+ * Also the peers of a late power ON lantern (latePowerOnService):
  * the late lanterns in its own cell or one of the six around it.
  */
 export const MAP_HEX_RADIUS_METERS = 45;

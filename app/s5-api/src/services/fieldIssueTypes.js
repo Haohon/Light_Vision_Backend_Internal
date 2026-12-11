@@ -1,8 +1,8 @@
 /*
- * Issues an operator adds by hand from a field report (user rule 6 Nov 2026).
+ * Issues an operator adds by hand from a field report.
  *
- * Every fault the system detects on a node is counted as a Lantern fault
- * ("all blame to lantern fault"), so the Node fault row is fed only by these
+ * Every fault the system detects on a node is counted as a Lantern fault,
+ * so the Node fault row is fed only by these
  * reports: an operator opens a lantern's Field report tab and picks the issue
  * the crew found. Every row of the right panel's Device faults and Site issues
  * sections can be added this way, one lantern per report, and the report
@@ -35,8 +35,7 @@ export const LIFECYCLE_REPORT_TYPES = Object.freeze([
 ]);
 
 /*
- * "Newly installed" (user, 16 Nov 2026: "please add Newly Installed option for
- * Field Report. Faulty lantern replaced on 8/11/2026 2:01am"): records that the
+ * "Newly installed": records that the
  * lantern was installed or replaced at a given time. It is saved closed, the
  * way the lifecycle review's "Replace asset" is (status 'replaced', closed at
  * the installation time), so the lantern is Newly Installed from then for the

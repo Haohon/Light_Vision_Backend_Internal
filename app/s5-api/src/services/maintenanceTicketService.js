@@ -26,11 +26,9 @@ import { holdsLead } from '../runtime/leadership.js';
  * warning (R10) never open a ticket: nobody is sent out for them, which is
  * also why the live map keeps them out of its issue list.
  *
- * One ticket per rule meaning (user, 22 Oct, the Rule Matrix): a controller
+ * One ticket per rule meaning (the Rule Matrix): a controller
  * that will not switch the lamp on (R17), and the current-sensor faults
  * (R16, R20), are "urgent node replacement" and open tickets of their own.
- * Until then R17 opened none and lamp-not-lighting (R08) tickets were renamed
- * to it, so 421 R08 tickets meant "controller" and 128 R17 lanterns had none.
  * "Lantern" here is the ticket's scope (one per lantern), not the fault.
  */
 
@@ -98,8 +96,8 @@ export function ruleCategory(ruleId) {
 export const problemTitle = (ruleId) =>
   PROBLEM_TITLES[String(ruleId || '').toUpperCase()] || 'Fault reported';
 
-// The ticket's title: its rule's one name. `currentTitle` is unused since the
-// R08 relabel went (22 Oct); kept so callers need not change.
+// The ticket's title: its rule's one name. `currentTitle` is unused; kept so
+// callers need not change.
 export const CONTROLLER_HELD_OFF_TITLE = PROBLEM_TITLES.R17;
 // eslint-disable-next-line no-unused-vars
 export function problemTitleFor(fault = {}, currentTitle = null) {
@@ -149,7 +147,7 @@ export const streetTicketKey = (groupId, category = 'site') => `street:${key(gro
 // A lamp that would not light (R08/R09 lamp or driver, R17 controller, R20
 // current sensor) is repaired only when it is seen lit as told: the Rule
 // Matrix's R17 recovery is a verified ON with valid current, and R08 clears
-// only above 20 W. A dark daytime reading, a power cut or a night the rules
+// only from 50 W. A dark daytime reading, a power cut or a night the rules
 // could not judge proves nothing. On 22 Oct 13 such tickets closed as "reports
 // normally again" on lamps dark all night at 2-19 W, once the fault an older
 // ruleset had latched was rebuilt away.
@@ -160,7 +158,7 @@ const LIT_AS_TOLD_RULES = new Set(['R02', 'R03']);
 // fault. A lantern fault clears only on a normal reading: a power cut hides a
 // broken lamp, it does not fix it. A power fault clears as soon as the
 // lantern's active fault is anything but a power fault.
-// Node degraded (R21 / R22, user 27 Oct): the lamp was seen doing what it was
+// Node degraded (R21 / R22): the lamp was seen doing what it was
 // told -- lit when told ON, off when told OFF -- and only the node's result
 // bit reports a failure, a warning that opens no ticket. That answers a
 // ticket for a lamp that would not light, or would not switch off.
@@ -494,10 +492,10 @@ export async function runMaintenanceTicketSync({ now = new Date() } = {}) {
             ticket.priority === 'P1' ? 'P1' : priorityForRule(item.lead.active_rule_id);
         }
       }
-      // Only what actually changed (13 Nov). This runs every minute for every
-      // open ticket and rewrote each one -- a street's whole lantern list
-      // included -- with the values it already had: 11 million rewrites of
-      // ~4,800 tickets since 25 Sep, for nothing.
+      // Only what actually changed. This runs every minute for every open
+      // ticket; rewriting each one -- a street's whole lantern list included --
+      // with the values it already had came to 11 million rewrites of ~4,800
+      // tickets from 25 Sep, for nothing.
       const update = changedTicketFields(ticket, changes);
       if (Object.keys(update).length) {
         await MaintenanceTicket.update(update, { where: { id: ticket.id } });

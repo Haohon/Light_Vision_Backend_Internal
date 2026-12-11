@@ -35,8 +35,7 @@ const SELMOS_HIGH_VOLTAGE_THRESHOLD = Number(process.env.ANALYTICS_HIGH_VOLTAGE_
 const SELMOS_POWER_LOSS_VOLTAGE_THRESHOLD = Number(
   process.env.ANALYTICS_POWER_LOSS_VOLTAGE_THRESHOLD || 50,
 );
-// Lamp lit or dark by the engine's band (engineLampBand.js). Until 23 Oct this
-// feed had its own: lit from 30 W or 0.15 A, a lamp fault under 10 W.
+// Lamp lit or dark by the engine's band (engineLampBand.js).
 const SELMOS_NAIVE_TIMESTAMP_OFFSET = /^[+-]\d{2}:?\d{2}$/.test(
   String(process.env.SELMOS_NAIVE_TIMESTAMP_OFFSET || '+08:00').trim(),
 )
@@ -61,7 +60,7 @@ const SELMOS_RAW_TELEMETRY_RETRY_DELAY_MS = Math.min(
 // Healthy nodes answer status-history in ~100-300ms (p50 measured against the
 // production feed); the long tail is uncommissioned nodes that hang until the
 // timeout fires. Because the sweep retries once and then falls back to
-// /nodes/{id}/status, every hanging node used to burn 3x an 8s timeout of a
+// /nodes/{id}/status, every hanging node can burn 3x an 8s timeout of a
 // worker slot. The floor is 1s so the timeout can be tuned near the real
 // response time, which is what actually governs sweep throughput.
 const SELMOS_RAW_TELEMETRY_ATTEMPT_TIMEOUT_MS = Math.min(
@@ -106,8 +105,8 @@ export function isSelmosConfigured() {
  * sync, the per-minute raw sweep, the map's background refresh behind
  * /selmos/overview-points, and the drawer's per-node status-history fetch.
  * They all end in selmosFetch, so gating it there is what guarantees nothing
- * slips through. Turned off 2026-10-01 so SELMOS lanterns are driven only by
- * the heartbeat simulator; what is already stored keeps serving the map.
+ * slips through. With it off, SELMOS lanterns are driven only by the
+ * heartbeat simulator; what is already stored keeps serving the map.
  */
 export function isSelmosIngestEnabled() {
   return !['0', 'false', 'no', 'off'].includes(

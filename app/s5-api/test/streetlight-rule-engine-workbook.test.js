@@ -13,12 +13,12 @@ import {
 } from '../src/services/streetlightRuleEngineWorkbook.js';
 
 /*
- * The user's rule-engine workbook (21 Oct 2026). "Rule Engine Acceptance Test
+ * The rule-engine workbook. "Rule Engine Acceptance Test
  * Cases" (T01-T17) and "Node Fault Matrix acceptance tests" (NM01-NM26), one
  * test each, as the workbook states them: independent health diagnostics are
  * given, commands are applied and settled, and the expected status is after
  * the required persistence. Then the stand-in checks used while the firmware
- * sends no health flags (user, 21 Oct).
+ * sends no health flags.
  */
 const at = (myt) => new Date(`2026-10-21T${myt}:00+08:00`);
 const reading = (when, overrides = {}) => ({
@@ -38,7 +38,7 @@ const reading = (when, overrides = {}) => ({
   ...overrides,
 });
 // The acceptance cases are the workbook as written (WORKBOOK_EXACT_CONFIG);
-// the field thresholds the user switched on with are tested at the end.
+// the field thresholds the system runs with are tested at the end.
 let mode = WORKBOOK_EXACT_CONFIG;
 const judge = (when, command, overrides = {}, context = {}) =>
   classifyStreetlightWorkbook(
@@ -237,7 +237,7 @@ test('NM01-NM02: verified healthy feedback is normal', () => {
   assert.ok(!ids(off).includes('R16'));
 });
 
-// The workbook says Critical; the user made R17 a warning on 29 Oct.
+// The workbook says Critical; the system makes R17 a warning.
 test('NM03: ON applied, relay failed, current shows OFF: control stuck OFF, R08 suppressed', () => {
   const d = nm('21:00', 'ON', { relay: 'FAIL' }, { irms: 0.005, power_w: 2 });
   assert.equal(d.primary_rule_id, 'R17');
@@ -477,7 +477,7 @@ test('stand-in: control bits -- command-specific zero is a provisional failure, 
   assert.equal(relayHealthFor({ on_ctrl: 1, dim_ctrl: 1, off_ctrl: 1 }, 'ON').state, 'OK');
   assert.equal(relayHealthFor({ on_ctrl: 0, dim_ctrl: 0, off_ctrl: 1 }, 'ON').state, 'FAIL');
   // Signal Contract: "a failed command sets the corresponding result bit 0" --
-  // the ON bit for switching on, whatever the DIM / OFF bits (22 Oct).
+  // the ON bit for switching on, whatever the DIM / OFF bits.
   assert.equal(relayHealthFor({ on_ctrl: 0, dim_ctrl: 1, off_ctrl: 1 }, 'ON').state, 'FAIL');
   assert.equal(relayHealthFor({ on_ctrl: 0, dim_ctrl: 1, off_ctrl: 0 }, 'ON').state, 'FAIL');
   assert.equal(relayHealthFor({ on_ctrl: 0, dim_ctrl: 1, off_ctrl: 1 }, 'DIM').state, 'FAIL');
@@ -668,7 +668,7 @@ test('lifecycle: an unmatched reading holds a fault rather than clearing it', ()
   assert.equal(state.active_rule_id, 'R08');
 });
 
-// ---- Field thresholds (the default; user, 21 Oct) ---------------------------
+// ---- Field thresholds (the default) -----------------------------------------
 
 const field = (fn) => () => {
   mode = {};
@@ -679,7 +679,7 @@ const field = (fn) => () => {
   }
 };
 
-// User, 22 Oct: "15-20 W for fault" is one band for every lamp-state test.
+// One lamp band for every lamp-state test.
 test(
   'field: commanded OFF, a powered driver with a dark lamp (12 W, 0.14 A) is a normal OFF, not stuck ON',
   field(() => {
@@ -825,12 +825,11 @@ test('lifecycle: a lamp fault cannot assert while stuck OFF is active', () => {
   assert.deepEqual(state.secondary_rule_ids, []);
 });
 
-// ---- Device fault layers (the default; user, 29 Oct) ------------------------
-// 1 Lantern fault: 206-260 V, 2 W to under 21 W (5 W 12-23 Nov), ZCD not 0,
-//   told ON / DIM, at any current since 12 Nov (user: "ignore current value");
-//   0.04-0.2 A 5-12 Nov, the power alone 4-5 Nov, 0.1-0.2 A / 5-15 W before.
-// 2 Node fault (R17, the lamp failed to turn on): DISABLED 6 Nov (user). Under
-//   2 W is a normal OFF (under 5 W until 23 Nov).
+// ---- Device fault layers (the default) --------------------------------------
+// 1 Lantern fault: 206-260 V, 2 W to under 21 W, ZCD not 0, told ON / DIM, at
+//   any current (lanternFaultChecksCurrent turns on a 0.04-0.2 A window).
+// 2 Node fault (R17, the lamp failed to turn on): DISABLED. Under 2 W is a
+//   normal OFF.
 // 3 Node degraded (voltage sensor failed): 0 V, 0 W, ZCD not 0, any command.
 // The control path (ON / OFF / DIM result bits) is not checked.
 
@@ -856,7 +855,7 @@ test(
     }
     // 855B's 7.9 W at 0.093 A.
     assert.equal(layerOf({ irms: 0.093, power: 7.9 }), 'LANTERN');
-    // The current is ignored since 12 Nov (user): the band's power is a
+    // The current is ignored: the band's power is a
     // lantern fault at any current; under 2 W a normal OFF.
     assert.equal(layerOf({ irms: 0.039, power: 10 }), 'LANTERN');
     assert.equal(layerOf({ irms: 0, power: 2 }), 'LANTERN');
@@ -869,8 +868,8 @@ test(
     assert.equal(layerOf({ irms: 0.039, power: 10 }, 'OFF'), null);
     assert.equal(layerOf({ irms: 0.201, power: 10 }), 'LANTERN');
     assert.equal(layerOf({ irms: 0.5, power: 19.9 }), 'LANTERN');
-    // With the 5 Nov current window switched back on, outside 0.04-0.2 A is
-    // a normal OFF again.
+    // With the current window switched on (lanternFaultChecksCurrent), outside
+    // 0.04-0.2 A is a normal OFF.
     const checked = { lanternFaultChecksCurrent: true };
     const layerChecked = (values) =>
       deviceFaultLayerOf(
@@ -882,8 +881,7 @@ test(
     assert.equal(layerChecked({ irms: 0.201 }), 'OFF');
     assert.equal(layerChecked({ irms: 0.04 }), 'LANTERN');
     assert.equal(layerChecked({ irms: 0.2 }), 'LANTERN');
-    // Under the band's bottom: a normal OFF at any current (5 W since 6 Nov,
-    // 6 W on 11 Nov, 5 W again 12-23 Nov, 2 W since 23 Nov).
+    // Under the band's bottom (2 W): a normal OFF at any current.
     assert.equal(layerOf({ irms: 0.099, power: 1.9 }), 'OFF');
     assert.equal(layerOf({ irms: 0.099, power: 2 }), 'LANTERN');
     assert.equal(layerOf({ irms: 0.099, power: 4.9 }), 'LANTERN');
@@ -1021,21 +1019,21 @@ test(
   field(() => {
     assert.ok(ids(standIn('21:00', 'ON', { irms: 0.05, power_w: 8 })).includes('R08'));
     assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.01, power_w: 1.5 })), ['R01']);
-    // 15-20 W is now a lantern fault, not the normal ON row (user, 5 Nov).
+    // 15-20 W is a lantern fault, not the normal ON row.
     const at18 = standIn('21:00', 'ON', { irms: 0.16, power_w: 18 });
     assert.equal(at18.primary_rule_id, 'R08');
     assert.ok(!ids(at18).includes('R02'));
     assert.equal(standIn('21:00', 'ON', { irms: 0.2, power_w: 19.9 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 20.9 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 21 }).primary_rule_id, 'R02');
-    // 2 W is the bottom since 23 Nov (5 W 12-23 Nov, 6 W on 11 Nov): 4.7 W
-    // (A0A4, 22 Nov), 3 W and 2 W are lantern faults, 1.9 W a normal OFF.
+    // 2 W is the bottom: 4.7 W (A0A4, 22 Nov), 3 W and 2 W are lantern
+    // faults, 1.9 W a normal OFF.
     assert.equal(standIn('21:00', 'ON', { irms: 0.075, power_w: 4.7 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.12, power_w: 3 }).primary_rule_id, 'R08');
     assert.equal(standIn('21:00', 'ON', { irms: 0.05, power_w: 2 }).primary_rule_id, 'R08');
     assert.deepEqual(ids(standIn('21:00', 'ON', { irms: 0.02, power_w: 1.9 })), ['R01']);
-    // Outside 0.04-0.2 A at 5-20 W: a lantern fault too since 12 Nov (user:
-    // "ignore current value"); a normal OFF 5-12 Nov.
+    // Outside 0.04-0.2 A at 5-20 W: a lantern fault too, as the current is
+    // ignored.
     for (const values of [
       { irms: 0.03, power_w: 6 },
       { irms: 0.21, power_w: 12 },
@@ -1058,8 +1056,7 @@ test(
       reduceWorkbookLifecycle(state, standIn(myt, command, values), {});
     let state = step({}, '19:10', 'ON', { vrms: 236.44, irms: 0.134, power_w: 9.8 });
     assert.equal(state.active_rule_id, 'R08');
-    // 4.5 W: inside the band since 23 Nov (a normal OFF 6-23 Nov, which ended
-    // the fault and let the next reading raise it again), so it holds.
+    // 4.5 W: inside the band, so it holds.
     state = step(state, '19:30', 'ON', { vrms: 235.69, irms: 0.065, power_w: 4.5 });
     assert.equal(state.active_rule_id, 'R08', '4.5 W: still a lantern fault');
     // Under 2 W while told ON is a normal OFF and ends it.
@@ -1069,7 +1066,7 @@ test(
     assert.equal(state.active_rule_id, 'R08', '7.9 W: a lantern fault again');
     assert.deepEqual(state.secondary_rule_ids, []);
     // Readings that cannot judge the lamp leave the last verdict: a power-up
-    // message (2 W would otherwise be a node fault) and a told-OFF reading.
+    // message (2 W would otherwise be a lantern fault) and a told-OFF reading.
     state = step(state, '20:00', 'ON', { ack_code_label: 'E1', vrms: 236, irms: 0.06, power_w: 2 });
     assert.equal(state.active_rule_id, 'R08');
     state = step(state, '20:10', 'OFF', { vrms: 236, irms: 0.01, power_w: 1 });
@@ -1151,8 +1148,7 @@ test(
 );
 
 // A0B6, 29 Oct 07:19 -- the morning switch-off: an H1 at 0 V / 0 W, ZCD still 1,
-// vsensor 0, then 8 s later the node's E2 power cut with vsensor 1. The user:
-// "the voltage sensor says ok, so no way u put it failed".
+// vsensor 0, then 8 s later the node's E2 power cut with vsensor 1.
 test(
   'layers: the vsensor bit reading OK overrules layer 3, and clears it on any reading',
   field(() => {
@@ -1173,8 +1169,8 @@ test(
 );
 
 // 9710, 29 Oct 07:06:24 -- the morning switch-off as an E4: 0 V / 0 W, ZCD 1,
-// vsensor 0, 51 s before its E2. Layer 3 is judged in lit hours only (user,
-// 29 Oct): with the timetable saying OFF it is not a failed sensor.
+// vsensor 0, 51 s before its E2. Layer 3 is judged in lit hours only: with
+// the timetable saying OFF it is not a failed sensor.
 test(
   'layers: no voltage sensor fault while the timetable says OFF',
   field(() => {
@@ -1198,10 +1194,7 @@ test(
   }),
 );
 
-// User, 5 Nov: "if a lantern fault threshold for vrms is match, pwr is match,
-// zcd and lamp command is match, but if irms < 0.04, it will make it as
-// normal off, not lantern fault".
-// 12 Nov (user): "for lantern fault detection, we ignore current value".
+// Lantern fault detection ignores the current value.
 test(
   'layers: a lantern fault reading at any current is a lantern fault; under 2 W a normal OFF',
   field(() => {
@@ -1209,7 +1202,7 @@ test(
       const d = standIn('21:00', command, { irms: 0.03, power_w: 7 });
       assert.equal(d.primary_rule_id, command === 'DIM' ? 'R09' : 'R08', command);
       assert.equal(d.evidence.device_fault_layer, 'LANTERN', command);
-      // Under 2 W (5 W until 23 Nov): the normal OFF keeps its reason name.
+      // Under 2 W: the normal OFF keeps its reason name.
       const dark = standIn('21:00', command, { irms: 0.01, power_w: 1.5 });
       assert.equal(dark.primary_rule_id, 'R01', command);
       assert.deepEqual(ids(dark), ['R01'], command);

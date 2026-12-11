@@ -1,9 +1,9 @@
 // Ending a session JWT before it expires.
 //
-// A JWT is valid until `exp` by itself, so signing out used to clear only the
-// cookie in that one browser: a copied token kept working for up to 12 hours
-// (30 days for the control-room display). Sign-out now records the token's
-// `jti` here, and every request checks it.
+// A JWT is valid until `exp` by itself, so clearing the cookie in one browser
+// would leave a copied token working for up to 12 hours (30 days for the
+// control-room display). Sign-out records the token's `jti` here, and every
+// request checks it.
 //
 // The revoked ids are held in memory, loaded once from the table: the API runs
 // as one process and every sign-out goes through it, so the per-request check
@@ -57,11 +57,11 @@ export async function revokeSession({ jti, exp, accountUserId = null }) {
 }
 
 /*
- * Read the table again, keeping what is already held (16 Nov 2026). During a
+ * Read the table again, keeping what is already held. During a
  * zero-downtime deploy two API copies run side by side for a few seconds
  * (runtime/leadership.js): a sign-out the stopping copy handles in that time
  * is in the table but not in the new copy's memory. The new copy reads the
- * table again when it takes over and once more after the old one has gone.
+ * table again when it takes over and once more after the stopping one has gone.
  */
 export async function reloadRevokedSessions() {
   const rows = await AccountRevokedToken.findAll({

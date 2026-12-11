@@ -81,12 +81,11 @@ const RESOLVING_TRANSITIONS = new Set(['RESOLVED', 'RESOLVED_REPLACED', 'CLEARED
 
 /*
  * The incident types are the Historical / live map panel's Device faults and
- * Site issues rows (user, 30 Nov 2026: "align with the correct field"), filed
- * the way historicalAreaStateService.classifyHistoricalLantern files them:
+ * Site issues rows, filed the way
+ * historicalAreaStateService.classifyHistoricalLantern files them:
  *
  *   Lantern fault     R08 / R09 / R14, and every rule detected on the node
- *                     (R04, R06, R07, R16-R20) -- "all blame to lantern
- *                     fault", user rule 6 Nov 2026
+ *                     (R04, R06, R07, R16-R20)
  *   Node fault        only an issue reported by hand (Field report tab)
  *   Node degraded     R05, R21, R22
  *   Group power loss  R13, or an R12 power loss inside a blackout group
@@ -690,7 +689,7 @@ const firstCountOf = (counts, keys) => {
 
 /*
 |--------------------------------------------------------------------------
-| Status and history rules (user, 3 Dec 2026)
+| Status and history rules
 |--------------------------------------------------------------------------
 | A lantern is an incident on a night when a fault was open for at least
 | MIN_FAULT_MS between 19:00 and 07:00 -- including one that opened on an
@@ -1373,7 +1372,7 @@ export async function incidentNightMap(req, res, next) {
         days: windowDays,
       },
       repeat_threshold: repeatThreshold,
-      // The status rules this payload follows (user, 3 Dec 2026).
+      // The status rules this payload follows.
       status_rules: {
         min_fault_minutes: MIN_FAULT_MS / 60000,
         status_check: '10 minutes before the night ends (06:50)',

@@ -16,7 +16,7 @@ import {
 } from '../middleware/accountAccess.js';
 
 // Reading needs a signed-in account that can see the map. Adding a report,
-// with its photos, needs fieldreports.create (DBKL since 1 Dec 2026) or
+// with its photos, needs fieldreports.create (DBKL) or
 // incidents.manage; closing, reviewing or hiding one needs incidents.manage
 // (operators, managers, admins -- not viewers or the control-room display).
 // The signed-in account is also who the report records as its author.

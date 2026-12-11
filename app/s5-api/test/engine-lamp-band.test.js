@@ -18,13 +18,9 @@ import { overviewStatusForFeature } from '../src/controllers/analyticsController
 after(() => sequelize.close());
 
 /*
- * One lamp band, the rule engine's (user, 22 Oct: "15-20 W for every lamp
- * test"; 23 Oct: no copies of the rules outside the engine). Until 23 Oct the
- * overview, the night figures, the Historical snapshot, the stored-state
- * service, the live summary, two legacy heartbeat paths and the SELMOS feed
- * each drew their own line -- 10 W from the retired V2 engine, 15 W, 30 W --
- * and the overview re-checked the engine's day burners against a copy of the
- * R04 row. A 13 W standby reading was lit in one place and dark in the next.
+ * One lamp band, the rule engine's, for every lamp test, and no copies of the
+ * rules outside the engine. With a line of its own in each place, a 13 W
+ * standby reading would be lit in one place and dark in the next.
  */
 
 test("the band is the engine's own setting, and the browser mirrors it", () => {
@@ -37,7 +33,7 @@ test("the band is the engine's own setting, and the browser mirrors it", () => {
     [LAMP_DARK_BELOW_W, LAMP_LIT_ABOVE_W],
     [21, 21],
     "the engine band changed: update the browser's src/utils/engineLampBand.js and its test to match",
-  ); // A lantern fault clears only from 50 W (user, 18 Nov 2026); the browser
+  ); // A lantern fault clears only from 50 W; the browser
   // mirrors it as LANTERN_FAULT_CLEAR_W for the Monitoring tag.
   assert.equal(LANTERN_FAULT_CLEAR_W, WORKBOOK_CONFIG.lanternFaultClearPowerMin);
   assert.equal(LANTERN_FAULT_CLEAR_W, 50);
@@ -46,8 +42,7 @@ test("the band is the engine's own setting, and the browser mirrors it", () => {
 test('lit and dark as the engine reads a lamp (observedLampState)', () => {
   assert.equal(isLitByPower(13), false, '6AA9 all night: a powered driver, lamp dark');
   assert.equal(isDarkByPower(13), true);
-  // Lit from 21 W since 11 Nov (20 W from 6 Nov, 15 W before): D14A's
-  // 16.9 W told ON is dark, and so is 20 W now.
+  // Lit from 21 W: D14A's 16.9 W told ON is dark, and so is 20 W.
   assert.equal(isLitByPower(15), false);
   assert.equal(isLitByPower(16.9), false);
   assert.equal(isLitByPower(20), false);

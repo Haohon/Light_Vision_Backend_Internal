@@ -57,8 +57,8 @@ test("the warm job's freshness check does not drop a stale snapshot", () => {
 });
 
 /*
- * A field report written since a view's overlay was built (user, 23 Nov 2026:
- * "show on map and hide is not working"): the next request waits for the
+ * A field report written since a view's overlay was built (so Show on map and
+ * Hide take effect): the next request waits for the
  * rebuild instead of being answered from the overlay without it.
  */
 test('a field report change is never answered from the overlay built before it', async () => {

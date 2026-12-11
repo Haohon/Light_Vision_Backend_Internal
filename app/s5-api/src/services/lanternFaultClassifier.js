@@ -13,9 +13,9 @@ export const LANTERN_FAULT_CONFIG = Object.freeze({
   irmsZero: num('LANTERN_IRMS_ZERO_A', 0.05),
   pfBad: num('LANTERN_PF_BAD', 0.3),
   dimTolerance: num('LANTERN_DIM_TOLERANCE_RATIO', 0.3),
-  // 1 reading raises it, 1 clears it, like every other detector since
-  // 2026-10-02 (DEFAULT_V2_CONFIG.confirmCount). Only the SELMOS fault
-  // tracking still runs this lifecycle (were 2 and 3).
+  // 1 reading raises it, 1 clears it, like every other detector
+  // (DEFAULT_V2_CONFIG.confirmCount). Only the SELMOS fault tracking runs
+  // this lifecycle.
   activationReadings: Math.max(1, num('LANTERN_FAULT_ACTIVATION_READINGS', 1)),
   resolutionReadings: Math.max(1, num('LANTERN_FAULT_RESOLUTION_READINGS', 1)),
   settlingGraceSeconds: Math.max(0, num('LANTERN_COMMAND_SETTLING_GRACE_SECONDS', 60)),

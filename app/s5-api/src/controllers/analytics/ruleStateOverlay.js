@@ -1,9 +1,6 @@
 /*
  * The rule engine's stored states laid over a snapshot: the state cache and
  * the newer-reading telemetry.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import sequelize from '../../config/db.js';
 import { Op, QueryTypes } from 'sequelize';
@@ -59,7 +56,7 @@ const RULE_STATE_FULL_SCAN_CACHE_TTL_MS = Math.max(
 // copied as they are, missing ones stay missing, so a slim decision reads
 // exactly like the full one for every field that is used.
 // as_of (when the reading reached Kafka) dates the reading: without it the
-// overlay fell back to received_at, which on decisions made before 19 Oct was
+// overlay falls back to received_at, which on decisions made before 19 Oct is
 // our consumer's processing time -- A107's 06:55 reading read "Last seen 10:25".
 export const RULE_STATE_OVERLAY_DECISION_KEYS = [
   'quality',
@@ -136,7 +133,7 @@ async function refreshRuleStateCache() {
   return ruleStateCache;
 }
 
-// Shared by every caller within the TTL, as the full scan it replaces was.
+// Shared by every caller within the TTL.
 function getRuleStateCacheShared() {
   if (ruleStateCache && Date.now() - ruleStateCache.at < RULE_STATE_FULL_SCAN_CACHE_TTL_MS) {
     return Promise.resolve(ruleStateCache);
@@ -163,7 +160,7 @@ export async function getRuleStatesByIdentity() {
 // lanterns at once, so it must never select a rule state: looked up first, it
 // gave 1,842 lanterns the verdict of whichever one wrote 'DEFAULT' last. Such
 // rows are matched on node_id, as the SELMOS merge above already keys them.
-// The Rule Matrix's Lantern Fault: the lamp or driver only (user, 22 Oct).
+// The Rule Matrix's Lantern Fault: the lamp or driver only.
 const LANTERN_FAULT_RULE_IDS = new Set(['R08', 'R09']);
 const SUPPLY_FAULT_RULE_IDS = new Set(['R11', 'R12', 'R15']);
 const NORMAL_STATE_RULE_IDS = new Set(['R01', 'R02', 'R03']);
@@ -233,9 +230,9 @@ async function applyFreshRuleStateOverlay(rows) {
       // engine itself follows when it HOLDs rather than clears, and the same
       // one projectStreetlightRuleState applies in the browser.
       //
-      // Clearing the latch here is what made a silent lantern's fault
-      // disappear from the map while active_rule_id stayed behind on the
-      // record, so a rule id was left pointing at a lifecycle of UNKNOWN.
+      // Clearing the latch here would make a silent lantern's fault disappear
+      // from the map while active_rule_id stays behind on the record, so a
+      // rule id would be left pointing at a lifecycle of UNKNOWN.
       const qualityStatus = String(decision.quality?.status || '').toUpperCase();
       const currentQuality = decision.quality?.classifiable === true && qualityStatus === 'VALID';
       const unverifiedEvidence = !currentQuality;
@@ -250,9 +247,9 @@ async function applyFreshRuleStateOverlay(rows) {
             ? 'UNKNOWN'
             : state.status;
       // Field by field rather than Object.assign(row, {...}): a fresh literal
-      // per lantern, assigned onto ~40k copies of one shape, cost ~1.8 s of
+      // per lantern, assigned onto ~40k copies of one shape, costs ~1.8 s of
       // the API's main thread per city refresh (most of it V8 store dispatch
-      // and GC; profiled 7 Oct). The fields and values are unchanged.
+      // and GC; profiled 7 Oct).
       const lanternFault = active && LANTERN_FAULT_RULE_IDS.has(ruleId);
       const powerLoss = active && ruleId === 'R12';
       row.rule_id =
@@ -315,9 +312,9 @@ async function applyFreshRuleStateOverlay(rows) {
     } catch (carryErr) {
       console.warn('[streetlight-v2] power-up carry-over failed:', carryErr.message);
     }
-    // No controller outputs on live points any more (user, 22 Oct: one
-    // meaning per rule): the engine itself grades a controller that will not
-    // switch the lamp on as R17, so the map shows the engine's rule as it is.
+    // No controller outputs on live points (one meaning per rule): the engine
+    // itself grades a controller that will not switch the lamp on as R17, so
+    // the map shows the engine's rule as it is.
   } catch (err) {
     console.warn('[streetlight-v2] overview enrichment failed:', err.message);
   }
@@ -329,8 +326,9 @@ async function applyFreshRuleStateOverlay(rows) {
 // For a NORMAL lantern overviewStatusForFeature decides ON/OFF from the
 // point's own power value (and its lamp_state and expected_on), and freshness
 // and the morning reset read its last_seen -- all of which ride the base
-// snapshot, which a parliament keeps for 7-13 minutes. So a reading the engine
-// had already classified R02 still drew OFF until the next rebuild: node F606
+// snapshot, which a parliament keeps for 7-13 minutes. Left alone, a reading
+// the engine had already classified R02 would draw OFF until the next
+// rebuild: node F606
 // lit at 22:02:07 (stored 22:02:14, R01 -> R02) and the map kept the 1.9 W of
 // its 07:01 switch-off reading, flagged STALE, because that was what the
 // snapshot held.
@@ -355,9 +353,9 @@ export function applyNewerReadingTelemetry(row, state = {}, decision = {}, nowMs
   const isCanonical = String(decision.data_source || state.data_source || '').startsWith(
     'CANONICAL',
   );
-  // as_of: when the reading reached Kafka. A decision's received_at was, until
-  // 19 Oct, when our consumer got to the reading -- hours late behind a
-  // backlog, which the map took for a lantern heard minutes ago.
+  // as_of: when the reading reached Kafka. On decisions made before 19 Oct,
+  // received_at is when our consumer got to the reading -- hours late behind
+  // a backlog, which the map would take for a lantern heard minutes ago.
   const receivedMs = Date.parse(decision.as_of || decision.received_at || '');
   const readingMs =
     isCanonical && Number.isFinite(receivedMs) && receivedMs >= sourceMs ? receivedMs : sourceMs;

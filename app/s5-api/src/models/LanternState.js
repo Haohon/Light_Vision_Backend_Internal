@@ -3,7 +3,7 @@ import sequelize from '../config/db.js';
 
 /*
  * One lantern's state, kept as two independent variables (Schedule-Triggered
- * Backend State Transition, 2026-10-14):
+ * Backend State Transition):
  *
  *   health     GOOD / FAULTY, from the rule engine's hysteresis
  *              (streetlight_rule_states). UNKNOWN is not stored: it is a
@@ -34,7 +34,7 @@ const LanternState = sequelize.define(
     fault_since: { type: DataTypes.DATE, allowNull: true },
     fault_checked_at: { type: DataTypes.DATE, allowNull: true },
     fault_checked_cycle: { type: DataTypes.STRING(32), allowNull: true },
-    // Node Fault Matrix (19 Oct): the current sensor's history -- when it last
+    // Node Fault Matrix: the current sensor's history -- when it last
     // read a lit lamp (>= 0.1 A, outside a power-up or power-cut message) and
     // since when it has been watched. Together they tell a dead sensor from a
     // relay that will not close.
@@ -47,7 +47,7 @@ const LanternState = sequelize.define(
     // (lanternStateService.installationOf). `first_heard_source` says how it is
     // known: 'heartbeat' (its first reading, seen live), 'engine_history' (the
     // rule engine's first record of it, after tracking began), 'selmos_history'
-    // or 'legacy_history' (an earlier sighting in SELMOS or the old heartbeats
+    // or 'legacy_history' (an earlier sighting in SELMOS or the legacy heartbeats
     // table, after tracking began) or 'baseline' (already there when tracking
     // began: not new).
     first_heard_at: { type: DataTypes.DATE, allowNull: true },

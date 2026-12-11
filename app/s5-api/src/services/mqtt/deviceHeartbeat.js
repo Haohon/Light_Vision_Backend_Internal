@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/deviceHeartbeat.js
 // Incoming: mainserver/node_ftd/{otbr_id}/snode/heartbeat/{eui64}, a Node-FTD
 // heartbeat relayed by its Node-OTBR.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import LatestHeartbeat from '../../models/LatestHeartbeat.js';
 import { queryStatusSummaryForAliases } from '../heartbeatStatusSummaryService.js';
 import { evaluateAndPersistStreetlightHeartbeat } from '../streetlightLiveEvaluationService.js';
@@ -479,9 +478,9 @@ export async function handleDeviceHeartbeat(topic, msgStr, io) {
    * Realtime UI contract:
    * - Generic `heartbeat` updates the Node-FTD marker/lantern cache.
    * - `snode_heartbeat_update` is a detailed event, but intentionally does
-   *   NOT expose top-level `otbr_id`. Older frontend code used top-level
-   *   otbr_id as a marker key and accidentally patched the parent Node-OTBR
-   *   marker with FTD heartbeat values. Use parent_otbr_id instead.
+   *   NOT expose top-level `otbr_id`. A client that keys markers by top-level
+   *   otbr_id would patch the parent Node-OTBR marker with FTD heartbeat
+   *   values. Use parent_otbr_id instead.
    */
   io.emit('heartbeat', normalizedFtdHeartbeat);
 

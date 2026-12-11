@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 // The night job's counted figures (readings, reporting minutes, switch-on,
-// coverage) read only the legacy heartbeats table and SELMOS. A node gets
-// legacy rows only once it owns a devices row, so on 6 Oct the lanterns of
-// s3-gw-48 / s3-gw-46 and 9D7F, 0148, 7470 reported on the Kafka gateway
+// coverage) read a node with no legacy heartbeats rows from the Kafka stream.
+// A node gets legacy rows only once it owns a devices row: on 6 Oct the lanterns
+// of s3-gw-48 / s3-gw-46 and 9D7F, 0148, 7470 had none, reported on the Kafka
 // stream all night and were recorded with no readings (520 reporting, not 628).
 const source = await readFile(
   new URL('../src/services/nightOperationDailyService.js', import.meta.url),

@@ -11,8 +11,8 @@ import {
 import { controllerOutputsKey } from '../src/services/lampFaultNodeOutputs.js';
 
 /*
-| The Statistics night view counts a night the way the live map counts
-| (user rule 2026-10-13). Cases from the night of 12-13 Oct.
+| The Statistics night view counts a night the way the live map counts.
+| Cases from the night of 12-13 Oct.
 */
 
 const night = (identity, worst, rule, extra = {}) => ({

@@ -50,8 +50,7 @@ export function lifecycleEndFor(foundAt, days) {
 
 /*
  * The period an operator gives a project / construction or accident report
- * when assigning it (user, 2026-10-15: "start date + duration / expiry date +
- * remarks"): an expiry date, else a number of days, else the category's
+ * when assigning it: an expiry date, else a number of days, else the category's
  * default. Either way within the category's range. { days, endsAt } or
  * { error }.
  */
@@ -216,7 +215,7 @@ export function applyFieldReportIndex(points, index, nowMs = Date.now()) {
         if (report) break;
       }
     }
-    // An issue added by hand (fieldIssueTypes.js, 6 Nov) keeps the lantern in
+    // An issue added by hand (fieldIssueTypes.js) keeps the lantern in
     // service: it travels on its own two fields and leaves field_report_id,
     // which means "out of service" everywhere, empty.
     const issue = report && isFieldIssueType(report.problem_type) ? report : null;

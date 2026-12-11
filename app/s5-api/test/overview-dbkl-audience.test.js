@@ -72,7 +72,7 @@ test('DBKL gets no warning on a lantern', () => {
   assert.equal(warned.warning_label, null);
 });
 
-// User, 26 Oct: DBKL sees all issues too, so every role has the diagnostics.
+// DBKL sees all issues too, so every role has the diagnostics.
 test('every role sees the map diagnostics, DBKL included', () => {
   const user = (role) => ({ role, status: 'active', permissions: [] });
   for (const role of ['dbkl', 'admin', 'manager', 'operator', 'control_room', 'viewer']) {
@@ -82,7 +82,7 @@ test('every role sees the map diagnostics, DBKL included', () => {
   assert.deepEqual(permissionsForRole('dbkl'), [
     'map.view',
     'map.diagnostics',
-    // User, 1 Dec 2026: DBKL can add a field report.
+    // DBKL can add a field report.
     'fieldreports.create',
     'statistics.view',
     'assets.view',

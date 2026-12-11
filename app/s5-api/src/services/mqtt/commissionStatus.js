@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/commissionStatus.js
 // Incoming: mainserver/commission_status/{otbr_id}/{target}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Device from '../../models/Device.js';
 import { saveCommissionLog } from '../commissionLogService.js';
 

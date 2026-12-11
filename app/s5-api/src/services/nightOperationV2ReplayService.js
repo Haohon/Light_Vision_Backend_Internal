@@ -78,9 +78,9 @@ export function normalizeHistoricalSelmosHeartbeat(row = {}) {
   // fields into `raw_payload`; the routine "reduced bulk status" sync (97.6%
   // of heartbeats on a typical night) reports the exact same electrical
   // fields directly as columns on this row instead. Requiring the bundled
-  // export was discarding real, valid telemetry this row already carries --
+  // export would discard real, valid telemetry this row already carries --
   // confirmed against production data: lanterns with 30+ healthy heartbeats
-  // a night (normal voltage/current/power throughout) were being counted as
+  // a night (normal voltage/current/power throughout) were counted as
   // "Incomplete Telemetry" solely because that data arrived via columns
   // instead of the bundle. `vrms`/`irms`/`pwr`/`zcd`/`ack_code`/etc. below
   // fall back to `row.<field>` in normalizeSelmosObservation() regardless of
@@ -120,18 +120,17 @@ export function nightlyStateForRule(ruleId) {
   if (['R07', 'R19'].includes(ruleId)) return 'sensor_fault';
   if (['R06', 'R16', 'R17', 'R18', 'R20'].includes(ruleId)) return 'node_fault';
   if (['R08', 'R09'].includes(ruleId)) return 'lantern_fault';
-  // R10 is a warning, not a fault, and RULE_CATALOG.R10 has always said so
-  // (severity: 'warning', isWarning: true). Mapping it to 'supply_fault' here
-  // contradicted its own catalogue entry and split the fleet across two
-  // stories: the live map already treats R10 as warning-only
-  // (analyticsController isWarningOnly) and the Statistics card counts it as a
-  // warning, while summary.supply_fault counted the same 1,357 lanterns as a
-  // supply fault. A sagging supply is worth chasing, but it is not the lantern
+  // R10 is a warning, not a fault, as RULE_CATALOG.R10 says (severity:
+  // 'warning', isWarning: true). Mapping it to 'supply_fault' here would
+  // contradict its own catalogue entry and split the fleet across two
+  // stories: the live map treats R10 as warning-only (isWarningOnly in
+  // controllers/analytics/overviewStatus.js) and the Statistics card counts
+  // it as a warning. A sagging supply is worth chasing, but it is not the lantern
   // failing, and it must not sit in the same bucket as R11/R15.
   if (ruleId === 'R10') return 'warning';
-  // Node Degraded (27 Oct): the node reported a failed command while its lamp
+  // Node Degraded: the node reported a failed command while its lamp
   // obeyed -- a warning, with its own line on the night report.
-  // So is the failed voltage sensor since 29 Oct (R05, device fault layer 3).
+  // So is the failed voltage sensor (R05, device fault layer 3).
   if (['R05', 'R21', 'R22'].includes(ruleId)) return 'warning';
   if (['R11', 'R15'].includes(ruleId)) return 'supply_fault';
   if (ruleId === 'R12') return 'critical';
@@ -607,9 +606,9 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
   });
 
   /*
-   * Fallback for nodes whose telemetry never reached the legacy tables.
+   * Fallback for nodes whose telemetry never reached the tables read above.
    *
-   * The two queries above are the only sources this replay had, and a node
+   * The two queries above are this replay's main sources, and a node
    * that publishes solely on the canonical stream has rows in neither: it
    * replays with zero observations and lands on `worst_state = 'no_data'`,
    * whatever it actually reported. RND TESTING 01 spent the whole of
@@ -618,7 +617,7 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
    * `heartbeat_count` column, written by a service that DOES see the
    * canonical stream, read 75.
    *
-   * Measured for that night: 24,742 identities had legacy rows, 20,813 had
+   * Measured for that night: 24,742 identities had rows there, 20,813 had
    * canonical observations, and 11 had canonical ONLY. The overlap is why
    * this is a per-node fallback and not a third source merged for everyone --
    * for the 20,802 nodes written to both, the same heartbeat would be
@@ -626,7 +625,7 @@ async function rawObservationsForBatch(nodes, from, to, transaction) {
    *
    * The stored `canonical_payload` is the very observation the live engine
    * classified, in the engine's own vocabulary, so it needs no
-   * re-normalisation the way the two legacy shapes do.
+   * re-normalisation the way the two other shapes do.
    */
   const canonicalOnly = nodes.filter((node) => !byIdentity.get(token(node.identity_key))?.length);
   if (canonicalOnly.length) {

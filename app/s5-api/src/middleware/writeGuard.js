@@ -3,12 +3,9 @@ import { hasAccountPermission } from '../config/accountPermissions.js';
 import { optionalAccountUser } from './accountAccess.js';
 
 /*
- * Every change made through the API needs a signed-in account (user, 27 Oct:
- * "anyone on the network can control lanterns without logging in"). Until
- * then a request from anywhere on the network could send a lantern command
- * (POST /api/devices/:id/command), start a firmware update (/api/ota/start),
- * push a lighting profile or delete a device: those routes had no check, and
- * nothing in front of them did either.
+ * Every change made through the API needs a signed-in account, so nobody on
+ * the network can send a lantern command, push a lighting profile or delete a
+ * device without logging in.
  *
  * Mounted once on /api, ahead of every route, so a route added later is
  * covered without remembering to guard it. Reads (GET/HEAD/OPTIONS) pass;

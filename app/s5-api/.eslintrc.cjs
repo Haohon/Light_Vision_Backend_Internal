@@ -1,4 +1,4 @@
-// The backend's lint rules (30 Oct 2026): ESLint's recommended set, so
+// The backend's lint rules: ESLint's recommended set, so
 // undefined names, unreachable code and duplicate keys fail the build, as the
 // frontend's do. Run with `npm run lint`; it must report nothing.
 module.exports = {

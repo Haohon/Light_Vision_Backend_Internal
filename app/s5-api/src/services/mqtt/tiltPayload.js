@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/tiltPayload.js
 // Reading tilt alarm payloads: angles, severity and display text.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeString, parseBooleanLike, toFiniteNumber } from './common.js';
 
 export function resolveTiltAlarmActive(payload = {}) {

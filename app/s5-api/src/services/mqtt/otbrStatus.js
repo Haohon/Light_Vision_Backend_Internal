@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/otbrStatus.js
 // Incoming: mainserver/otbr_status/{otbr_id}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Otbr from '../../models/OTBR.js';
 import { handleOtaStatusMessage } from '../otaRolloutService.js';
 import {
@@ -157,7 +156,7 @@ export async function handleOtbrStatusMessage(topic, msgStr, io) {
      * Node-OTBR delete/decommission ACK.
      *
      * Node-OTBR returns delete results through the generic OTBR status
-     * topic, while R5/Raspberry Pi OTBR continues using the legacy
+     * topic, while R5/Raspberry Pi OTBR uses the
      * mainserver/ftd_delete_response/{eui64} topic.
      *
      * Keep this branch event-specific so normal OTBR status and the

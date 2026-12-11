@@ -15,7 +15,7 @@ import { holdsFault, replayLatches } from '../src/services/rulesetReconciliation
 after(() => sequelize.close());
 
 /*
- * User, 22 Oct 2026: once a new rules engine is in use, nothing the old one
+ * Once a new rules engine is in use, nothing the previous one
  * latched may stay or blend in -- the current engine is always on top.
  */
 
@@ -139,7 +139,7 @@ const sixAA9 = [
   }),
 ];
 
-// Since 29 Oct the control bits judge nothing: 6AA9's dark lamp at 12-14 W and
+// The control bits judge nothing: 6AA9's dark lamp at 12-14 W and
 // 0.14-0.18 A is a lantern fault by device fault layer 1.
 test('a lantern rebuilt from its readings carries only what the current rules raise (6AA9: R08, never R18)', () => {
   const { state, readings } = replayLatches(sixAA9, { window });
@@ -150,7 +150,7 @@ test('a lantern rebuilt from its readings carries only what the current rules ra
 });
 
 test('the rebuild starts clean: a latch an older ruleset left behind does not survive', () => {
-  // The same readings resumed from the stored state, R18 latched by the old rules.
+  // The same readings resumed from the stored state, R18 latched by an older ruleset.
   let resumed = {
     active_rule_id: 'R18',
     status: 'ACTIVE',
@@ -168,7 +168,7 @@ test('the rebuild starts clean: a latch an older ruleset left behind does not su
       {},
     );
   }
-  // Since 29 Oct no reading can hold a control-bit latch up, so resuming drops
+  // No reading can hold a control-bit latch up, so resuming drops
   // it too; the rebuild still starts clean.
   assert.equal(resumed.workbook_lifecycle.rules.R18, undefined);
   assert.equal(

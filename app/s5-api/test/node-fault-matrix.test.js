@@ -10,7 +10,7 @@ import {
 } from '../src/services/streetlightRuleEngineV2.js';
 
 /*
- * The Node Fault Matrix (user, 19 Oct): which sensors are trusted decides the
+ * The Node Fault Matrix: which sensors are trusted decides the
  * verdict before the rule table does. One test per row.
  */
 const NOW = new Date('2026-10-19T14:00:00.000Z'); // 22:00 MYT, inside the lit window
@@ -116,7 +116,7 @@ test('6: zero-cross faulty at a healthy voltage keeps the lamp judged', () => {
   const lit = judge(reading({ zcd: 0 }), 'ON');
   assert.equal(lit.primary_rule_id, 'R07');
   assert.equal(RULE_CATALOG.R07.severity, 'warning');
-  // A dark lamp now outranks the sensor warning instead of being hidden by it.
+  // A dark lamp outranks the sensor warning instead of being hidden by it.
   const dark = judge(reading({ zcd: 0, irms: 0.12, power_w: 8 }), 'ON');
   assert.equal(dark.primary_rule_id, 'R08');
   assert.ok(dark.candidates.some((c) => c.rule_id === 'R07'));

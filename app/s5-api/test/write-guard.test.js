@@ -11,7 +11,7 @@ import {
 
 /*
  * Every write through the API needs a signed-in account, and the writes that
- * reach the field need assets.manage / schedules.manage (user, 27 Oct). Run
+ * reach the field need assets.manage / schedules.manage. Run
  * through a real Express app, as server.js mounts it.
  */
 const ACCOUNTS = {

@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/locationRegister.js
 // Incoming: mainserver/otbr/{otbr_id}/snode/location_register/{eui64}.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import Otbr from '../../models/OTBR.js';
 import Device from '../../models/Device.js';
 import {

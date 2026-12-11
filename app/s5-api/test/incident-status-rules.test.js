@@ -11,7 +11,7 @@ import {
 } from '../src/controllers/incidentNightMapController.js';
 
 /*
- * The incident map's status rules (user, 3 Dec 2026), on the lanterns the
+ * The incident map's status rules, on the lanterns the
  * rules were agreed on: 4CC9, F14C, 61DC, 5DD6, 6AAF and 8EA6, night of
  * 1 Dec 2026 and the six nights before it.
  */

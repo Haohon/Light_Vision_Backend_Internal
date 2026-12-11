@@ -13,10 +13,8 @@ import {
 after(() => sequelize.close());
 
 /*
- * The Historical rail's 15- and 30-minute steps (user, 23 Oct: "see by 15
- * minute and 30 minute and 1 hour window data change"). Until then every
- * request was a whole hour, so stepping a quarter changed nothing but the
- * cursor.
+ * The Historical rail's 15- and 30-minute steps: each step shows its own
+ * window's data, not the whole hour's.
  */
 
 test('a window is a whole hour unless a 15- or 30-minute span is asked for', () => {
@@ -105,7 +103,7 @@ test("a window is judged on each lantern's last reading in the hour up to its cl
 
 /*
 | A 15- or 30-minute window of the map is cut from the night's activations in
-| memory (performance, 2 Nov): for each of the window's faults, the lantern's
+| memory (for performance): for each of the window's faults, the lantern's
 | latest activation by the window's close -- the row the window's own query
 | keeps -- in the query's order.
 */

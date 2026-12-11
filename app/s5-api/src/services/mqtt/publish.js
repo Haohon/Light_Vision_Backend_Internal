@@ -1,7 +1,6 @@
 // s5-api/src/services/mqtt/publish.js
 // Outgoing: every command the server sends to gateways and lanterns.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import mqtt from '../../config/mqtt.js';
 import Otbr from '../../models/OTBR.js';
 import { buildCleanTimeProfilePayload } from '../timeProfilePayload.js';

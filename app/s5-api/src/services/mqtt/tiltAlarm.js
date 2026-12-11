@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/tiltAlarm.js
 // Incoming: tilt alarms, on mainserver/tilt_alarm/+/+ and
 // mainserver/{otbr|node_ftd}/+/snode/tilt_alarm/+.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { normalizeTiltEventPayload } from '../tiltEventPayload.js';
 import {
   buildTiltAlertKey,

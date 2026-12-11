@@ -1,9 +1,6 @@
 /*
  * The live overlay on a snapshot, kept current behind the responses, and the
  * finished response bodies.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -64,14 +61,12 @@ const OVERVIEW_FRESH_OVERLAY_CACHE_TTL_MS = Math.max(
   Number(process.env.ANALYTICS_OVERVIEW_OVERLAY_CACHE_TTL_MS || 15_000),
 );
 // On the unscoped/full-KL snapshot (~40k points), rebuilding this overlay
-// costs several seconds -- longer than the 3s TTL above, so it never
-// actually got reused for that one query shape: every request found its
-// own build already "expired" by the time the previous one finished, and
-// paid the full rebuild again. Parliament-scoped snapshots are small enough
-// that the 3s window works fine as-is. Same tradeoff already accepted for
-// the base snapshot cache (see OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS):
-// slightly staler fault overlay on the heaviest view in exchange for it
-// actually being fast.
+// costs several seconds; with a short TTL every request finds the previous
+// build already "expired" by the time it finished, and pays the full rebuild
+// again. Parliament-scoped snapshots are small enough for the TTL above. Same
+// tradeoff as for the base snapshot cache (see
+// OVERVIEW_SNAPSHOT_UNSCOPED_CACHE_TTL_MS): slightly staler fault overlay on
+// the heaviest view in exchange for it actually being fast.
 const OVERVIEW_FRESH_OVERLAY_LARGE_SNAPSHOT_THRESHOLD = 5_000;
 const OVERVIEW_FRESH_OVERLAY_LARGE_CACHE_TTL_MS = Math.max(
   OVERVIEW_FRESH_OVERLAY_CACHE_TTL_MS,
@@ -243,16 +238,13 @@ function refreshOverviewZoneCounts(zones, points) {
   });
 }
 
-// summary.status_counts / summary.parliament_breakdown were previously
-// computed once at snapshot-build time and then served frozen from
-// `snapshot.response` on every subsequent cache hit, even though
+// summary.status_counts / summary.parliament_breakdown are recomputed from
+// the freshly-overlaid points, not served as built in `snapshot.response`:
 // withFreshOverviewOverlay refreshes `snapshot.points` on a much shorter
-// cycle. That gap meant the city-wide sidebar's per-parliament "on" counts
-// (sourced from parliament_breakdown) could disagree for minutes with the
-// same parliament's own detail view (which reflects live per-lantern
-// classification) -- most visibly right after a rule-engine fix corrects a
-// wave of previously-latched faults. Recompute both from the same
-// freshly-overlaid points so they can never drift apart again.
+// cycle, and frozen counts would let the city-wide sidebar's per-parliament
+// "on" counts (from parliament_breakdown) disagree for minutes with the same
+// parliament's own detail view (live per-lantern classification). Both come
+// from the same points so they can never drift apart.
 function computeFreshOverviewSummaryCounts(
   points,
   previousParliamentBreakdown = [],
@@ -307,7 +299,7 @@ function computeFreshOverviewSummaryCounts(
     if (point.operating_state && bucket.operating_counts[point.operating_state] !== undefined) {
       bucket.operating_counts[point.operating_state] += 1;
     }
-    // Fresh telemetry: reported since the last 18:30 (user, 12 Nov 2026).
+    // Fresh telemetry: reported in the last 60 minutes.
     if (isFreshTelemetryTime(lastReadingMs(point), nowMs)) bucket.fresh_count += 1;
     else bucket.stale_count += 1;
     countOverviewOffReason(bucket.off_reason_counts, point);
@@ -437,11 +429,12 @@ function clonePointsForOverlay(points) {
  * The newest reading among the points, for the summary's last_updated.
  *
  * The base snapshot works that out once, when it is built; the overlay then
- * copies newer readings onto its points (applyNewerReadingTelemetry) and the
- * figure was left behind. A base built from SELMOS rows kept SELMOS's last
- * delivery: on 12 Oct the Lembah Pantai panel said "updated 10D ago" while 107
- * of its lanterns had reported through their gateways that morning. A reading
- * stamped in the future (a wrong device clock) is ignored, as at build time.
+ * copies newer readings onto its points (applyNewerReadingTelemetry), so the
+ * base's figure falls behind. A base built from SELMOS rows keeps SELMOS's
+ * last delivery: on 12 Oct the Lembah Pantai panel said "updated 10D ago"
+ * while 107 of its lanterns had reported through their gateways that morning.
+ * A reading stamped in the future (a wrong device clock) is ignored, as at
+ * build time.
  */
 export function newestOverviewReadingIso(points = [], baseIso = null, nowMs = Date.now()) {
   const base = Date.parse(baseIso || '');
@@ -486,16 +479,15 @@ const isOverlayCurrent = (entry, snapshot, revisions, nowMs) =>
 
 /*
  * The live overlay a response goes out with, never waited on once a view has
- * one (user, 29 Oct: "no a second of waiting the data"). Until then any
- * change -- a heartbeat moving a lantern's state, at night every few seconds
- * -- or the 15 / 30 s lifetime made the next request rebuild it while the
- * caller waited: 0.3-0.8 s an area, 0.5-1.4 s the city, so the map's minute
- * poll paid it almost every time. Now an out-of-date overlay is answered from
- * at once and rebuilt behind the response, and keepOverlaysWarm rebuilds the
- * views used in the last few minutes as soon as they go out of date, so what
- * is served is at most a rebuild (~1 s) behind. Only a view that has never
- * had one, or whose overlay is older than OVERVIEW_FRESH_OVERLAY_SERVE_STALE_MS,
- * waits.
+ * one. Otherwise any change -- a heartbeat moving a lantern's state, at night
+ * every few seconds -- or the 15 / 30 s lifetime would make the next request
+ * rebuild it while the caller waits: 0.3-0.8 s an area, 0.5-1.4 s the city,
+ * so the map's minute poll would pay it almost every time. So an out-of-date
+ * overlay is answered from at once and rebuilt behind the response, and
+ * keepOverlaysWarm rebuilds the views used in the last few minutes as soon as
+ * they go out of date, so what is served is at most a rebuild (~1 s) behind.
+ * Only a view that has never had one, or whose overlay is older than
+ * OVERVIEW_FRESH_OVERLAY_SERVE_STALE_MS, waits.
  */
 async function withFreshOverviewOverlay(
   snapshot,
@@ -535,10 +527,10 @@ async function withFreshOverviewOverlay(
  *   stale    from it at once, rebuilt behind the response
  *   rebuild  only after a rebuild: there is none yet, it is too old, or a
  *            field report was written since it was built.
- * The last (user, 23 Nov 2026: "show on map and hide is not working"): the
- * browser asks again the moment the operator clicks; answered from the old
- * overlay, the lantern stayed as it was until the next minute's poll, so the
- * button looked dead and was pressed again and again. Reports change by hand
+ * The last: the browser asks again the moment the operator clicks (hide a
+ * lantern, or show it again); answered from the old overlay, the lantern
+ * would stay as it was until the next minute's poll, so the button would look
+ * dead. Reports change by hand
  * and rarely: waiting the one rebuild (~1 s) costs nothing.
  */
 export function overlayServeMode(

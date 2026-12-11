@@ -118,8 +118,7 @@ test('null expected PWM at night keeps a powered lantern out of day-burning', ()
   assert.equal(state.dayBurning, false);
 });
 
-// Until 23 Oct the overview re-judged a day burner from the raw reading on a
-// copy of the R04 row. A day burner is now the rule engine's R04 alone.
+// A day burner is the rule engine's R04 alone.
 test('a row the engine has not judged is never a day burner, even lit at midday', () => {
   const referenceDate = new Date('2026-07-22T04:00:00.000Z');
   const state = classifyLanternVisualizationRow(
@@ -183,8 +182,7 @@ test('live overview shows active V2 R08/R09 as lantern faults and never promotes
       'faulty',
     );
   }
-  // A candidate is not a fault: the lantern shows its measured lamp state
-  // (an 'unknown' bucket used to be drawn as OFF anyway).
+  // A candidate is not a fault: the lantern shows its measured lamp state.
   assert.equal(
     overviewStatusForFeature({
       classification_authority: 'streetlight_rule_engine_v2',
@@ -282,8 +280,8 @@ test('a latched R12 is not presented as CRITICAL while the lantern is expected O
 test('R10 under-voltage is a warning, so the lantern keeps its own lit state', () => {
   // A lantern on a sagging supply is still lit and still lighting the street.
   // Reporting it as a supply fault painted 894 lit lanterns red and put them
-  // in Active Issues -- 17% of every issue on the map. Detection is
-  // unchanged; what it is called and counted as is not.
+  // in Active Issues -- 17% of every issue on the map. It is still detected,
+  // just not called or counted as a fault.
   const underVoltage = (extra) =>
     overviewStatusForFeature({
       classification_authority: 'streetlight_rule_engine_v2',
@@ -295,7 +293,7 @@ test('R10 under-voltage is a warning, so the lantern keeps its own lit state', (
 
   // Drawing a real lamp load on a low supply: still ON.
   assert.equal(underVoltage({ pwr: 172.1, vrms: 173.71, expected_lantern_on: true }), 'on');
-  // Below the 10 W boundary: OFF, like any other unlit lantern.
+  // Below the lamp band: OFF, like any other unlit lantern.
   assert.equal(underVoltage({ pwr: 0 }), 'off');
   // Never a fault bucket, so never counted as an issue.
   for (const status of ['on', 'off', 'dim']) {
@@ -315,9 +313,9 @@ test('R10 under-voltage is a warning, so the lantern keeps its own lit state', (
   );
 });
 
-// Since 23 Oct the engine's day burner is shown as the engine has it: one
-// reading raises it and one clears it, and the overview no longer re-checks
-// it against its own copy of the R04 row ("one lamp band, no rule copies").
+// The engine's day burner is shown as the engine has it: one reading raises
+// it and one clears it, and the overview does not re-check it against a copy
+// of the R04 row.
 test("live overview shows an active R04 as the engine's day burner", () => {
   const healthy = {
     classification_authority: 'streetlight_rule_engine_v2',
@@ -465,8 +463,8 @@ test('C98D contradictory daytime evidence remains V2 unclassified, not ON or Day
   );
 });
 
-// Raw power below the engine's lamp band (engineLampBand.js, lit from 15 W
-// since 23 Oct) overrides an ON label. An OFF label stands even with power on
+// Raw power below the engine's lamp band (engineLampBand.js) overrides an
+// ON label. An OFF label stands even with power on
 // the line: the provider's normaliser judged it on a 30 W load threshold
 // corroborated by current, stronger evidence than the power alone.
 test('raw power below the lamp band overrides an ON label; an OFF label stands', () => {
@@ -503,7 +501,7 @@ test('blackout activity uses the configured one-hour telemetry window', () => {
   assert.equal(isWithinBlackoutActiveWindow('2026-08-03T02:00:00.001Z', now), false);
 });
 
-// Pinned inside the operating window. Retention now has two bounds, not one:
+// Pinned inside the operating window. Retention has two bounds:
 // the 48h age cap below, and the morning reset -- past 09:00 Malaysia a
 // retained lit state reads OFF (see 'the morning reset...' further down).
 // Left on the wall clock these cases would pass at night and fail by day.
@@ -514,10 +512,9 @@ test('a stale controller keeps the lantern state it last reported', () => {
   // State and freshness are two independent facts. A controller we cannot
   // reach has not told us the lamp changed, so the latched fault and the last
   // observed ON/OFF both survive; how current the reading is travels
-  // separately as lanternDataFreshness. The old rule ("stale heartbeat shall
-  // be offline") rewrote all of these to offline, which is what made a lit
-  // lantern that missed an hour of heartbeats read as switched off and a
-  // standing fault vanish from the map.
+  // separately as lanternDataFreshness. Rewriting all of these to offline on a
+  // stale heartbeat would make a lit lantern that missed an hour of heartbeats
+  // read as switched off, and a standing fault vanish from the map.
   assert.equal(
     resolveOverviewLanternStatus(
       {
@@ -638,8 +635,8 @@ test("the morning reset drops last night's retained lit state", () => {
 
   assert.equal(isPastOperatingWindowReset(new Date(MORNING_MYT)), true);
   assert.equal(resolveOverviewLanternStatus(litAt0519(), 'stale', MORNING_MYT), 'off');
-  // Freshness is untouched: the record is still STALE, it just no longer
-  // claims to be lit.
+  // Freshness is untouched: the record is still STALE, it just does not
+  // claim to be lit.
   assert.equal(lanternDataFreshness(litAt0519(), MORNING_MYT), 'STALE');
 
   // DIM is a lit state like any other.
@@ -653,7 +650,7 @@ test("the morning reset drops last night's retained lit state", () => {
   );
 
   // A stale lantern claiming its own timetable still expects it lit is reset
-  // anyway (exception removed 2026-09-15). The expectation columns are written
+  // too. The expectation columns are written
   // with the row rather than evaluated per instant, so a lantern that went
   // quiet at 07:10 carries last night's expected_lantern_on=true into the
   // morning: at 09:15 that day 128 of the 145 lit-state records claimed it,
@@ -666,8 +663,8 @@ test("the morning reset drops last night's retained lit state", () => {
     ),
     'off',
   );
-  // What that exception was really protecting is protected by freshness: a
-  // lantern actually reporting lit at 11:14 is a day burner, not a leftover.
+  // Freshness protects a lantern that is really lit: one actually reporting
+  // lit at 11:14 is a day burner, not a leftover.
   assert.notEqual(
     resolveOverviewLanternStatus(
       {
@@ -736,9 +733,9 @@ test("the morning reset drops last night's retained lit state", () => {
 
 test('the morning reset does not un-do itself when the next window opens', () => {
   // Node 0148, from the report: last heartbeat 14 Sept 06:10, still shown ON
-  // in the details drawer at 00:15 on the 15th. The reset was gated on the
-  // clock alone, so it held only between 09:00 and 18:00 and then handed the
-  // lantern its 18-hour-old ON straight back. It is now asked of the reading:
+  // in the details drawer at 00:15 on the 15th. A reset gated on the clock
+  // alone holds only between 09:00 and 18:00, then hands the lantern its
+  // 18-hour-old ON straight back. So it is asked of the reading:
   // once a 09:00 has passed with nothing reported, only a new reading can
   // light that lantern again.
   const lit0148 = () => ({
@@ -758,7 +755,7 @@ test('the morning reset does not un-do itself when the next window opens', () =>
 
   assert.equal(resolveOverviewLanternStatus(lit0148(), 'stale', EVENING_14TH), 'off');
   assert.equal(resolveOverviewLanternStatus(lit0148(), 'stale', PAST_MIDNIGHT_15TH), 'off');
-  // The record is still stale, and still says so. Only the lit claim is gone.
+  // The record is still stale, and still says so. Only the lit claim is dropped.
   assert.equal(lanternDataFreshness(lit0148(), PAST_MIDNIGHT_15TH), 'STALE');
   // Not even its own timetable resurrects it: at night the timetable expects
   // every lantern on, and this one has nothing to show for it.
@@ -814,12 +811,9 @@ test('hasCrossedMorningReset is asked of the reading, not of the hour', () => {
 });
 
 test('a rebuild in flight does not make callers wait for it', () => {
-  // A parliament click landing while the warm cron rebuilt that slot used to
-  // queue behind the whole 1-10s rebuild, because beginOverviewSnapshotBuild
-  // replaced the entry with { inFlight, snapshot: null } and the read path
-  // checked inFlight before the snapshot. The good snapshot the server
-  // already had was thrown away before the work even started -- that is the
-  // "press a parliament, wait ten seconds" case.
+  // A parliament click landing while the warm cron rebuilds that slot is
+  // served the good snapshot the server already has, not queued behind the
+  // whole 1-10s rebuild (the "press a parliament, wait ten seconds" case).
   const query = { parlimen: 'SWR TEST AREA' };
   const key = overviewSnapshotCacheKey(query);
   const snapshot = { response: { summary: {} }, points: [], density: null };
@@ -904,7 +898,7 @@ test('the issue-scoped point payload carries exactly what the issue counters cou
       active_rule_id: 'R18',
     }),
   };
-  // One meaning per rule (user, 22 Oct): R18 is the controller's, Node Degraded.
+  // One meaning per rule: R18 is the controller's, Node Degraded.
   assert.equal(relayStuckClosed.status, 'node_fault');
   assert.equal(overviewStatusCountBucket(relayStuckClosed.status), 'node_fault');
   assert.equal(isOverviewIssuePoint(relayStuckClosed), true);
@@ -958,10 +952,10 @@ test('live_status_fallback telemetry never overwrites a real electrical reading'
   // /nodes/{id}/status-history falling back to /nodes/{id}/status reports
   // voltage/current/active_power as a hardcoded 0 -- confirmed directly
   // against node 3D50, whose real concurrent reading was 187.63V/0.042A/
-  // 6.5W, squarely inside R10's Low Voltage band. Before this fix, opening
+  // 6.5W, squarely inside R10's Low Voltage band. Unguarded, opening
   // that lantern's detail drawer (which triggers exactly this fallback
-  // whenever status-history times out) fed those zeros into the rule engine
-  // as a genuine observation, and the lifecycle reducer accepted the
+  // whenever status-history times out) feeds those zeros into the rule engine
+  // as a genuine observation, and the lifecycle reducer accepts the
   // resulting HELD/UNCLASSIFIED decision as valid recovery evidence --
   // instantly flipping an active R10 fault to RESOLVED with no real change
   // in the lantern's state.

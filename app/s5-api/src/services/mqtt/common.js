@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/common.js
 // Small helpers every MQTT message file uses: text and EUI-64 clean-up,
 // node classes, safe JSON, device lookup, and the publish switches.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { col, fn, where } from 'sequelize';
 import Device from '../../models/Device.js';
 

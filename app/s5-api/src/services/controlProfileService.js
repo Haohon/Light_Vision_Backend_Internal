@@ -1,13 +1,13 @@
 /*
- * The Control Profile section of the live map's right panel (user spec
- * 2026-10-20): what each lantern SHOULD be doing now -- ON, DIM or OFF -- and
+ * The Control Profile section of the live map's right panel: what each
+ * lantern SHOULD be doing now -- ON, DIM or OFF -- and
  * whether its timetable or a manual command decides that. The Operating state
  * says what it is doing; Device faults, Site issues and Asset conditions say
  * why the two may differ. No compliance check is made here.
  *
  * Which timetable a lantern follows is inherited: its own lantern profile,
- * else its group's, else the area default P0. Every lantern is on P0 for now
- * (user, 20 Oct): the stored lantern and group profiles (lantern_profiles) are
+ * else its group's, else the area default P0. Every lantern is on P0 for now:
+ * the stored lantern and group profiles (lantern_profiles) are
  * read only once CONTROL_PROFILE_STORED_OVERRIDES=true.
  *
  * The browser works the target out from the clock itself

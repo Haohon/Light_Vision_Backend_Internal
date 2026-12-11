@@ -1,12 +1,12 @@
 /*
- * Late power ON (user rule 2026-10-14): the supply reached a lantern after the
+ * Late power ON: the supply reached a lantern after the
  * switch-on time in its own timetable, so it could not light when the
  * timetable said. It is judged against the timetable, never against other
  * lanterns: it is a site issue of its own, not a supply loss, and one lantern
  * late on an otherwise punctual street is late too.
  *
  * The evidence is the node's first heartbeat of the evening, whatever its
- * ack code (user rule 2 Nov: E1, H1, H2, E2 or E4 alike). S3 nodes are
+ * ack code (E1, H1, H2, E2 or E4 alike). S3 nodes are
  * powered from the switched supply, so they are dead all day and report once
  * it comes on; a lantern first heard at 00:35 (90C0, s3-gw-266, 2 Nov) is
  * late by 5 h 35 min even when its first message is an H1 and its message
@@ -30,21 +30,18 @@
  * Evening E's cycle runs from E 12:00 to E+1 12:00 (Malaysia time). The live
  * map shows tonight's cycle from 19:00 (the default switch-on) and last
  * night's before that, so last night's late streets stay visible through the
- * working day, and at 19:00 the count starts again from 0 for the new night
- * (user, 12 Nov 2026: "at 7pm, we count that from start as a new day"; it
- * was 19:15, the switch-on plus the grace, before). A lantern's count of late nights over the last
- * seven says whether a street's supply timer is simply set late.
+ * working day, and at 19:00 the count starts again from 0 for the new night.
+ * A lantern's count of late nights over the last seven says whether a
+ * street's supply timer is simply set late.
  *
  * SELMOS lanterns are not in the canonical heartbeat stream; they are not judged.
  *
- * Counted from 20:00 (user rule 18 Nov 2026, replacing the 4 Nov 9 pm clear:
- * "for late power on, only count and show on map after 8 for both live and
- * historical map view; 9PM clearance can disable"): a lantern whose FIRST
+ * Counted from 20:00, on both the live and Historical maps: a lantern whose FIRST
  * heartbeat of the cycle comes at or after 20:00 is late from then on and
  * stays until the next evening is shown. One first heard before 20:00 is never
  * late power ON ('not_counted'), however far past its grace -- not on the map,
- * not in the count, not in its nights-late-of-seven. Nothing is cleared any
- * more. Only that first heartbeat is ever judged (queryPowerUps): a lantern
+ * not in the count, not in its nights-late-of-seven. Nothing is cleared.
+ * Only that first heartbeat is ever judged (queryPowerUps): a lantern
  * heard at 19:15 is never judged again on its 21:44 message, however long it
  * was silent in between. A power-up at or after the timetable's switch-off
  * (07:00) is not late power ON: the lantern was not due to light. Verdicts
@@ -52,8 +49,7 @@
  * reads every verdict, old or new, by its power-up time alone.
  *
  * Late lanterns whose supply came together -- one late supply timer, feeder
- * or gateway -- are one group (LATE_POWER_ON_CLUSTER_RULE, user 5 Nov: "group
- * as a whole group, since they are all almost together"). Two late lanterns
+ * or gateway -- are one group (LATE_POWER_ON_CLUSTER_RULE). Two late lanterns
  * are linked when their power-ups are within 15 minutes of each other AND
  * they stand near -- the same cell of the map's hex grid (utils/mapHexGrid.js,
  * 45 m, the cells of the 3D issue columns) or a cell at most two cells away,
@@ -64,13 +60,12 @@
  * cannot place joins by its street. A lantern late on its own stays late, in
  * no group.
  *
- * Why: on the night of 4 Nov the 15-minute window counted from each group's
- * first lantern cut s3-gw-108's lanterns in Bandar Tun Razak -- first heard
- * one after another from 01:09 to 02:49, 182 of 191 on that one gateway --
- * into 20 groups standing over each other on the same streets. The rule
- * before 5 Nov: touching cells only, the window counted from the earliest
- * member (blackoutClusterService.clusterAround, which blackout groups still
- * use); until 4 Nov, 60 s and 100 m.
+ * Why: on the night of 4 Nov a 15-minute window counted from each group's
+ * first lantern, with touching cells only (as blackout groups use,
+ * blackoutClusterService.clusterAround), cut s3-gw-108's lanterns in Bandar
+ * Tun Razak -- first heard one after another from 01:09 to 02:49, 182 of 191
+ * on that one gateway -- into 20 groups standing over each other on the
+ * same streets.
  */
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/db.js';
@@ -109,8 +104,8 @@ export const cycleWindow = (evening) => {
 };
 
 // The evening the live map shows at `nowMs`: tonight from the default
-// switch-on (19:00), last night until then. The grace still decides who is
-// late; it no longer delays the new night's count (user, 12 Nov 2026).
+// switch-on (19:00), last night until then. The grace decides who is
+// late; it does not delay the new night's count.
 export function displayEvening(nowMs = Date.now(), { onMinute = DEFAULT_SWITCH_ON_MINUTE } = {}) {
   const today = mytDate(nowMs);
   const shownFrom = Date.parse(`${today}T00:00:00+08:00`) + onMinute * 60 * 1000;
@@ -189,9 +184,9 @@ export function judgePowerUp({
 // Each node's first heartbeat of the cycle, any ack code, and the message
 // before it. One (identity_key, source_timestamp) index probe per lantern
 // (lantern_states holds every canonical identity, written on its first
-// reading) reads ~4,100 rows; the DISTINCT ON over the cycle's window it
-// replaced (5 Nov) read every heartbeat of the cycle (~160,000 rows, each
-// with its payload) and took 33-83 s on the HDD, the heaviest regular query.
+// reading) reads ~4,100 rows; a DISTINCT ON over the cycle's window would
+// read every heartbeat of the cycle (~160,000 rows, each with its payload):
+// 33-83 s on the HDD, the heaviest regular query.
 // Two readings in the same second: the one received first.
 async function queryPowerUps({ from, to }) {
   return sequelize.query(
@@ -251,7 +246,7 @@ export async function detectLatePowerOn(
     query = queryPowerUps,
     onMinuteOf = timetableOnMinute,
     graceMinutes = LATE_POWER_ON_GRACE_MINUTES,
-    // No longer read (nothing clears with the hour); callers still pass it.
+    // Not read (nothing clears with the hour); callers still pass it.
     nowMs: _nowMs = Date.now(),
     // Timetables already looked up for this evening (the last pass's
     // verdicts): a profile is read once per evening, not on every refresh.
@@ -364,17 +359,17 @@ const reportEvenings = new Map(); // evening -> verdicts
 const reportInFlight = new Map();
 
 /*
- * A finished evening's verdicts kept in the database too (user, 11 Nov 2026:
- * "Go to 5 Nov" hung the system). The in-memory cache above is empty after
- * every restart, so opening an old night in Historical judged its evening
- * again: one lantern_states x readings probe per lantern, minutes of disk on
+ * A finished evening's verdicts kept in the database too. The in-memory
+ * cache above is empty after every restart, so opening an old night in
+ * Historical would judge its evening again: one lantern_states x readings
+ * probe per lantern, minutes of disk on
  * a cold night. Kept here, any later reader -- Historical, the night summary,
  * the 7/30-day fill -- reads ~400 rows back instead.
  *
  * Only what the readers use is kept: the late and cleared lanterns with their
  * delay. An evening that was judged is marked even when nobody was late, so it
  * is never judged twice. A failure here never fails the verdicts: the evening
- * is judged as before.
+ * is judged without the store.
  */
 const STORED_EVENINGS = 'late_power_on_evenings';
 const STORED_VERDICTS = 'late_power_on_verdicts';

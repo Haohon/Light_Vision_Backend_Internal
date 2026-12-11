@@ -1,9 +1,6 @@
 /*
  * The live map endpoint (lantern-overview): the base snapshot build and the
  * background refresh.
- *
- * Moved verbatim out of analyticsController.js (split 30 Oct 2026). That file
- * still exports every name it did, so its importers are unchanged.
  */
 import { Op } from 'sequelize';
 import DeviceAlert from '../../models/DeviceAlert.js';
@@ -54,11 +51,11 @@ import {
 // the in-flight marker the build itself sets is what stops a burst of
 // requests each starting their own.
 const overviewBackgroundRefreshes = new Set();
-// And one at a time across all slots (30 Oct). The warm cron only starts a
-// stale slot's rebuild and moves on, so when every slot went stale at once --
-// the twelve restored after a restart (overviewSnapshotStore) -- twelve city
-// and area builds ran together, each a CPU core and ~3 GB, and the VM swapped
-// with a load of 40. Queued slots are still served from what they have.
+// And one at a time across all slots. The warm cron only starts a stale
+// slot's rebuild and moves on, so when every slot goes stale at once -- the
+// twelve restored after a restart (overviewSnapshotStore) -- twelve city and
+// area builds would run together, each a CPU core and ~3 GB, and the VM swaps
+// (a load of 40 seen). Queued slots are still served from what they have.
 let overviewRefreshLane = Promise.resolve();
 
 function refreshOverviewSnapshotInBackground(query, key) {
@@ -638,8 +635,8 @@ export async function lanternOverview(req, res, next) {
         MISSING: 0,
       },
     );
-    // Fresh telemetry: reported since the last 18:30 (user, 12 Nov 2026;
-    // shared.js isFreshTelemetryTime). Availability keeps the one-hour count.
+    // Fresh telemetry: reported in the last 60 minutes (shared.js
+    // isFreshTelemetryTime).
     const recentHeartbeatCount = lanternLightPoints.filter((point) =>
       isFreshTelemetryTime(lastReadingMs(point), nowMs),
     ).length;
@@ -651,10 +648,10 @@ export async function lanternOverview(req, res, next) {
       (point) => point.current_state === 'offline',
     ).length;
     const availability = totalLanterns > 0 ? (telemetryCounts.VALID / totalLanterns) * 100 : 0;
-    // Freshness is no longer a gate here. A lantern that stopped reporting
-    // keeps the fault it last held (see applyFreshRuleStateOverlay), so its
-    // code must keep being counted -- dropping it made this breakdown
-    // disagree with status_counts, which counts the same retained fault.
+    // Freshness is not a gate here. A lantern that stopped reporting keeps
+    // the fault it last held (see applyFreshRuleStateOverlay), so its code
+    // is counted -- dropping it would make this breakdown disagree with
+    // status_counts, which counts the same retained fault.
     const faultCodes = lanternLightPoints.reduce(
       (counts, point) => {
         if (
@@ -671,11 +668,11 @@ export async function lanternOverview(req, res, next) {
 
     const blackoutZoneCount = zones.filter((zone) => zone.blackout > 0).length;
     // Canonical, mutually-exclusive live status snapshot.  Every consumer
-    // (map, statistics, exports) can now display the exact same classification
+    // (map, statistics, exports) can display the exact same classification
     // without reconstructing electrical rules in the browser.
     // The authoritative label was resolved once per lantern in the point
     // projection above. Counting is only a regrouping of that label, so the
-    // summary counters can never disagree with the zone rollups again.
+    // summary counters can never disagree with the zone rollups.
     const statusCountKey = (point) => overviewStatusCountBucket(point.status);
     const emptyStatusCounts = () => ({
       on: 0,

@@ -155,8 +155,8 @@ export async function syncNodeAlert(values, decision, now) {
   await alert.update({
     ...(reopening ? await unlinkFromEndedGroup(alert) : {}),
     // The rule as it is now -- its type, name and severity -- not as it was
-    // when the alert row was first created (one meaning per rule, 22 Oct:
-    // 1,696 alerts still carried an older engine's lantern_fault type).
+    // when the alert row was first created (one meaning per rule; on 22 Oct
+    // 1,696 alerts carried an older engine's lantern_fault type).
     type: v2AlertType(catalog),
     event: v2AlertType(catalog),
     event_name: catalog.label,
@@ -457,10 +457,9 @@ export function summarizeStreetlightEvaluation({
         ? 'NORMAL'
         : 'UNKNOWN');
   // The lamp as the engine read it on this reading (observedLampState: under
-  // 15 W dark, from 15 W lit; by the current when the power is not trusted;
-  // neither when it cannot tell). Until 23 Oct this label drew its own line
-  // at the retired V2 engine's 10 W, so 6AA9 at 13 W all night was stored
-  // "lamp ON" while the engine judged it dark.
+  // 21 W dark, from 21 W lit; by the current when the power is not trusted;
+  // neither when it cannot tell). With a line of its own at 10 W, 6AA9 at
+  // 13 W all night was stored "lamp ON" while the engine judged it dark.
   const observed = String(decision.evidence?.observed_lamp_state || '').toUpperCase();
   const actualState =
     observed === 'ON'
@@ -473,7 +472,7 @@ export function summarizeStreetlightEvaluation({
   // The engine's own operating_state (the workbook's: what the lamp draws,
   // R18 -> ON) is not the lantern's operating state. That is
   // lanternStateService's alone -- switched by its command, an open fault
-  // overriding, nothing ON before its switch-on (user rules) -- and the map
+  // overriding, nothing ON before its switch-on -- and the map
   // reads it from the overview. This summary is spread onto every live
   // heartbeat, and the client spreads that onto its lantern rows: on 22 Oct
   // the engine's 'ON' replaced the stored OFF and 24 Seputeh lanterns showed

@@ -56,7 +56,7 @@ export async function isKafkaHeard(identities = []) {
   return identities.some((identity) => HEARD.has(norm(identity)));
 }
 
-// Read the adoption table again (16 Nov 2026): a copy taking over from a
+// Read the adoption table again: a copy taking over from a
 // running one (runtime/leadership.js) may have loaded it before the other
 // copy adopted more nodes. The set only grows, so nothing is lost meanwhile.
 export function reloadKafkaHeardNodes() {

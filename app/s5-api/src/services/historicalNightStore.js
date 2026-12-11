@@ -1,10 +1,9 @@
 /*
- * Historical nights kept in the database (user, 13 Nov 2026: "when i switch to
- * last week ... the data needed to be wait long time").
+ * Historical nights kept in the database, so a past night opens quickly.
  *
- * Opening a past night on the Historical map built it from the raw readings
+ * Opening a past night on the Historical map builds it from the raw readings
  * and the rule engine's events: 49 s for 5 Nov on this disk, every time the
- * night had left the API's memory (2 hours, and on every restart). A settled
+ * night has left the API's memory (2 hours, and on every restart). A settled
  * night does not change, so its inputs are built once and kept here, and the
  * night is put back together from them in about a second.
  *
@@ -12,20 +11,20 @@
  * the hours each lantern was heard, its faults by hour, under-voltage events,
  * operating transitions, field reports, blackout groups, controller outputs and
  * late power ON verdicts. The lantern register, control profiles, install dates
- * and settings are read fresh each time, as before.
+ * and settings are read fresh each time.
  *
  * Correctness:
  *  - Only a SETTLED night is kept (ended over 6 hours ago, every hour present,
  *    and no input fell back to an empty answer).
  *  - `logic` names the code that produced the inputs; a kept night from older
  *    code is not used.
- *  - A rewrite of a time range (the re-judge script, a reading replay) records
+ *  - A rewrite of a time range (a re-judge, a reading replay) records
  *    a change marker (invalidateHistoricalStore); a kept night or hour whose
  *    window overlaps a marker newer than the build is not used, and is rebuilt.
  *    A build's time is taken when it STARTS, so a re-judge that lands while a
  *    night is being built still invalidates what that build then saves.
  *  - Anything missing, unreadable or not storable falls back to the live build:
- *    nothing is ever worse than before.
+ *    nothing is ever worse than without the store.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -303,8 +302,8 @@ export async function storedHourStarts({ fromMs, toMs, logic }) {
 
 /*
  * Marks [from, to) as rewritten: every kept night or hour overlapping it is
- * rebuilt on its next use. Called by anything that rewrites a past window's
- * events or readings (rejudgeHistoricalRuleEvents.js).
+ * rebuilt on its next use. For anything that rewrites a past window's
+ * events or readings.
  */
 export async function invalidateHistoricalStore(from, to, reason = null) {
   if (!(await ensureHistoricalStore())) return false;

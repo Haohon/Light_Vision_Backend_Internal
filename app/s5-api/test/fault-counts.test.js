@@ -13,7 +13,7 @@ import {
   reduceRuleLifecycle,
 } from '../src/services/streetlightRuleEngineV2.js';
 
-// The operators' rule since 2026-10-02: every detector raises a fault on 1
+// The operators' rule: every detector raises a fault on 1
 // reading and clears it on 1; a lamp fault is raised below 15 W and cleared
 // only above 20 W; the voltage warnings keep their 211 V / 255 V recovery margin.
 

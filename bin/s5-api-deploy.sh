@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zero-downtime deploy of s5-api (16 Nov 2026).
+# Zero-downtime deploy of s5-api.
 #
 #   s5-api-deploy.sh               build the image from the source, then hand over
 #   s5-api-deploy.sh --no-build    hand over to the image already built
@@ -22,10 +22,10 @@
 # changed. If it fails after, the previous copy is started again and takes
 # back over the same way.
 #
-# The safety checks are the restart rules (user, 4 Nov 2026): no night-review
-# pass running or due, a quiet disk, not 06:45-07:15 or 18:30-19:30, the API
-# not started in the last 60 min, no backup running. Override, only when the
-# user explicitly approves deploying now: S5_RESTART_APPROVED=1.
+# The safety checks: no night-review pass running or due, a quiet disk, not
+# 06:45-07:15 or 18:30-19:30, the API not started in the last 60 min, no
+# backup running. Override them with S5_RESTART_APPROVED=1, only when
+# deploying now has been explicitly approved.
 set -euo pipefail
 export TZ=Asia/Kuala_Lumpur
 
@@ -38,7 +38,7 @@ for f in "${COMPOSE_FILES[@]}"; do COMPOSE+=(-f "$f"); done
 IMAGE=${S5_DEPLOY_IMAGE:-s5_staging-s5-api}
 DB_CONTAINER=${S5_DEPLOY_DB_CONTAINER:-s5_staging-postgres-1}
 DOOR_URL=${S5_DEPLOY_DOOR_URL:-http://127.0.0.1:8181/api/health}
-# The throwaway rehearsal (scratchpad zdtest): its own project, no live checks.
+# A throwaway rehearsal: its own compose project, no live checks.
 REHEARSAL=${S5_DEPLOY_REHEARSAL:-0}
 WARM_LIMIT_S=900       # stand-in must be warm within 15 min
 TAKEOVER_LIMIT_S=120   # and take over within 2 min of the stop

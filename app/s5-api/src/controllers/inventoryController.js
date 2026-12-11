@@ -1368,11 +1368,11 @@ export async function listSelmosInventory(req, res, next) {
 
     const { SelmosNodeStatus } = await import('../models/index.js');
 
-    // Only the last sync time is shown here. This used to call
-    // getSelmosSyncStatus(), whose exact count of the 14 GB selmos_heartbeats
-    // history read ~5.4 GB of pages on every page load -- the page timed out
-    // at 30 s whenever the disk was busy, and slowed everything else while it
-    // ran -- to produce numbers this response never sent.
+    // Only the last sync time is shown here, not getSelmosSyncStatus(): its
+    // exact count of the 14 GB selmos_heartbeats history reads ~5.4 GB of
+    // pages -- on every page load the page timed out at 30 s whenever the disk
+    // was busy, and slowed everything else -- for numbers this response does
+    // not send.
     const [{ count: total, rows }, totalAll, latestSyncedAt, parlimensRaw, statusesRaw] =
       await Promise.all([
         SelmosNodeStatus.findAndCountAll({

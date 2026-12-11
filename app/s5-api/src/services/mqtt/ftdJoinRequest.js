@@ -1,8 +1,7 @@
 // s5-api/src/services/mqtt/ftdJoinRequest.js
 // Incoming: mainserver/node_otbr/{otbr_id}/ftd_join_request. Answers on
 // otbr/{otbr_id}/ftd_join_response with a new or reused PSKd.
-// Split out of services/mqttHandler.js on 8 Dec 2026, code unchanged (user:
-// "one file per message type"). mqttHandler.js subscribes and routes.
+// mqttHandler.js subscribes and routes.
 import { randomInt } from 'crypto';
 import mqtt from '../../config/mqtt.js';
 import Otbr from '../../models/OTBR.js';

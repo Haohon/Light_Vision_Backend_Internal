@@ -206,7 +206,7 @@ test('a newer reading brings its own power factor, not the cached one', () => {
   assert.equal(reported.power_factor, 0.628);
   assert.equal(reported.power_factor_source, 'canonical_reported_pf');
 
-  // A decision stored before decisions carried pf: derived from the copied
+  // A decision stored without pf: derived from the copied
   // values, and labelled so.
   const derived = cached9D7F();
   applyNewerReadingTelemetry(derived, state, { ...decision, pf: undefined }, at);
@@ -234,7 +234,7 @@ test('a reading our consumer reached late is dated by its arrival in Kafka', () 
 
 test('the overlay keeps every decision field the reading time is taken from', () => {
   // The slim decision the live overlay reads is cut to this list. A107, 19 Oct:
-  // as_of was missing from it, so the fix above never reached the map.
+  // with as_of missing from it, the arrival dating above never reached the map.
   for (const key of ['as_of', 'received_at', 'source_timestamp', 'data_source']) {
     assert.ok(RULE_STATE_OVERLAY_DECISION_KEYS.includes(key), key);
   }

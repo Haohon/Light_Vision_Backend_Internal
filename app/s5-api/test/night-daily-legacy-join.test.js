@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 
 /*
  * The night daily pass matches a node's legacy heartbeats by plain equality
- * on its keys (7 Dec 2026). One OR condition per (node, heartbeat) pair made
+ * on its keys. One OR condition per (node, heartbeat) pair makes
  * Postgres compare every node with every heartbeat of the night -- ~38k x
- * ~160k -- and each morning pass ran ~1 h 50 m; the equality join runs the
- * whole night in ~8 s and gave the same pairs (checked on 5-6 Dec).
+ * ~160k -- and a morning pass took ~1 h 50 m; the equality join runs the
+ * whole night in ~8 s and gives the same pairs (checked on 5-6 Dec).
  */
 const source = readFileSync(
   new URL('../src/services/nightOperationDailyService.js', import.meta.url),
@@ -49,6 +49,6 @@ test('the same keys as before: node_id and eui64, and a gateway lantern by its o
     keys,
     /CASE WHEN n\.node_class = 'node-otbr' THEN upper\(coalesce\(n\.otbr_id, ''\)\) END, true/,
   );
-  // A pair matched by two keys counts once, as the OR did.
+  // A pair matched by two keys counts once.
   assert.match(source, /WHERE NOT k\.on_otbr\s+UNION\s+SELECT/);
 });

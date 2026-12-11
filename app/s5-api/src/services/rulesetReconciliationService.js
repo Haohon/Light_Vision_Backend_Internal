@@ -1,15 +1,14 @@
 /*
  * Ruleset integrity: every fault in the system is the CURRENT rule engine's.
  *
- * User, 22 Oct 2026: "after we used the new one, don't make the cache or
- * memory of the old one stuck or blended with our new one; the new rules
- * engine shall always overlap them and be at the top". That day the system
- * held 3,520 faults judged by the retired V2 engine (SELMOS readings, silent
- * since 1 Oct), 92 more from V2 on gateway lanterns, 3,588 alerts still active
- * for lanterns nobody had heard in 48 h, and latches the workbook engine had
- * raised under rules since changed (6AA9's "won't switch off" from 13 W of
- * standby current). A rule change never revisited what the old rules had
- * latched; the next reading resumed from it.
+ * Nothing an older ruleset or engine judged may stay stuck or blended with
+ * the current engine's results: the current rules always win. On its own a
+ * rule change does not revisit what the old rules latched; the next reading
+ * resumes from it. On 22 Oct the system held 3,520 faults judged by the
+ * retired V2 engine (SELMOS readings, silent since 1 Oct), 92 more from V2 on
+ * gateway lanterns, 3,588 alerts still active for lanterns nobody had heard
+ * in 48 h, and latches raised under rules since changed (6AA9's "won't
+ * switch off" from 13 W of standby current).
  *
  * Every decision carries the ruleset fingerprint (streetlightRuleEngine.js
  * RULESET_VERSION, from the engine's own code and settings). A rule state that
@@ -193,7 +192,7 @@ export async function rebuildRuleState(
   { transaction, now = new Date(), write = true } = {},
 ) {
   // A copy: get({ plain: true }) hands back the row's own dataValues, which
-  // the update below overwrites (the first run reported "changed 0").
+  // the update below overwrites (without the copy it reports "changed 0").
   const previous = { ...stateRow.get({ plain: true }) };
   if (isCurrentRuleset(previous.rule_version)) return null;
   const nowMs = now.getTime();

@@ -71,7 +71,7 @@ test('the report type rides with the id: it decides the lifecycle row the lanter
   assert.equal(point.field_report_id, 8);
   assert.equal(point.field_report_type, 'accident');
   assert.equal(other.field_report_type, null);
-  // A report from before types existed is the operators' Project / construction.
+  // A report with no type is the operators' Project / construction.
   const [legacy] = applyFieldReportIndex(
     [{ node_id: 'A61C' }],
     buildOpenFieldReportIndex([{ ...openReport, problem_type: null }]),
@@ -148,8 +148,8 @@ test('out_of_service outranks a manual override', () => {
 });
 
 /*
-| Project / construction / accident run for a lifecycle period (user,
-| 2026-10-15). At its end the lantern stays out of service as it is and the
+| Project / construction / accident run for a lifecycle period.
+| At its end the lantern stays out of service as it is and the
 | operator is asked to extend it or decommission the lantern.
 */
 const DAY = 24 * 60 * 60 * 1000;
@@ -308,7 +308,7 @@ test('every Device faults and Site issues row can be reported by hand', async ()
     assert.ok(FIELD_REPORT_PROBLEM_TYPES.includes(type), type);
 });
 
-// "Newly installed" (user, 16 Nov 2026): "Faulty lantern replaced on
+// "Newly installed": "Faulty lantern replaced on
 // 8/11/2026 2:01am" is recorded closed as replaced at that time, so the
 // lantern is Newly Installed from then and stays in service.
 test('a newly installed record is saved closed, at the installation time', async () => {
@@ -358,7 +358,7 @@ test('an installation recorded that way makes the lantern Newly Installed from t
 });
 
 /*
- * The report's history (user, 23 Nov 2026: the Field Report timeline). The
+ * The report's history (the Field Report timeline). The
  * report row keeps only its latest lifecycle answer; each write also adds one
  * history line, built here and saved with the change.
  */

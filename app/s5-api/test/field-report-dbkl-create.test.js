@@ -9,7 +9,7 @@ import {
 import { requireAnyAccountPermission } from '../src/middleware/accountAccess.js';
 
 /*
- * User, 1 Dec 2026: the DBKL role can add a field report. Adding one -- with
+ * The DBKL role can add a field report. Adding one -- with
  * the photos of what was found -- is fieldreports.create; closing, reviewing
  * or hiding a report stays incidents.manage.
  */

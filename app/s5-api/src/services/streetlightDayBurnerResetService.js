@@ -28,10 +28,9 @@ export function isMalaysiaOperationWindow(value = new Date()) {
  *
  * Through the rule engine's own latches (closeRuleLatch), never over them:
  * only the R04 latch closes; every other open fault stands and the most urgent
- * becomes the primary, with its alert. Until 22 Oct this job wrote "no fault"
- * over the whole state, stamped the old V2 engine's version and left the
- * latches in place -- so the next reading could bring R04 back, and a fault
- * standing beside it was hidden.
+ * becomes the primary, with its alert. Writing "no fault" over the whole
+ * state and leaving the latches in place would let the next reading bring
+ * R04 back, and hide a fault standing beside it.
  */
 export async function resetActiveDayBurnersForOperationWindow({
   io = null,

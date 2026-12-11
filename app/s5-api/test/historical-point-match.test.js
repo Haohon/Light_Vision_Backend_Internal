@@ -8,9 +8,8 @@ import {
 } from '../src/services/historicalPointMatch.js';
 
 /*
- * 9 Dec 2026, user: "if i select the lantern fault filter at historical map
- * view, then i scroll fastly ... it is slow ... please optimize it and make
- * it fast and smooth with no wait". historical-area-state?points=1&match=...
+ * With a filter such as lantern fault picked on the Historical map, scrolling
+ * must stay fast. historical-area-state?points=1&match=...
  * sends only the lanterns of the picked rows instead of the whole city.
  */
 

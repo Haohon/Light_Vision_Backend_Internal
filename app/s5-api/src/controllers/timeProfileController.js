@@ -1,9 +1,9 @@
-// new s5-api/src/controllers/timeProfileController.js
+// s5-api/src/controllers/timeProfileController.js
 import fs from 'fs';
 import path from 'path';
 import { fn, col, where as sqlWhere } from 'sequelize';
 
-import Profile from '../models/Profile.js'; // legacy
+import Profile from '../models/Profile.js';
 import Device from '../models/Device.js';
 import Otbr from '../models/OTBR.js';
 import Schedule from '../models/Schedule.js';
@@ -32,7 +32,7 @@ import {
 const CONFIG_PATH = path.join(process.cwd(), 'src/config/config.json');
 const isTimeProfilePushDisabledError = (err) => err?.code === 'FTD_TIME_PROFILE_PUSH_DISABLED';
 
-// -------- Legacy Profile CRUD (optional) --------
+// -------- Profile CRUD (the `profiles` table, optional) --------
 export async function listProfiles(req, res, next) {
   try {
     const profiles = await Profile.findAll({ order: [['index', 'ASC']] });

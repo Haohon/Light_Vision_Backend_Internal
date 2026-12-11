@@ -1,13 +1,13 @@
 /*
- * Switch-on carry-over for S3 nodes (operators' rules, 2026-10-02).
+ * Switch-on carry-over for S3 nodes (the operators' rules).
  *
  * Rule 1 -- proof that the node is alive and has mains: its last message
  * before its switch-on is an E1 (Power Up), H1 (answering the gateway's poll)
  * or H2 (its own heartbeat), and all of these hold: it arrived in the hour
  * before the node's switch-on, mains was 206-260 V, the lamp was not on yet,
- * and the lantern has no active fault. H1/H2 were added the same day: many
- * nodes answer a poll after their 18:45 power-up, so the E1 was no longer their
- * latest message and the E1-only version skipped them -- 79 of 286 nodes on
+ * and the lantern has no active fault. H1/H2 count too: many nodes answer a
+ * poll after their 18:45 power-up, so the E1 is not their latest message, and
+ * E1 alone would skip them -- 79 of 286 nodes on
  * 1 Oct, 62 of which would have been shown ON, with no wrong ON on 30 Sep or
  * 1 Oct.
  *
@@ -19,8 +19,8 @@
  * nothing until an operator gives a group another time.
  *
  * Rule 3 -- a fault from the previous cycle needs nothing here: the rule engine
- * still holds it at any hour (a lamp fault clears only on a lit reading above
- * 20 W), and an active fault is never overridden.
+ * still holds it at any hour (a lamp fault clears only on a lit reading of
+ * 50 W or more), and an active fault is never overridden.
  *
  * Why: an S3 node boots when its feeder is energised just before dusk. On 1 Oct
  * 251 nodes powered up between 18:41 and 18:59, 242 of them with the lamp still
@@ -133,8 +133,8 @@ export function powerUpCarryCandidate({
     vrms > config.voltageHighMaxInclusive
   )
     return null;
-  // Already lit by its own reading (the engine's lamp band, engineLampBand.js;
-  // until 23 Oct the retired V2 engine's 10 W): nothing to carry.
+  // Already lit by its own reading (the engine's lamp band, engineLampBand.js):
+  // nothing to carry.
   if (power === null || isLitByPower(power)) return null;
 
   const at = readingMs(decision, state);
