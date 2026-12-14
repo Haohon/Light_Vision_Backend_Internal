@@ -1,0 +1,45 @@
+# The live compose project (s5_test): app/docker-compose.yml,
+# docker-compose.staging.yml, this file and the two files in overrides/ (see
+# HANDOVER.md). It began as a test copy beside an older setup, which is why it
+# has its own ports. It is the server that commands the lanterns: heartbeats
+# from the ingestion Kafka on 192.168.18.133, polls and commands through the
+# MQTT broker there.
+#   website  http://192.168.18.129:5180/v2/   (nginx site s5-test)
+#   API door 127.0.0.1:8182 · database 127.0.0.1:5435
+#   127.0.0.1:4100/4101 is the s5-v1-redirect container (302 to /v2/), so
+#   :5180/ and :5174/ open LightVision
+#   its own Kafka on 127.0.0.1:19093
+services:
+  s5-api:
+    # overrides/docker-compose.api-image.yml pins a tag; the deploy script
+    # chooses the image it hands over to.
+    image: s5_staging-s5-api:latest
+    pull_policy: never
+    environment:
+      SELMOS_SYNC_ENABLED: "false"
+      SELMOS_RAW_SWEEP_ENABLED: "false"
+      # This project commands the lanterns, so it pushes timetables to the
+      # gateways.
+      FTD_TIME_PROFILE_PUSH_ENABLED: "true"
+    volumes: !override
+      - /opt/s5/staging/app/s5-api/src/config/node_locations.json:/app/src/config/node_locations.json:ro
+      - /etc/mosquitto/certs/server.crt:/app/certs/server.crt:ro
+      - /opt/s5/staging/logs/s5-api-test:/app/logs
+  s5-api-door:
+    ports: !override
+      - "127.0.0.1:8182:8081"
+  s5-web:
+    profiles: ["v1"]
+    image: s5_staging-s5-web:latest
+    pull_policy: never
+    ports: !override
+      - "127.0.0.1:4101:4000"
+    volumes: !reset []
+  postgres:
+    ports: !override
+      - "127.0.0.1:5435:5432"
+  kafka:
+    ports: !override
+      - "127.0.0.1:19093:9092"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT_INTERNAL://s5-kafka:29092,PLAINTEXT_EXTERNAL://127.0.0.1:19093,CONTROLLER://kafka:9093"

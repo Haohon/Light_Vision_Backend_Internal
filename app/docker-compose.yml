@@ -37,9 +37,11 @@ services:
       # one of them was held as heartbeat_stale and never classified. See the
       # note on selmosStaleSeconds in streetlightRuleEngineV2.js.
       SL_V2_SELMOS_STALE_SECONDS: "10800"
-      # Every detector: 1 reading raises a fault, 1 clears it. A lamp fault
-      # is raised below 15 W and cleared only above 20 W; 15-20 W changes
-      # nothing (operators' rule). These match the code defaults.
+      # Every detector: 1 reading raises a fault, 1 clears it. The two power
+      # settings below are read only by streetlightRuleEngineV2.js and
+      # powerUpCarryOverService.js; the engine that judges lamp faults uses
+      # its own band (engineLampBand.js: lit from 21 W, a lantern fault clears
+      # from 50 W).
       SL_V2_CONFIRM_COUNT: "1"
       SL_V2_CLEAR_COUNT: "1"
       SL_V2_LANTERN_CLEAR_COUNT: "1"

@@ -2,10 +2,11 @@
 .env
 # Runtime output (7+ GB), never versioned.
 logs/
-# Local tool settings.
+# Local tool settings and notes, kept on this machine.
 .claude/
 .agents/
 .codex/
+CLAUDE.md
 
 # Database replication password file. Never versioned.
 .replication-password

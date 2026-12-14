@@ -1,192 +1,175 @@
 # Deployment and Operations
 
-**Baseline:** deployed staging working tree, verified 2026-07-23
+**Status:** describes the code and compose files as they are at handover.
 
-This page documents only artifacts visible in the inspected repositories and staging directory. Production topology, Nginx configuration, backup tooling, and service ownership were not available.
+The containers that ran live, the five compose files of the live project, and the step-by-step deploy are in the repository root [HANDOVER.md](../../HANDOVER.md). This page explains how those pieces work, and covers health, scheduled work, logs and troubleshooting.
 
-## Staging service map
+## Service map (compose files in git)
 
-| Service | Container port | Staging host binding | Exposure |
-|---|---:|---:|---|
-| `s5-api` | `8081` | loopback `8181` | Nginx/API proxy only |
-| `s5-web` V1 | `4000` | loopback `4100` | Nginx only |
-| PostgreSQL | `5432` | loopback `5434` | Host-local administration only |
-| Kafka internal listener | `29092` | none | Compose network |
-| Kafka external listener | `9092` | internal-LAN interface `9092` | Field/gateway network; plaintext |
-| V2 | Vite/deployment port `4200` | separate process/repository | Routed under `/v2/` according to staging comments |
-| Nginx | not defined here | public entry noted as `5174` | **Unverified** configuration |
-| MQTT | application-configured | broker not active in these Compose files | External or separately managed |
+| Service | Container port | Host binding (staging override) | Notes |
+|---|---:|---|---|
+| `s5-api` | `8081` | none | Only reached through the front door, so a second copy can run beside it |
+| `s5-api-door` | `8081` | `127.0.0.1:8181` | Front door (`door/door.mjs`) |
+| PostgreSQL | `5432` | `127.0.0.1:5434` | Host-local administration only |
+| Kafka (S5's own) | `29092` internal, `9092` external | LAN address, port `9092` | Plaintext; alias `s5-kafka` |
+| `s5-web` (V1) | `4000` | `127.0.0.1:4100` | Retired; starts only with `--profile v1`; source not in git |
 
-Exact host addresses are intentionally omitted. The staging override contains environment-specific bindings; do not copy them to another environment.
+The live project (`s5_test`) adds `docker-compose.test.yml`, which moves these to other loopback ports (door `127.0.0.1:8182`, database `127.0.0.1:5435`). See HANDOVER.md.
+
+The API container joins the external network `lightvision-net`, created by the ingestion stack, and reads its Kafka from there (`KAFKA_INGESTION_BROKER`).
+
+nginx is the public entry. Its configuration is not in this repository. On the server, the site on port `5174` sends `/v2/` to the website (`127.0.0.1:4200`), `/api/` and `/socket.io/` to `127.0.0.1:8181`, and `/` to a small redirect container that points to `/v2/`.
 
 ## Compose layering
 
-The deployment combines:
+1. `app/docker-compose.yml`: builds `s5-api`, defines PostgreSQL and Kafka, sets the API's base environment.
+2. `docker-compose.staging.yml`: removes the API's host port, adds the front door, mounts logs and the MQTT broker certificate, sets the server's MQTT, SELMOS and Kafka settings, and keeps `s5-web` behind a profile.
+3. The live project adds three more files (see HANDOVER.md). `overrides/docker-compose.api-image.yml` pins an image tag; deploys started API copies by hand, so the running container can differ from what the files say. Check `docker inspect` on the live container when in doubt.
 
-1. `app/docker-compose.yml`: builds API/V1 and defines PostgreSQL and Kafka.
-2. `/opt/s5/staging/docker-compose.staging.yml`: binds loopback ports, mounts API logs, provides staging integration settings, and overrides Kafka advertising.
-
-Render and validate the merged model without printing secrets:
+Render the merged model without printing secrets:
 
 ```bash
 cd /opt/s5/staging
-docker compose \
-  -f app/docker-compose.yml \
-  -f docker-compose.staging.yml \
-  config --quiet
+docker compose -f app/docker-compose.yml -f docker-compose.staging.yml config --quiet
 ```
 
-Inspect status and service names:
+## Zero-downtime deploys
 
-```bash
-docker compose \
-  -f app/docker-compose.yml \
-  -f docker-compose.staging.yml \
-  ps
-```
+Never `docker restart`, `docker compose up` or recreate the API to ship a change. A cold start empties every cache and the rebuild loads the disk heavily. The API is built to hand over from one running copy to another.
 
-`docker-compose.v2.yml` is not the deployed topology. It references Redis, administration UIs, a backend database initialization file, and a frontend build arrangement that do not match the current source layout.
+**The lead.** Only one API copy serves. It holds a Postgres advisory lock on its own connection, named `s5-api-lead` (`src/runtime/leadership.js`). A copy that crashes loses the lock at once. If the lock connection fails at start, the copy runs alone without the lock.
 
-## Deployment checks
+**The stand-in.** A copy that starts while another holds the lead does not listen and runs no background work. Its connection is named `s5-api-standby`. It warms its caches one at a time, each once the disk is under 50% busy (`src/runtime/standIn.js`), logs `[lead] warm; waiting`, and waits for the lock.
 
-Before a deployment:
+**The ordered stop** (`src/runtime/shutdown.js`, steps registered in `server.js`) on `SIGTERM`:
 
-1. Record the exact main-repository and V2 revisions plus any intentional working-tree changes.
-2. Confirm required environment variables without printing secret values.
-3. Render the merged Compose configuration with `config --quiet`.
-4. Confirm database backup and migration recovery procedures with the environment owner.
-5. Run API tests and the V2 lint/build checks.
-6. Review migrations that have not been applied to the target database.
-7. Confirm V2 `base: '/v2/'`, API proxying, Socket.IO upgrade proxying, and allowed origins.
+1. Stop cron jobs, Kafka consumers and MQTT.
+2. Save caches to the database (`cacheSnapshotService`).
+3. Release the lock.
+4. If a stand-in was waiting, wait up to 20 s for it to take the lock.
+5. Close the listener and browser sockets (they reconnect to the new copy), and let running requests finish.
 
-After a deployment:
+The compose file runs `node src/server.js` directly with `init: true` and `stop_grace_period: 90s`, so Node itself gets the signal and has time to finish.
 
-```bash
-curl --fail --silent http://127.0.0.1:8181/api/health
-```
+**The front door** (`door/door.mjs`) is a byte-for-byte TCP relay. Docker DNS gives it one address per running `s5-api` container; it connects to whichever accepts (only the lead listens). When none accepts it holds the connection for up to `DOOR_HOLD_MS` (30 s) and retries. It never sends bytes to a copy before that copy has accepted, so a request is never run twice. Settings: `DOOR_PORT`, `DOOR_BACKEND_HOST`, `DOOR_BACKEND_PORT`, `DOOR_HOLD_MS`.
 
-Then verify:
+**The deploy script** `bin/s5-api-deploy.sh` does the whole handover:
 
-- V1 and V2 static assets load through Nginx.
-- an API request returns JSON rather than an HTML fallback;
-- Socket.IO connects and receives one known backend event;
-- PostgreSQL, MQTT, Kafka, and SELMOS startup messages have expected outcomes;
-- scheduled jobs have not been unintentionally disabled;
-- no migration or model-sync errors appear in the error log.
+- `s5-api-deploy.sh` builds the image, then hands over; `--no-build` hands over to the image already built; `--image REF` hands over to an earlier image (rollback); `--check` runs only the safety checks.
+- Safety checks: exactly one API copy, holding the lead; up at least 60 minutes; disk under 50% busy and load not too high; no night pass running or due; not 06:45-07:15 or 18:30-19:30; no backup running. `S5_RESTART_APPROVED=1` overrides them.
+- It tags the running image `before-<date>` for rollback, starts a stand-in with `docker compose up --scale s5-api=2`, waits up to 15 minutes for it to be warm, stops the old copy with `docker stop -t 90`, and checks `/api/health` through the door for `"role":"lead"`. If the stand-in fails, it is removed; if health fails after the handover, the old copy is started again and takes back over.
+- Its defaults name the older `s5_staging` project. Run it through `overrides/deploy-s5-test.sh`, which sets `S5_DEPLOY_PROJECT`, `S5_DEPLOY_DB_CONTAINER`, `S5_DEPLOY_DOOR_URL`, `S5_DEPLOY_IMAGE` and `S5_DEPLOY_COMPOSE_FILES` for the live project.
 
-Starting, rebuilding, restarting, or applying migrations changes shared staging state and must follow the team's deployment authorization process.
-
-## Startup order
-
-Compose waits for PostgreSQL and Kafka health before starting `s5-api`. Application startup then:
-
-1. authenticates PostgreSQL;
-2. runs `sequelize.sync({})`;
-3. creates the HTTP and Socket.IO server;
-4. listens on `PORT`;
-5. initializes Kafka and MQTT;
-6. starts scheduled jobs unless disabled.
-
-An initial database authentication failure exits the process from `connectDB()`, despite a surrounding log message that suggests degraded API startup is possible.
+The image is built by `app/s5-api/Dockerfile` (`FROM node:18`, `npm install`). No lock file is committed, so a fresh build can pick newer library versions than the running image.
 
 ## Health and availability
 
-`GET /api/health` calls `sequelize.authenticate()` for every request.
+`GET /api/health` checks the database on every call and returns the copy's lead state (`lead.role`: `lead`, `standby`, `solo`, `stepping-down` or `lost`), the host name, rule-engine counters and report-queue counters.
 
-| Result | Interpretation |
+| Result | Meaning |
 |---|---|
-| HTTP `200`, `ok: true`, `db: true` | API listener and database authentication are available |
-| HTTP `503`, `ok: false`, `db: false` | Listener is available but database check failed |
-| Connection refused/timeout | API is not listening, routing is wrong, or host access is blocked |
+| `200`, `ok: true`, `db: true` | API and database reachable |
+| `503`, `ok: false`, `db: false` | API listening, database check failed |
+| Connection held, then refused | No copy holds the lead (the door held the request for 30 s) |
 
-The health endpoint does not check MQTT, Kafka, SELMOS, scheduled jobs, disk space, or V1/V2 health.
+It does not check MQTT, Kafka, SELMOS, scheduled jobs or disk space.
 
 ## Scheduled work
 
-All application schedule handling uses Kuala Lumpur local time.
+All schedules run in Malaysia time and only on the copy that holds the lead. `DEV_DISABLE_SCHEDULE_JOBS=true` turns all of them off.
 
-| Schedule | Default | Purpose |
+| Job | When | What |
 |---|---|---|
-| Heartbeat polling | `*/15 * * * *` | Poll each OTBR self heartbeat, then all bound FTDs |
-| Time-profile processing | `0 * * * * *` | Process due durable jobs and legacy schedules at second 0 |
-| Active-profile processing | `10 * * * * *` | Process due activation jobs and legacy schedules at second 10 |
-| Night-operation daily | `5 7 * * *` | Generate prior-night daily analytics at 07:05 |
-| SELMOS synchronization | `SELMOS_SYNC_CRON`, staging default `*/15 * * * *` | Pull and persist external status data |
+| Heartbeat poll | `*/15 * * * *` | Ask each gateway for its own heartbeat, wait 500 ms, then ask it to poll all its FTDs |
+| Time-profile jobs | second 0 of every minute | Send due profile jobs and older schedule rows |
+| Active-profile jobs | second 10 of every minute | Send due activation jobs and older schedule rows |
+| Night results, first pass | 07:05 | Write `night_operation_lantern_daily` for the night that just ended |
+| Night results, second pass | `NIGHT_DAILY_CONSOLIDATION_CRON` (default 09:20) | Rewrite the same night after late readings arrive |
+| Night results, catch-up | 1 minute after start | Re-run today's night if it is missing or half-written |
+| SELMOS status sync | `SELMOS_SYNC_CRON` | Only when SELMOS ingest is on and configured |
+| SELMOS raw sweep | `SELMOS_RAW_SWEEP_CRON` (default every minute) | Same condition |
+| Blackout check | every minute | Update and close blackout groups; resolve stale ones |
+| Day-burner reset | 18:00 and at start | Clear day-burner faults when the night window opens |
+| Live map warm-up | `ANALYTICS_OVERVIEW_WARM_CRON` (default every minute) | Keep the overview cache warm |
+| Node adoption | every 10 min (`CANONICAL_NODE_ADOPT_INTERVAL_MS`) | Give Kafka-heard nodes a `devices` row (see CANONICAL_HEARTBEAT_FLOW.md) |
+| Maintenance tickets | every 2 min (`MAINTENANCE_SYNC_INTERVAL_MS`) | Open, resolve and reopen automatic tickets from rule states |
+| Lantern state | lit cycle start and end | Update each lantern's operating state |
+| Ruleset check | at start, then every 30 min | Rebuild rule states raised by an older ruleset |
+| Rule gate watchdog | every 10 min | Flag on-time readings the rule engine held back |
+| Cache snapshots | every 10 min and at stop | Save caches so the next copy starts warm |
+| Historical store | quiet times, from an hour after start | Keep the last 30 nights ready |
 
-`DEV_DISABLE_SCHEDULE_JOBS=true` disables all scheduler startup from `server.js`, including SELMOS sync and night-daily generation.
+`node-cron` can skip a run when the process is busy. The night catch-up covers a missed pass after a restart only. A night can be re-run with `POST /api/analytics/night-operation-daily/generate` (needs `reports.export`).
 
 ## Logging
 
-The API installs a Pino-backed console bridge. It writes JSON lines to stdout and daily files:
+`src/config/logger.js` sends console output through Pino as JSON lines to stdout and to daily files in `LOG_DIR` (default `logs/` under the working directory):
 
 - `combined-YYYY-MM-DD.log`
 - `info-YYYY-MM-DD.log`
 - `warn-YYYY-MM-DD.log`
 - `error-YYYY-MM-DD.log`
 
-Staging mounts `/app/logs` at `/opt/s5/staging/logs/s5-api`. The logger rotates by Kuala Lumpur calendar date when the next message is written. No retention, compression, or disk-quota mechanism is defined in the repository.
+The staging override mounts `/app/logs` at `/opt/s5/staging/logs/s5-api`; the live project's extra file mounts `/opt/s5/staging/logs/s5-api-test` instead. Files roll over by Malaysia date. Nothing in the repository deletes or compresses old files.
 
-Request logging redacts authorization, cookies, and `x-api-key` headers. Messaging/controller logs may still contain operational payloads and device identifiers. Restrict log access and do not paste raw entries into issues or documentation.
+Request lines (Morgan) show method, path, status, size, time and the `x-real-ip` header. Pino redacts authorization, cookie and `x-api-key` headers, but message handlers log payloads and device identifiers. Restrict access to the logs.
 
 Useful searches:
 
 ```bash
-rg '\[startup\]|Database|Sequelize' logs/s5-api/error-YYYY-MM-DD.log
-rg '\[MQTT\]|\[Kafka\]' logs/s5-api/warn-YYYY-MM-DD.log
-rg '\[SCHEDULE\]|\[ACTIVE-SCHEDULE\]|\[selmos-sync\]' logs/s5-api/info-YYYY-MM-DD.log
+grep -E '\[startup\]|Database' error-YYYY-MM-DD.log
+grep -E '\[lead\]|\[stand-in\]|\[stop\]' combined-YYYY-MM-DD.log
+grep -E '\[canonical-heartbeat\]|\[MQTT\]|\[Kafka\]' combined-YYYY-MM-DD.log
+grep -E '\[night-daily\]|\[selmos-sync\]|\[maintenance-sync\]' info-YYYY-MM-DD.log
 ```
 
 ## Troubleshooting
 
-### API repeatedly exits
+### API exits at start
 
-1. Check PostgreSQL container health.
-2. Verify `DB_HOST`, `DB_PORT`, `DB_NAME`, and that credentials are present without printing them.
-3. Check for migration/model mismatches around `sequelize.sync({})`.
-4. Inspect the current error log.
+1. Check PostgreSQL health.
+2. Check `DB_HOST`, `DB_PORT`, `DB_NAME` and that `DB_PASS` is set, without printing it.
+3. Look for schema errors around `sequelize.sync({})` and the startup DDL in the error log.
 
-### V2 returns “API route is unavailable”
+### A new copy never takes over
 
-The V2 client raises this when it receives HTML rather than JSON.
+Look for `[lead]` lines in both copies' logs. The running copy must hold the lock (`select application_name from pg_stat_activity where application_name like 's5-api-%'`). A stand-in that logs `this copy holds the lead` at start means the old copy did not hold it.
 
-1. Confirm `VITE_API_BASE` is `/api` or the intended API origin.
-2. Confirm the Vite/Nginx proxy sends `/api` to `s5-api` rather than the SPA fallback.
-3. Check the route against [Interfaces](interfaces.md); simulation and historical issue-map calls are known gaps.
+### The website says an API route is unavailable
 
-### Realtime connection fails
+LightVision raises this when it gets HTML instead of JSON.
 
-1. Check browser Socket.IO connection errors.
-2. Verify `/socket.io` WebSocket upgrades are proxied.
-3. Verify the origin is in both Express and Socket.IO allowlists.
-4. Confirm the client is listening for an event the server actually emits.
+1. Check that nginx sends `/api/` to the door, not to the website.
+2. Check the route exists in [Interfaces](interfaces.md); removed routes now return `404`.
+
+### Live updates do not arrive
+
+1. Check the browser's Socket.IO connection and that nginx passes WebSocket upgrades on `/socket.io/`.
+2. Check the origin is in the allowlist in `server.js`.
+3. Check the client listens for an event the server sends ([Socket.IO](interfaces.md#socketio)).
+
+### Lanterns stop updating
+
+1. Check the per-minute `[canonical-heartbeat] 60s:` line. No line means no messages; `falling behind` means the consumer is lagging.
+2. Check the consumer group lag on the ingestion broker (see CANONICAL_HEARTBEAT_FLOW.md).
+3. SELMOS lanterns do not update while `SELMOS_INGEST_ENABLED=false`, except through the heartbeat simulator.
 
 ### MQTT commands publish but lights do not change
 
-1. Treat the HTTP response as publication acknowledgement only.
-2. Check the selected device-to-OTBR binding.
-3. Check broker connectivity and the gateway subscription.
-4. Confirm command topic and gateway type (Node-OTBR versus R5).
-5. Inspect later heartbeat telemetry for actual-state confirmation.
+The HTTP answer only confirms publication. Check the device-to-gateway binding, the broker connection (`[MQTT]` lines), the gateway's subscription, and later readings.
 
-### Heartbeats are rejected as unknown
+### Heartbeats rejected as unknown
 
-Check EUI-64 normalization, topic/payload identity agreement, registered device presence, and whether `Device.otbr_id` matches the topic parent. The handler intentionally rejects mismatched identities.
+The MQTT handler rejects a heartbeat when the EUI-64 has no `devices` row or when `devices.otbr_id` does not match the gateway in the topic. Check normalization and the binding.
 
-### SELMOS data is stale
+## Backup, recovery and monitoring
 
-Check that the integration is configured, `SELMOS_SYNC_ENABLED` is not false, schedule jobs are enabled, the cron expression validates, and upstream requests succeed. Use `/api/selmos/sync/status`; trigger `POST /api/selmos/sync` only with authorization because it changes stored state.
-
-## Backup, recovery, and monitoring
-
-No verified database backup/restore scripts, Kafka recovery procedure, log retention policy, metrics exporter, alerting integration, or production runbook exists in the inspected repositories. These are operational gaps, not implicit Compose features. Do not apply schema changes or destructive container/volume operations until the environment owner confirms recovery capability.
+The repository has no database backup or restore scripts, log retention, metrics exporter or alerting. The deploy script only checks that a backup script at `/opt/s5/backups/bin/s5-backup.sh` is not running; that script is not in the repository. Confirm a working backup before changing the schema or removing volumes.
 
 ## Security notes
 
-- Never expose PostgreSQL or the API directly to an untrusted network.
-- The included Mosquitto configuration permits anonymous connections.
-- Kafka uses plaintext listeners and a single broker.
-- The API has no active authentication/authorization middleware.
-- Staging permits insecure HTTP OTA downloads through an explicit development flag.
-- Several origins and network bindings are hardcoded.
-
-These controls require remediation before treating the topology as internet-facing or multi-tenant.
+- Keep PostgreSQL, the door and the API off untrusted networks.
+- Most reads need no sign-in, and anyone can register a `viewer` account.
+- The MQTT client sends no credentials; the included Mosquitto config allows anonymous clients.
+- Kafka uses plaintext listeners and one broker.
+- Origins and network bindings are written into `server.js` and the compose files.

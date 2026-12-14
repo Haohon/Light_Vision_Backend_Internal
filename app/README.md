@@ -1,94 +1,55 @@
-# S5 Smart Streetlighting System
+# S5 Smart Streetlighting API
 
-S5 is a distributed streetlighting management system. It receives telemetry from field nodes through OTBR gateways, stores operational state in PostgreSQL, exposes HTTP and Socket.IO interfaces, and sends commissioning, lighting, profile, heartbeat, and OTA commands back through MQTT.
+S5 is the backend of the LightVision street-lighting dashboard. It reads gateway readings from Kafka (and MQTT), classifies every lantern with a rule engine, stores the results in PostgreSQL, serves REST and Socket.IO to the website, and sends polls and lighting timetables to OTBR gateways over MQTT.
 
-This repository contains the backend API, the legacy V1 web client, database migrations, and the base Docker Compose environment. The primary React/Vite V2 frontend is maintained separately and connects to the same API.
+This folder holds the API (`s5-api/`), its migrations, the base Docker Compose file and the technical handbook. The website, LightVision, is a separate repository (my-react-project). The old V1 website is retired.
 
-> Documentation baseline: deployed staging working tree verified on 2026-07-23. See the [technical gap register](docs/gap-register.md) before treating optional or legacy components as supported.
+For the handover (how the system ran, how to deploy without downtime, loose ends), start with the repository root [README.md](../README.md) and [HANDOVER.md](../HANDOVER.md).
 
 ## System at a glance
 
 ```mermaid
 flowchart LR
-    V2[React/Vite V2\nprimary client] -->|REST + Socket.IO| API[Express API\ns5-api]
-    V1[Vanilla JS V1\nlegacy client] -->|REST + Socket.IO| API
+    WEB[LightVision website\n/v2/, separate repo] -->|REST + Socket.IO via nginx| API[s5-api\nExpress + Socket.IO]
     API <--> DB[(PostgreSQL)]
+    INGK[Ingestion Kafka\nanother team's stack] -->|canonical heartbeats| API
     API <--> MQTT[MQTT broker]
-    API <--> KAFKA[Kafka]
-    API <--> SELMOS[SELMOS REST service]
-    MQTT <--> OTBR[Node-OTBR / R5 OTBR]
-    OTBR <--> FTD[Thread FTD lighting nodes]
+    S5K[S5 Kafka\nolder topics] --> API
+    API -. switched off .-> SELMOS[SELMOS REST]
+    MQTT <--> OTBR[OTBR gateways]
+    OTBR <--> FTD[Thread FTD nodes]
 ```
 
-| Component | Current implementation |
+| Component | Implementation |
 |---|---|
-| Primary frontend | React 18, Vite 5, TanStack Query, Zustand, Mapbox/Deck.gl, Recharts |
-| Legacy frontend | Static HTML/JavaScript served by Express |
-| Backend | Node.js 18 container, Express 4, Socket.IO 4 |
-| Persistence | PostgreSQL 16 with Sequelize 6 and migrations |
-| Field messaging | MQTT 5 client; OTBR-to-FTD delivery uses the gateway implementation |
-| Event ingestion | KafkaJS consumer for four compatibility topics |
-| Deployment | Docker Compose plus a staging override; Nginx is the public entry point |
-
-## Repositories and deployed paths
-
-| Area | Repository/path in the inspected environment |
-|---|---|
-| API, V1, migrations, base Compose | `/opt/s5/source/s5_main_server` |
-| Staging link to the main repository | `/opt/s5/staging/app` |
-| React/Vite V2 | `/opt/s5/my-react-project` |
-| Staging Compose override and API logs | `/opt/s5/staging` |
-
-V2 is served separately under `/v2/`. Do not copy its build output into `s5-web`; that directory is the V1 application.
+| Website | LightVision: React 18, Vite 5, TanStack Query, Zustand, Mapbox GL (separate repository) |
+| API | Node.js 18, Express 4, Socket.IO 4, JWT cookie sessions |
+| Persistence | PostgreSQL 16, Sequelize 6, migrations |
+| Messaging | KafkaJS (live readings and older topics), MQTT.js (gateway commands) |
+| Deployment | Docker Compose with a server override; a front door for zero-downtime handover; nginx in front |
 
 ## Quick start
 
-Install dependencies for direct process development:
-
 ```bash
-# Main repository
+cd s5-api
 npm install
-cd s5-api && npm install
-
-# Separate V2 repository
-cd /path/to/my-react-project
-npm install
-cp .env.example .env.local
+npm run dev        # or: npm start
 ```
 
-Configure the API environment as described in the [developer guide](docs/developer-guide.md). Then run the processes in separate terminals:
+Set the environment first (see the [developer guide](docs/developer-guide.md)). A local run connects to whatever database and brokers its environment names; set `DEV_DISABLE_SCHEDULE_JOBS=true` and `DEV_DISABLE_MQTT_PUBLISH=true` to keep it quiet.
+
+There is no ready-made local compose setup (GAP-04 in the [gap register](docs/gap-register.md)). Never restart or recreate the live API to ship a change; see [deployment and operations](docs/deployment-operations.md).
+
+## Checks
 
 ```bash
-# API from the main repository
-npm run dev:api
-
-# Legacy V1, only when compatibility work is required
-npm run dev:web
-
-# Primary V2 from its separate repository
-npm run dev
-```
-
-V2 defaults to port `4200`. Its example configuration proxies `/api` and `/socket.io` to the staging API on loopback port `8181`. The API port is controlled by `PORT`; the container configuration uses `8081` internally.
-
-The checked-in Compose files do not currently provide a single portable local-development command. Use [deployment and operations](docs/deployment-operations.md) for the verified staging composition and see GAP-04 in the [technical gap register](docs/gap-register.md).
-
-## Verification commands
-
-```bash
-# Backend tests
 cd s5-api
 npm test
-
-# V2 checks, from the separate V2 repository
 npm run lint
-npm run build
-
-# API health after startup
-curl http://localhost:8181/api/health
+npm run format:check
 ```
 
-The V2 production build succeeds for the documented baseline. The current V2 lint command reports pre-existing errors and warnings; see GAP-17 in the [technical gap register](docs/gap-register.md).
+GitHub Actions runs the same checks on every push. On the server, run tests in a throwaway container, never in the running API (HANDOVER.md has the command).
 
 ## Technical handbook
 
@@ -97,19 +58,18 @@ The V2 production build succeeds for the documented baseline. The current V2 lin
 - [Developer guide](docs/developer-guide.md)
 - [Domain model](docs/domain-model.md)
 - [Interfaces](docs/interfaces.md)
-- [Technical workflows](docs/workflows.md)
+- [Workflows](docs/workflows.md)
 - [Deployment and operations](docs/deployment-operations.md)
-- [Technical gap register](docs/gap-register.md)
+- [Gap register](docs/gap-register.md)
+- [Canonical heartbeat flow](s5-api/CANONICAL_HEARTBEAT_FLOW.md)
+- [Street-light rule engine](s5-api/STREETLIGHT_RULE_ENGINE_V2.md)
 
-## Source-of-truth order
+## When sources disagree
 
-When artifacts disagree, use this order:
-
-1. Active server mounts and startup code.
-2. Active controllers, services, and frontend consumers.
-3. Sequelize models and applied migrations.
-4. Deployment configuration for the target environment.
+1. The running container (`docker inspect`) and the code it runs.
+2. `src/server.js` and the controllers and services it starts.
+3. Sequelize models and the live database schema.
+4. Compose files and deployment scripts.
 5. This handbook.
-6. Historical comments and superseded documents.
 
-Do not commit credentials, tokens, public addresses, production device identifiers, or raw device telemetry to documentation or examples.
+Do not commit credentials, tokens, public addresses, production device identifiers or raw telemetry.

@@ -1,224 +1,182 @@
 # Technical Workflows
 
-**Baseline:** deployed staging working tree, verified 2026-07-23
+**Status:** describes the code as it is at handover.
 
-Identifiers and payloads in these diagrams are placeholders. For exact routes, topics, and event names, see [Interfaces](interfaces.md).
+Identifiers and payloads here are placeholders. For exact routes, topics and event names, see [Interfaces](interfaces.md). Commissioning, OTA rollout and manual lamp control no longer have HTTP routes; see [Removed features](interfaces.md#removed-features).
 
-## FTD heartbeat ingestion
+## Live readings from the ingestion Kafka
+
+This is the main path for live readings. Gateways publish to the ingestion stack's MQTT broker; its normalizer writes canonical heartbeats to Kafka; the API reads them.
 
 ```mermaid
 sequenceDiagram
-    participant FTD as Thread FTD
-    participant OTBR as Parent OTBR
+    participant GW as Gateway
+    participant ING as Ingestion stack (MQTT, normalizer)
+    participant K as Ingestion Kafka
+    participant API as canonicalHeartbeatConsumer
+    participant ENG as Rule engine
+    participant DB as PostgreSQL
+    participant UI as Socket.IO clients
+
+    GW->>ING: heartbeat
+    ING->>K: s5.telemetry.heartbeat.v1
+    K->>API: message (keyed by node)
+    API->>API: normalize, rebuild device timestamp
+    alt node-ftd / node-zigbee
+        API->>ENG: classify reading
+        ENG->>DB: observation, rule state, events, lantern state, alerts
+        ENG-->>UI: streetlight:classification-update (only on change)
+        API->>DB: power loss and blackout grouping
+        opt node has a devices row
+            API->>DB: heartbeats + latest_heartbeats
+            API-->>UI: heartbeat
+        end
+        API-->>UI: lantern:kafka-heartbeat
+    else node-otbr
+        API->>DB: otbrs row (dataset.last_self_heartbeat)
+        API-->>UI: otbr_self_heartbeat_update
+    end
+```
+
+Details, including the time-zone handling and node adoption, are in [CANONICAL_HEARTBEAT_FLOW.md](../s5-api/CANONICAL_HEARTBEAT_FLOW.md).
+
+## FTD heartbeat over MQTT
+
+```mermaid
+sequenceDiagram
+    participant OTBR as Parent gateway
     participant MQTT as MQTT broker
     participant API as mqttHandler
     participant DB as PostgreSQL
-    participant Classifier as Fault/blackout services
+    participant ENG as Rule engine
     participant UI as Socket.IO clients
 
-    FTD->>OTBR: heartbeat telemetry
     OTBR->>MQTT: mainserver/node_ftd/<otbr>/snode/heartbeat/<eui64>
-    MQTT->>API: subscribed message
-    API->>API: parse payload and normalize EUI-64
-    API->>DB: verify Device and parent OTBR binding
-    alt identity and parent binding valid
-        API->>DB: append heartbeat history
-        API->>DB: upsert latest_heartbeats
-        API->>Classifier: evaluate expected vs actual state
-        Classifier->>DB: update fault/power-loss/blackout state
-        Classifier-->>UI: alert/event updates when state changes
-        API-->>UI: heartbeat and snode_heartbeat_update
-    else invalid or unbound
+    MQTT->>API: message
+    API->>API: parse payload, normalize EUI-64
+    API->>DB: find Device and check its otbr_id matches the topic
+    alt known and bound to this gateway
+        API->>ENG: classify reading
+        API->>DB: power loss, heartbeat history, latest_heartbeats
+        API-->>UI: heartbeat, snode_heartbeat_update
+    else unknown, unbound or bound elsewhere
         API-->>UI: unknown_snode_heartbeat
     end
 ```
 
-The Node-OTBR self-heartbeat path is similar but uses `mainserver/node_otbr/<otbr>/heartbeat/<eui64>` and updates the OTBR record before emitting `otbr_self_heartbeat_update`.
+The Node-OTBR self heartbeat uses `mainserver/node_otbr/<otbr>/heartbeat/<eui64>`, updates the `otbrs` row and emits `otbr_self_heartbeat_update`. Tilt alarms follow the same binding check and create, update or resolve a `device_alerts` row.
+
+A Node-OTBR may send `mainserver/node_otbr/<otbr>/ftd_join_request`. The server checks the FTD, generates or reuses a PSKd, records the decision and publishes `otbr/<otbr>/ftd_join_response`.
 
 ## Scheduled heartbeat polling
 
 ```mermaid
 sequenceDiagram
-    participant Cron as node-cron
+    participant Cron as node-cron (lead copy only)
     participant DB as PostgreSQL
     participant API as MQTT publisher
-    participant OTBR as Each OTBR
-    participant FTD as Bound FTDs
+    participant OTBR as Each gateway
+    participant FTD as Its FTDs
 
-    Cron->>DB: list OTBR records every 15 minutes
-    loop each OTBR
-        Cron->>API: publishOtbrHeartbeatPoll
+    Cron->>DB: list gateways every 15 minutes
+    loop each gateway
         API->>OTBR: otbr/<id>/poll_heartbeat
     end
     Cron->>Cron: wait 500 ms
-    loop each OTBR
-        Cron->>API: publishFtdHeartbeatPollAll
+    loop each gateway
         API->>OTBR: otbr/<id>/poll_ftd_all
-        OTBR->>FTD: fan out heartbeat poll
+        OTBR->>FTD: poll each FTD
     end
 ```
 
-This work is disabled when `DEV_DISABLE_SCHEDULE_JOBS=true`.
-
-## Manual lamp control
-
-```mermaid
-sequenceDiagram
-    participant UI as V1 or V2
-    participant API as POST /api/lamp_control/send
-    participant DB as PostgreSQL
-    participant MQTT as MQTT broker
-    participant OTBR as OTBR gateway
-    participant FTD as Thread FTD
-
-    UI->>API: target type/value, command, optional dim
-    API->>API: validate target and command
-    alt node_id or eui64
-        API->>DB: resolve Device and otbr_id
-    else group_id
-        API->>DB: resolve devices and group by otbr_id
-    end
-    API->>DB: persist expected lantern state
-    loop each affected gateway
-        API->>MQTT: otbr/<otbr-id>/lamp_control
-        MQTT->>OTBR: command with resolved targets
-        OTBR->>FTD: gateway-specific Thread/CoAP delivery
-    end
-    API-->>UI: publication summary
-    FTD-->>API: later heartbeat confirms actual state
-```
-
-The HTTP success response confirms publication, not physical execution. Actual state is inferred from subsequent telemetry.
-
-## Commissioning
-
-```mermaid
-sequenceDiagram
-    participant UI as Client
-    participant API as Commissioning controller
-    participant DB as PostgreSQL
-    participant MQTT as MQTT broker
-    participant GW as Selected OTBR
-    participant UI2 as Socket.IO clients
-
-    UI->>API: POST /api/commissioning/send
-    API->>DB: validate OTBR and candidate EUI-64s
-    API->>DB: create commission log
-    alt NODE_OTBR
-        API->>MQTT: otbr/<id>/commission (batch)
-    else R5_OTBR
-        loop each device
-            API->>MQTT: otbr/<id>/register_ftd
-        end
-    end
-    MQTT->>GW: commission/register command
-    GW-->>MQTT: commission status or FTD response
-    MQTT-->>API: subscribed result
-    API->>DB: update device/log status
-    API-->>UI2: commission_status_update or ftd_registration_response
-```
-
-Node-OTBR may also publish `ftd_join_request`; the server validates the request, resolves or generates a PSKd according to configuration, persists decision metadata, and publishes `ftd_join_response`.
+Disabled when `DEV_DISABLE_SCHEDULE_JOBS=true`.
 
 ## Time-profile delivery and activation
 
 ```mermaid
 sequenceDiagram
     participant UI as Client
-    participant API as Time-profile routes
+    participant API as /api/time_profile
     participant DB as PostgreSQL
     participant Cron as Scheduler
     participant MQTT as MQTT broker
-    participant OTBR as Target OTBR
+    participant OTBR as Target gateway
 
-    UI->>API: create durable job or send smart command
+    UI->>API: create a job or send now
     API->>DB: resolve lantern/group/device targets
     API->>DB: store job and per-target attempts
-    alt immediate operation
+    alt send now
         API->>MQTT: set_time_profile or set_active_profile
-    else scheduled operation
-        Cron->>DB: find due jobs at second 0 or 10
+    else scheduled
+        Cron->>DB: due jobs at second 0 (profiles) or 10 (activation)
         Cron->>MQTT: publish each due attempt
     end
     MQTT->>OTBR: profile payload
-    API->>DB: update attempt/job state
-    API-->>UI: job state through REST reads
+    API->>DB: update attempt and job state
 ```
 
-Durable `time_profile_jobs` and `active_profile_jobs` are the intended source of truth. `schedules` and `active_profile_schedules` remain legacy compatibility tables.
+`time_profile_jobs` and `active_profile_jobs` are the source of truth. `schedules` and `active_profile_schedules` are older rows the scheduler still processes. Sending timetables to FTDs needs `FTD_TIME_PROFILE_PUSH_ENABLED=true`.
 
-## OTA rollout
+## Classification, alerts and tickets
 
 ```mermaid
 sequenceDiagram
-    participant UI as Client
-    participant API as OTA service
+    participant SRC as Kafka / MQTT / SELMOS / simulator
+    participant ENG as Rule engine
+    participant ST as Rule and lantern state
+    participant AL as device_alerts
+    participant TK as Ticket sync (every 2 min)
+    participant UI as Clients
+
+    SRC->>ENG: normalized reading
+    ENG->>ST: update lifecycle (raise on 1 reading, clear on 1)
+    opt classification changed
+        ENG->>AL: create, update or resolve alert
+        ENG-->>UI: streetlight:classification-update
+    end
+    ENG->>ST: area blackout (R13) from confirmed power losses
+    TK->>ST: read current faults
+    TK->>TK: open, resolve or reopen maintenance tickets
+```
+
+Only ingestion (and the simulator, the 18:00 day-burner reset and the ruleset check) writes rule states. Map and report requests only read them. Sensor and clock diagnostics (R05, R06, R07, R19) and low voltage (R10) never open a ticket. See [STREETLIGHT_RULE_ENGINE_V2.md](../s5-api/STREETLIGHT_RULE_ENGINE_V2.md).
+
+Alert acknowledge and resolve are HTTP actions (`/api/alerts`). "Create issue" on an alert creates or reuses a row in the older `tickets` table.
+
+## Night results
+
+A night runs from 19:00 to 07:00 Malaysia time and is named by its morning date.
+
+```mermaid
+sequenceDiagram
+    participant Cron as node-cron (lead copy only)
+    participant SVC as nightOperationDailyService
     participant DB as PostgreSQL
-    participant MQTT as MQTT broker
-    participant OTBR as Node-OTBR
-    participant FTD as Optional FTD targets
-    participant Socket as Socket.IO clients
 
-    UI->>API: POST /api/ota/start
-    API->>API: validate HTTPS URL, SHA-256, targets, hardware metadata
-    API->>DB: create ota_job and ota_attempts
-    alt Node-OTBR rollout
-        API->>MQTT: otbr/<id>/ota_update for next attempt
-    else Node-FTD rollout
-        API->>DB: group FTD targets by parent Node-OTBR
-        API->>MQTT: otbr/<id>/ota_update with FTD target list
-        MQTT->>OTBR: relayed rollout command
-        OTBR->>FTD: gateway-managed transfer
-    end
-    OTBR-->>MQTT: ota_update_status via otbr_status topic
-    MQTT-->>API: status message
-    API->>DB: update attempt and aggregate progress
-    API-->>Socket: ota_rollout_update
+    Cron->>SVC: 07:05 first pass
+    SVC->>DB: write night_operation_lantern_daily for the night just ended
+    SVC->>DB: replay the night through the rule engine (worst state per lantern)
+    Cron->>SVC: 09:20 second pass (NIGHT_DAILY_CONSOLIDATION_CRON)
+    SVC->>DB: rewrite the same night with late readings
 ```
 
-Node-OTBR rollout publication is serialized and stops progressing when an attempt fails or is rejected. FTD rollout validates parent gateways as `NODE_OTBR` and publishes grouped target lists.
-
-## Tilt, fault, power-loss, and blackout processing
-
-```mermaid
-sequenceDiagram
-    participant Device as Field node
-    participant API as MQTT/telemetry services
-    participant Latest as latest_heartbeats
-    participant Rules as Classifiers
-    participant State as State tables
-    participant Alerts as device_events/device_alerts
-    participant UI as Notification clients
-
-    Device->>API: heartbeat or tilt alarm
-    API->>Latest: persist current electrical/control state
-    API->>Rules: compare actual state, expected command/profile, and thresholds
-    Rules->>State: update lantern fault or power-loss state
-    Rules->>State: aggregate group blackout state
-    opt transition requires event/alert
-        Rules->>Alerts: create/update/resolve record
-        Rules-->>UI: device_event_update / device_alert_update / resolved
-    end
-```
-
-Alert acknowledgement and resolution are operator HTTP actions. Creating a maintenance issue from an alert creates or reuses an open ticket keyed through the alert description.
+One minute after start, the API checks that today's night is complete (rows exist, every row replayed after its last write, second pass done if due) and re-runs it if not. A pass takes a long time; deploys avoid 07:05-08:15 and 09:20-11:45. `POST /api/analytics/night-operation-daily/generate` or `npm run night:v2:backfill` re-runs a night by hand.
 
 ## SELMOS synchronization
 
 ```mermaid
 sequenceDiagram
-    participant Start as API startup / cron / manual route
-    participant Sync as SELMOS sync service
-    participant External as SELMOS REST service
+    participant Start as Start-up / cron / manual route
+    participant Sync as selmosSyncService
+    participant External as SELMOS REST
     participant DB as PostgreSQL
-    participant UI as Socket.IO/REST clients
+    participant UI as Clients
 
-    Start->>Sync: run synchronization
-    Sync->>External: request configured parliament/node feeds
-    External-->>Sync: external status payloads
-    Sync->>DB: upsert latest status and append history
-    Sync->>Sync: derive optional incidents/overview state
-    Sync-->>UI: updated data becomes available to REST consumers
+    Start->>Sync: run sync
+    Sync->>External: parliament and node status requests
+    External-->>Sync: status payloads
+    Sync->>DB: latest status + history, rule engine for SELMOS lanterns
+    Sync-->>UI: selmos:status-update
 ```
 
-Synchronization runs at startup and on `SELMOS_SYNC_CRON` when enabled and configured. The staging default is every 15 minutes. Network failures are logged and do not change the external source contract.
+Runs at start and on `SELMOS_SYNC_CRON`, plus a raw-telemetry sweep on `SELMOS_RAW_SWEEP_CRON`, only when SELMOS is configured and `SELMOS_INGEST_ENABLED` is not `false`. On the server it is `false`, so no SELMOS data arrives after 2026-10-01 and the map serves the stored SELMOS rows.

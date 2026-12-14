@@ -1,206 +1,183 @@
 # Developer Guide
 
-**Baseline:** deployed staging working tree, verified 2026-07-23
+**Status:** describes the code as it is at handover.
 
 ## Prerequisites
 
-- Node.js 18 or a compatible current Node.js release
+- Node.js 18 (the image and CI use 18)
 - npm
-- Docker Engine with the Compose plugin for the container workflow
-- A reachable PostgreSQL instance
-- A reachable MQTT broker for field messaging
-- A reachable Kafka broker when compatibility ingestion is required
-- Access to the separate V2 repository for primary frontend work
+- Docker Engine with the Compose plugin
+- A reachable PostgreSQL 16
+- An MQTT broker, for gateway commands
+- Kafka: the S5 broker in the compose file for the older topics, and the ingestion broker for live readings
+- The separate LightVision repository (my-react-project) for website work
 
 ## Repository layout
 
 ```text
-s5_main_server/
-├── s5-api/                 Express API, services, Sequelize models, migrations
-├── s5-web/                 Legacy V1 static browser client and server
-├── migrations/             A small set of top-level compatibility migrations
-├── docs/                   Canonical technical handbook
-├── docker-compose.yml      Base service definition
-└── package.json            Root convenience scripts
-
-my-react-project/           Separate React/Vite V2 repository
-└── src/
-    ├── api/                HTTP and Socket.IO adapters
-    ├── components/         Screens and reusable UI
-    ├── features/           Domain-specific frontend logic
-    ├── query/              TanStack Query configuration and keys
-    ├── services/           Notifications and realtime coordination
-    └── store/              Zustand state
+(repository root)
+├── README.md, HANDOVER.md      Start here; HANDOVER.md has the live setup
+├── app/
+│   ├── README.md
+│   ├── docker-compose.yml      Base compose file for the API stack
+│   ├── docs/                   This handbook
+│   ├── gateway-health.sh       Gateway MQTT session, data flow and database check
+│   └── s5-api/
+│       ├── src/
+│       │   ├── server.js       Start-up, middleware, route mounts, scheduled jobs
+│       │   ├── config/         Database, Kafka, MQTT, logger, roles, JSON config
+│       │   ├── routes/         Express routers
+│       │   ├── controllers/    Request handlers (analytics/ holds the big ones)
+│       │   ├── services/       Rule engine, messaging, SELMOS, night results, tickets
+│       │   ├── middleware/     Write guard, account checks, error handler
+│       │   ├── runtime/        Lead / stand-in / ordered stop
+│       │   ├── models/         Sequelize models
+│       │   └── utils/
+│       ├── migrations/         Sequelize CLI migrations
+│       ├── config/config.cjs   Sequelize CLI database settings
+│       ├── scripts/            Three maintenance scripts (see below)
+│       ├── test/               node:test suite
+│       ├── Dockerfile
+│       └── package.json
+├── bin/s5-api-deploy.sh        Zero-downtime deploy
+├── door/door.mjs               Front door relay
+├── docker-compose.staging.yml  Server override on top of app/docker-compose.yml
+├── overrides/                  Further overrides of the live project, and deploy-s5-test.sh
+└── mosquitto/mosquitto.conf    Broker config
 ```
 
-In the inspected staging host, the main repository is `/opt/s5/source/s5_main_server`, linked from `/opt/s5/staging/app`; V2 is `/opt/s5/my-react-project`.
+On the server, `/opt/s5/source/s5_main_server` is a link to `app/`. The website is in its own repository, `/opt/s5/my-react-project` on the server.
 
-## Install dependencies
+## Install and run
 
 ```bash
-# Main repository root
+cd app/s5-api
 npm install
-
-# API
-cd s5-api
-npm install
-
-# V1, only for legacy work
-cd ../s5-web
-npm install
-
-# V2, from its separate repository
-cd /path/to/my-react-project
-npm install
-cp .env.example .env.local
+npm run dev      # nodemon src/server.js
+# or
+npm start        # node src/server.js
 ```
 
-Do not overwrite an existing environment file. The API repository contains a local `.env` in the inspected deployment, but no safe API `.env.example`; create one locally from the variable table below and obtain secret values through the team's approved channel.
+The API reads `.env` from its working directory (`dotenv`). There is no `.env.example` for the API itself; use the tables below. `app/.env.example` is out of date: it lists Redis, pgAdmin and JWT settings the code does not read. The repository root `.env.example` lists the compose-level values (`POSTGRES_PASSWORD`, `MAPBOX_ACCESS_TOKEN`). Never commit a real `.env`.
+
+A local run starts every consumer and scheduled job against whatever brokers and database it can reach. To keep it quiet, set `DEV_DISABLE_SCHEDULE_JOBS=true` and `DEV_DISABLE_MQTT_PUBLISH=true`, and point the brokers at local instances.
 
 ## API environment
 
-### Core variables
+Variable names only; values are kept out of git.
 
-| Variable | Required | Purpose |
-|---|---:|---|
-| `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_HOST` | Yes | PostgreSQL connection used by Sequelize |
-| `DB_PORT` | No | PostgreSQL port; defaults to `5432` |
-| `PORT` | No | API/Socket.IO listen port; source default is `5184`, Compose sets `8081` |
-| `MQTT_BROKER` | For field traffic | Broker as `host:port` or `mqtt://host:port`; defaults to `localhost:1883` |
-| `KAFKA_BROKER` | For Kafka ingestion | KafkaJS bootstrap broker |
-| `KAFKA_GROUP_ID` | No | Consumer group; defaults to `main-server-group` |
-| `NODE_ENV` | No | Controls development stack traces in error responses |
-| `LOG_DIR`, `LOG_LEVEL` | No | Daily JSON log directory and Pino level |
-
-### Safety and background work
-
-| Variable | Effect |
-|---|---|
-| `DEV_READONLY_MODE=true` | Enables the source-defined read-only development behavior |
-| `DEV_DISABLE_MQTT_PUBLISH=true` | Blocks MQTT publication paths that honor the flag |
-| `DEV_DISABLE_KAFKA_PRODUCER=true` | Skips Kafka producer/topic setup |
-| `DEV_DISABLE_SCHEDULE_JOBS=true` | Disables heartbeat, profile, night-daily, and SELMOS scheduled startup |
-| `FTD_TIME_PROFILE_PUSH_ENABLED` | Controls FTD time-profile delivery |
-| `OTA_ALLOW_INSECURE_HTTP_DEV` | Allows HTTP firmware URLs; staging currently enables it, production should not |
-| `OTBR_OFFLINE_TIMEOUT_MS` | Controls the derived OTBR online/offline freshness window |
-
-### SELMOS and optional features
-
-SELMOS uses `SELMOS_BASE_URL`, `SELMOS_USERNAME`, `SELMOS_PASSWORD`, `SELMOS_SYNC_ENABLED`, `SELMOS_SYNC_CRON`, `SELMOS_MERGE_ENABLED`, and tuning variables prefixed with `SELMOS_`. Simulation road lookup uses `SIMULATION_OVERPASS_URL`, `SIMULATION_OVERPASS_TIMEOUT_MS`, and `SIMULATION_ROAD_CACHE_TTL_MS`. Keep all credentials out of Git.
-
-### V2 environment
+### Core
 
 | Variable | Purpose |
 |---|---|
-| `VITE_API_BASE` | Browser API base; `/api` is the default |
-| `VITE_SOCKET_URL` | Socket.IO server; defaults to the browser origin |
-| `VITE_API_PROXY_TARGET` | Vite proxy target for `/api` and `/socket.io` |
-| `VITE_DEV_SERVER_HOST` | Vite bind address; defaults to `0.0.0.0` |
-| `VITE_DEV_SERVER_PORT` | Vite port; defaults to `4200` |
-| `VITE_DEV_SERVER_HMR_CLIENT_PORT` | HMR client port when it differs from the server port |
-| `VITE_DISABLE_HMR` | Disables HMR when set to `true` |
+| `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_HOST`, `DB_PORT` | PostgreSQL connection (port defaults to `5432`) |
+| `DB_POOL_MAX`, `DB_POOL_MIN`, `DB_POOL_ACQUIRE_MS`, `DB_POOL_IDLE_MS`, `DB_WEB_POOL_MAX`, `WEB_READ_STATEMENT_TIMEOUT_MS` | Database pool tuning; GET requests use the smaller web pool |
+| `PORT` | Listen port; source default `5184`, compose sets `8081` |
+| `NODE_ENV` | `development` adds stack traces to error responses; tests run with `test` |
+| `LOG_DIR`, `LOG_LEVEL` | Log folder and Pino level |
 
-## Run directly
+### Sign-in
 
-Start the API and the desired client in separate terminals after PostgreSQL and the selected messaging dependencies are reachable:
+| Variable | Purpose |
+|---|---|
+| `ACCOUNT_JWT_SECRET` | Signs session tokens; at least 32 characters, or sign-in answers `503` |
+| `ACCOUNT_ADMIN_USERNAME`, `ACCOUNT_ADMIN_PASSWORD`, `ACCOUNT_ADMIN_EMAIL`, `ACCOUNT_ADMIN_NAME` | The administrator account created at start if missing |
+| `S5_SERVICE_TOKEN` | Lets a machine caller write without a session (`x-s5-service-token` header) |
 
-```bash
-# From the main repository
-npm run dev:api
+### Messaging and the live readings
 
-# Optional legacy client
-npm run dev:web
+| Variable | Purpose |
+|---|---|
+| `MQTT_BROKER` | `host:port` or `mqtt://host:port`; default `localhost:1883`. No MQTT credentials are read |
+| `MQTT_LOG_RAW_PAYLOAD`, `MQTT_LOG_PAYLOAD_MAX_LEN` | How much of each incoming message is logged |
+| `KAFKA_BROKER`, `KAFKA_GROUP_ID` | S5 broker and group for the older topics |
+| `SL_V2_KAFKA_GROUP_ID` | Group of the rule-engine reader of the older `heartbeat` topic |
+| `KAFKA_INGESTION_BROKER`, `KAFKA_INGESTION_CLIENT_ID` | Ingestion broker (live readings) |
+| `KAFKA_CANONICAL_HEARTBEAT_TOPIC`, `KAFKA_CANONICAL_GROUP_ID`, `KAFKA_CANONICAL_CONCURRENCY` | Canonical topic, group and partitions handled at once |
+| `CANONICAL_REQUIRE_DEVICE` | `true` drops readings from nodes with no `devices` row |
+| `CANONICAL_OWNED_NODES_ENABLED`, `CANONICAL_NODE_AUTO_ADOPT`, `CANONICAL_NODE_ADOPT_INTERVAL_MS` | Which nodes take their readings from Kafka instead of SELMOS |
 
-# From the V2 repository
-npm run dev
-```
+Never let two servers share a `KAFKA_CANONICAL_GROUP_ID`: each would see only part of the readings.
 
-`npm run dev:api` invokes Nodemon in `s5-api`. `npm run dev:web` starts the V1 Express static server. V2 runs Vite with base path `/v2/`.
+### Background work and safety switches
 
-The base Compose file is not currently a complete host-accessible V2 development environment: it contains V1 rather than V2 and does not publish the API/V1 ports without an override. Do not present `docker-compose.v2.yml` as supported; it references services and files that do not match the current repositories.
+| Variable | Effect |
+|---|---|
+| `DEV_DISABLE_SCHEDULE_JOBS=true` | No scheduled jobs (polls, timetables, night results, SELMOS, tickets, warm-ups) |
+| `DEV_DISABLE_MQTT_PUBLISH=true` | Skip MQTT publishing |
+| `DEV_DISABLE_KAFKA_PRODUCER=true`, `DEV_READONLY_MODE=true` | Skip Kafka topic creation |
+| `FTD_TIME_PROFILE_PUSH_ENABLED` | Allow sending timetables to FTDs |
+| `OTBR_OFFLINE_TIMEOUT_MS` | How long a gateway counts as online after its last message (default 1 hour) |
+| `NIGHT_DAILY_CONSOLIDATION_CRON` | Time of the second night pass (default `20 9 * * *`) |
+| `MAINTENANCE_AUTO_TICKETS`, `MAINTENANCE_SYNC_INTERVAL_MS`, `MAINTENANCE_MAX_CREATES_PER_RUN` | Automatic maintenance tickets |
 
-## Staging Compose workflow
+### SELMOS, rule engine and analytics
 
-From `/opt/s5/staging`, the deployed composition is based on the main repository file plus the staging override:
+- SELMOS: `SELMOS_BASE_URL`, `SELMOS_USERNAME`, `SELMOS_PASSWORD`, `SELMOS_INGEST_ENABLED`, `SELMOS_SYNC_ENABLED`, `SELMOS_SYNC_CRON`, `SELMOS_MERGE_ENABLED`, `SELMOS_RAW_SWEEP_ENABLED`, `SELMOS_RAW_SWEEP_CRON`, and tuning variables starting with `SELMOS_`.
+- Rule engine: variables starting with `SL_V2_`, plus `POWER_LOSS_*` and `BLACKOUT_*` set in the base compose file. See [STREETLIGHT_RULE_ENGINE_V2.md](../s5-api/STREETLIGHT_RULE_ENGINE_V2.md).
+- Analytics tuning: variables starting with `ANALYTICS_`, and `HEAVY_ANALYTICS_CONCURRENCY`.
+- QR links: `QR_BASE_URL`, `PUBLIC_BASE_URL`, `BACKEND_URL`, `FRONTEND_URL`.
 
-```bash
-docker compose \
-  -f app/docker-compose.yml \
-  -f docker-compose.staging.yml \
-  config --quiet
+The staging override still sets `OTA_ALLOW_INSECURE_HTTP_DEV`; no code reads it now.
 
-docker compose \
-  -f app/docker-compose.yml \
-  -f docker-compose.staging.yml \
-  ps
-```
+### Website environment (other repository)
 
-Starting, stopping, rebuilding, or migrating staging changes external state; follow the deployment process in [Deployment and operations](deployment-operations.md).
+LightVision reads `VITE_API_BASE` (default `/api`), `VITE_SOCKET_URL`, `VITE_API_PROXY_TARGET`, `VITE_DEV_SERVER_HOST`, `VITE_DEV_SERVER_PORT` (default `4200`), `VITE_DEV_SERVER_HMR_CLIENT_PORT`, `VITE_DISABLE_HMR` and `VITE_MAPBOX_TOKEN`. On the server its proxy target is the front door. See that repository's README.
+
+## Compose
+
+See [Deployment and operations](deployment-operations.md). Starting, rebuilding or migrating the server's stack changes shared state; never recreate the live API.
 
 ## Database changes
 
-- Sequelize models live in `s5-api/src/models`.
-- Sequelize CLI configuration is in `s5-api/.sequelizerc` and `s5-api/config/config.cjs`.
-- Most dated migrations live in `s5-api/migrations`; two compatibility migrations are duplicated at repository root.
-- The application also calls `sequelize.sync({})` at startup.
+- Models: `app/s5-api/src/models`. Migrations: `app/s5-api/migrations`. Sequelize CLI settings: `.sequelizerc` and `config/config.cjs`.
+- `sequelize-cli` is not in `package.json`, and `config/config.cjs` reads `DB_PASSWORD`, while the API reads `DB_PASS`. Set both when running migrations.
+- At every start the API also runs `sequelize.sync({})` and a list of `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` steps in `server.js` (`startupDdl`). Some columns and indexes exist only through those steps, not through a migration.
 
 For a schema change:
 
-1. Add a migration; do not rely on model synchronization as the deployment mechanism.
-2. Update the model to represent the migrated schema.
-3. Make the migration safe for the supported existing schema state.
-4. Run the migration against a non-production database.
-5. Add or update tests for affected classification or service behavior.
+1. Add a migration; do not rely on `sync()`.
+2. Update the model to match.
+3. Make the migration safe on the existing schema.
+4. Run it on a non-production database first.
+5. Add or update tests.
 
-No rollback or production migration procedure is present in the inspected repository. Confirm backups and recovery before applying schema changes.
+There is no rollback procedure for migrations. Confirm a backup before changing the live schema.
 
-## Tests and builds
+## Scripts
+
+Run from `app/s5-api` with the database environment set:
+
+| Command | What it does |
+|---|---|
+| `npm run night:v2:backfill -- --date YYYY-MM-DD` (or `--from ... --to ...`) | Rebuild night results for up to 90 nights. Preview by default; `--apply` writes |
+| `npm run streetlight:v2:reconcile-day-burners` | Check active day-burner (R04) states. Dry run by default; `--apply`, `--identity A,B`, `--limit N` |
+| `npm run streetlight:v2:reconcile-lanterns` | Check active lantern-fault (R08/R09) states. Same options |
+
+## Tests
 
 ```bash
-# API tests
-cd s5-api
-npm test
-
-# V2
-cd /path/to/my-react-project
-npm run lint
-npm run build
+cd app/s5-api
+npm test            # NODE_ENV=test node --test test/*.test.js
+npm run lint        # eslint, no warnings allowed
+npm run format:check
 ```
 
-The API `test` script runs `test/*.test.js`; the current suite covers lantern fault/blackout classification but is not an integration or route-contract suite. Several root-level `test_*.js` utilities are ad hoc scripts and are not executed by `npm test`.
+About 700 tests in 83 files: rule engine and workbook cases, night results, overview and historical logic, Kafka and MQTT parsing, sign-in, tickets, field reports, the simulator, and source checks (for example `no-commented-out-code.test.js`). Tests that write to a database are skipped unless `S5_DB_TESTS=1`. GitHub Actions (`.github/workflows/api.yml`) runs lint, format check and tests on every push.
 
-For the documented baseline, the V2 production build succeeds. V2 lint does not pass: it reports existing unused-variable, undefined-global, prop-validation, and React Hook dependency findings. Treat lint as a required diagnostic, not a currently green gate; see GAP-17 in the [technical gap register](gap-register.md).
+On the server, run tests in a throwaway container from the live image, never inside the running API. HANDOVER.md has the command.
 
 ## Debugging
 
-### API health
+- Health: `curl http://127.0.0.1:<door-port>/api/health`. `ok: true`, `db: true` and `lead.role: "lead"` mean healthy.
+- Logs: JSON lines in `combined-YYYY-MM-DD.log` and per-level files. Search by the bracketed markers (`[lead]`, `[canonical-heartbeat]`, `[MQTT]`, `[night-daily]`) rather than copying payloads.
+- If the website gets HTML instead of JSON, check the nginx/Vite proxy for `/api`.
+- If REST works but live updates do not, check `/socket.io` proxying and the event list in [Interfaces](interfaces.md#socketio).
 
-```bash
-curl http://localhost:8181/api/health
-```
+## Guardrails
 
-A healthy response has `ok: true` and `db: true`. A `503` means the listener is running but database authentication failed after startup; initial authentication failure may instead terminate the process because `connectDB()` exits.
-
-### API logs
-
-Logs are JSON lines written to `combined-YYYY-MM-DD.log` and per-level files. The staging override mounts them under `/opt/s5/staging/logs/s5-api`. Search by subsystem marker rather than copying payloads:
-
-```bash
-rg '\[MQTT\]|\[Kafka\]|\[SCHEDULE\]|\[selmos-sync\]' /opt/s5/staging/logs/s5-api/info-YYYY-MM-DD.log
-```
-
-### Browser integration
-
-- If V2 receives HTML instead of JSON, verify `VITE_API_BASE` and the Nginx/Vite proxy. The V2 client reports this as an unavailable API route.
-- If REST works but realtime does not, verify `/socket.io` proxying and `VITE_SOCKET_URL`.
-- Do not assume every event in `src/services/realtime.js` exists on the backend; see [Socket.IO interfaces](interfaces.md#socketio).
-- For a `404` from `/api/simulations`, see the unmounted-router gap rather than changing the client fallback.
-
-## Contribution guardrails
-
-- Preserve compatibility aliases unless all active clients and field implementations have migrated.
-- Keep `lantern_id`, `eui64`, `node_id`, and `otbr_id` semantically distinct.
-- Do not log secrets or paste real telemetry and identifiers into tests or docs.
-- Add routes to `server.js`; a router file alone is not reachable.
-- When adding Socket.IO behavior, update both producer and consumer inventories in [Interfaces](interfaces.md).
-- Update the relevant handbook page in the same change as an interface, deployment, or schema change.
+- Mount new routes in `server.js`; a router file alone is not reachable. New write routes are covered by the write guard automatically; add a permission pattern in `middleware/writeGuard.js` if they reach the field.
+- Background work that must not run twice goes after the lead check in `server.js`, or checks `holdsLead()`.
+- Keep `lantern_id`, `eui64`, `node_id`, `identity_key` and `otbr_id` distinct.
+- Do not log secrets or put real telemetry or identifiers in tests or docs.
+- Update this handbook in the same change as an interface, deployment or schema change.

@@ -1,114 +1,193 @@
-# Street-Light Rule Engine V2
+# Street-Light Rule Engine
 
-This implementation follows the revised workbook rule matrix and acceptance cases, the revised engineering specification, Draft5 SELMOS-aligned behavior reference, and the full-stack implementation guide, in that authority order.
+The rule engine turns each lantern reading into a rule (R01-R22), keeps a
+lifecycle per lantern, and writes the result for the maps, statistics, alerts
+and tickets. Despite this file's name, the classifier that runs is the
+**workbook engine**; the V2 module supplies the input normalizers and the area
+blackout correlation.
+
+## Which code runs
+
+| File | Role |
+| --- | --- |
+| `src/services/streetlightRuleEngine.js` | The facade. Every caller classifies, reduces and reads rule definitions through it |
+| `src/services/streetlightRuleEngineWorkbook.js` | The classifier and lifecycle: the rule workbook (Node Fault Matrix, Rule Matrix, Parameters Baseline, Decision Flow steps 00-15), run with field thresholds |
+| `src/services/streetlightRuleEngineV2.js` | Normalizers for every source, the quality gate's settings, and the R13 area correlation |
+| `src/services/streetlightRulePersistenceService.js` | Writes observations, rule states and events |
+| `src/services/streetlightLiveEvaluationService.js` | Live entry point: classify, persist, lantern state, alerts, socket event |
+
+Rule numbers are the workbook's. **R17 is control stuck OFF and R18 control
+stuck ON, the reverse of the V2 module's own catalog.** Stored history uses the
+workbook's numbers.
+
+Every decision carries a ruleset version: the workbook engine version plus a
+fingerprint of the engine files and settings, so it changes whenever any rule
+or threshold changes. `rulesetReconciliationService.js` rebuilds any rule state
+raised under an older ruleset, 45 seconds after start and then every 30
+minutes.
 
 ## Runtime flow
 
-1. `COMPACT_HEARTBEAT` is observed from the original MQTT payload and accepted only when it has exactly 14 fields. Compact-only centi/milli conversions and approved acknowledgement/status bit mappings are applied.
-2. `KAFKA_HEARTBEAT` JSON is consumed by a separate V2 consumer group and normalized without compact-wire scaling. Missing source time or required electrical fields is held as invalid.
-3. `SELMOS_DB` is normalized after raw status-history persistence. Electrical measurements remain in engineering units. `msg_id` remains string-safe, H1-style acknowledgements remain labels, and `dc_status`/`dim_ctrl` are preserved without invented meanings.
-4. All three sources produce the same canonical V2 contract before command resolution or rule evaluation. Equal timestamps are lifecycle-idempotent within a rule/config version even when the same physical observation traverses more than one transport. A new rule/config version deliberately re-evaluates matching stored evidence once, so an old classification cannot remain published until the node emits a new timestamp.
-5. The source-neutral engine emits candidates, applies documented priority bands and a configured deterministic equal-band order, then updates a confirmation/clear lifecycle.
-6. Canonical observations, current state, and transitions are persisted separately for replay/audit lineage.
-7. R13 reads confirmed, fresh R12 states only. It requires exact device-group membership coverage, known expected-on eligibility, configured minimum count and ratio, and a correlation window. Missing/invalid/stale/R05/R07/offline-only evidence cannot establish R13.
-8. Scheduled/live ingestion is the only lifecycle writer. Analytics and map requests only project persisted V2 state; reading a dashboard cannot activate or clear a rule.
-9. Backend results enrich the existing analytics/map response. The browser presents backend fields and does not infer R01-R16 or reconstruct an area blackout.
+1. `COMPACT_HEARTBEAT` (MQTT) is accepted only with exactly 14 fields; compact-only centi/milli scaling and acknowledgement/status bit mappings are applied.
+2. `KAFKA_HEARTBEAT` JSON on the older `heartbeat` topic is read by its own consumer group (`SL_V2_KAFKA_GROUP_ID`).
+3. `CANONICAL_HEARTBEAT_V1` from the ingestion Kafka is normalized by `normalizeCanonicalHeartbeatV1()` (see `CANONICAL_HEARTBEAT_FLOW.md`). This is the main live source.
+4. `SELMOS_DB` readings are normalized after raw status-history persistence. Electrical values stay in engineering units.
+5. All sources produce the same canonical observation before classification. A reading older than the last one is held; one with the same source timestamp is accepted only if it arrived later.
+6. The quality gate holds unusable readings (unparseable, incomplete, too old). Too old means over `SL_V2_STALE_SECONDS` (default 300) for MQTT/Kafka, or over `SL_V2_SELMOS_STALE_SECONDS` (default 10800, 3 hours) for SELMOS, which is polled and late.
+7. The workbook engine derives sensor and actuator health from the reading (the firmware does not send health flags yet; such faults are marked `inferred`), lists candidate rules, drops those a stronger rule supersedes, and picks the primary by priority. Others are kept as secondary faults.
+8. The lifecycle raises a rule on the first fault reading and clears it on the first reading that proves recovery.
+9. Observations, current state and transitions are stored separately, for replay and audit.
+10. R13 is built from confirmed, fresh R12 states only (see below).
+11. Map and report requests only read stored state. Rule states are written by ingestion, the heartbeat simulator, the 18:00 day-burner reset, the ruleset check and the reconcile scripts.
 
-Legacy persistence code remains available for non-V2 deployments, but once a
-node/group has a V2 state, a model-level authority guard forces later legacy
-lantern/power/supply/blackout alert writes to resolved. Analytics and live
-blackout queries expose only `source=streetlight_v2`, `event_code=R13` area
-decisions. This preserves compatibility plumbing without two published fault
-authorities.
+A model-level guard (`streetlightV2AuthorityGuard.js`) forces older non-rule-engine
+lantern, power, supply, sensor, node and blackout alert writes to resolved once
+the rule engine owns that lantern or group, so there is only one published
+fault authority. Rule-engine alerts carry `source = 'streetlight_v2'`.
 
-## Exact authoritative boundaries
+## Field thresholds (workbook config)
 
-- `Vrms < 120` with `ZCD=0` (or an explicit controller `E2` acknowledgement): R12.
-- `0 <= Vrms < 120` with `ZCD=1`, command OFF, and `Irms < 0.010 A`: R05.
-- `120 <= Vrms < 206`: R10.
-- `206 <= Vrms <= 260`: normal-voltage region; strictly `206 < Vrms < 260` with `ZCD=0` is R07.
-- `Vrms > 260`: R11.
-- R04 Day Burner is eligible strictly after 09:00 and strictly before 18:00 MYT when all evidence agrees: `206 <= Vrms <= 260`, `power > 10 W`, `Irms > 0.100 A`, effective command `OFF`, `ZCD=1`, and `off_ctrl=0`. An active R04 clears outside that detection window. No GPS/command-ON alternative or rated-power ceiling participates in R04.
-- R06 GPS Time Failed requires explicit `gps_timefix=0` while the effective command is DIM. Null/absent GPS data does not activate it.
-- Fresh raw telemetry with both canonical `ZCD` and `dc_status` null is R16 Incomplete Telemetry under Node Fault. A single missing field remains governed by the normal completeness policy, and an explicit controller E2 acknowledgement retains R12 precedence.
-- Active power is the final lamp-output boundary: `P <= 10 W` is OFF; `P > 10 W` is ON. Current remains supporting electrical evidence and does not override this boundary.
-- `I <= 0.010 A` is the OFF current reference; the ON current reference is `I >= 0.100 A`.
-- Only confirmed active R08/R09 states set `lantern_faulty=true`.
+These are the values the running engine uses (`WORKBOOK_CONFIG`). They are
+constants in the code, not environment variables.
 
-## Configured proposals and disabled characterization items
+| Signal | Rule |
+| --- | --- |
+| Supply voltage | Under 120 V with ZCD 0, or the controller's own `E2` (power cut) acknowledgement: R12. 120 to under 206 V: R10 low voltage (clears at 211 V). 206-260 V: normal. Over 260 V: R11 high voltage (clears at 255 V) |
+| Lamp lit or dark | By measured power: under 21 W is dark, 21 W and over is lit |
+| Lantern fault | Told ON (R08) or DIM (R09) at 206-260 V, ZCD not 0, `lamp_ctrl` not 0, power 2 W to under 21 W. The current is ignored. Under 2 W is a normal OFF (relay open) |
+| Lantern fault clearing | Only a reading of 50 W or more clears it. 21 to under 50 W keeps it, marked monitoring |
+| Current, when power is not trusted | Under 0.22 A dark, over 0.25 A lit, in between neither |
+| Voltage sensor fault (R05) | 0 V and 0 W with ZCD not 0 (mains is there) |
+| Day burner (R04) | Lit while told OFF; a candidate from 08:00, raised 09:00-17:59 Malaysia time, cleared at 18:00 |
+| GPS time failed (R06) | `gps_timefix = 0` while told DIM |
+| Scheduled feeder off | A no-voltage reading outside the lantern's own lit window is a normal OFF, not R12 |
 
-- fault activation: `SL_V2_CONFIRM_COUNT` (default 1 valid fault heartbeat)
-- clearing: `SL_V2_CLEAR_COUNT` (default 1 for all rules)
-- lantern clearing: `SL_V2_LANTERN_CLEAR_COUNT` (default 1 matching R02 for R08, or R03 for R09)
-- MQTT/Kafka freshness: `SL_V2_STALE_SECONDS` (default 300)
-- SELMOS freshness: `SL_V2_SELMOS_STALE_SECONDS` (default 3600)
-- R13 minimum: `SL_V2_R13_MIN_AFFECTED` (default 3)
-- R13 ratio: `SL_V2_R13_MIN_RATIO` (default 0.70)
-- R13 window: `SL_V2_R13_CORRELATION_SECONDS` (default 30)
-- R13 recovery: `SL_V2_R13_RECOVERY_SECONDS` (default 120)
+R17 (lamp failed to turn on) is switched off: a node fault is reported by hand
+from the Field report tab. `WORKBOOK_EXACT_CONFIG` turns the workbook's own
+thresholds and lifecycle back on; its acceptance cases (T01-T17, NM01-NM26)
+run against it in `test/streetlight-rule-engine-workbook.test.js`.
 
-R06 GPS Time Failed is enabled by default and can be disabled with `SL_V2_R06_ENABLED=false`; DIM applicability remains controlled by `SL_V2_R06_REQUIRES_DIM`. R16 incomplete-node-telemetry detection is always enabled for the explicit both-null `ZCD`/`dc_status` condition. R14 and R15 structures exist but stay disabled until sensor/flicker characterization is approved. R03/R09 require an `approved:true` characterized DIM envelope. SELMOS `dim_ctrl` is not converted to brightness unless its scale is explicitly confirmed.
+## Rules
 
-Naive SELMOS time requires the configured source offset. A compact timestamp that cannot be parsed as absolute is stored with a parse error and held; receive time is never silently substituted for classification.
+| Rule | Name | Severity |
+| --- | --- | --- |
+| R01, R02, R03 | Lamp OFF, ON, DIM (normal) | normal |
+| R04 | Day burner | warning |
+| R05 | AC voltage sensor fault | warning |
+| R06 | GPS time failed | warning |
+| R07 | ZCD sensor fault | warning |
+| R08 | Lantern fault, ON | major |
+| R09 | Lantern fault, DIM | major |
+| R10 | Low voltage (shown as a warning) | major |
+| R11 | High voltage | critical |
+| R12 | Power loss | critical |
+| R13 | Area / feeder blackout | critical |
+| R14 | Pole / tilt asset event | major |
+| R15 | Flickering / neutral problem | major |
+| R16 | Current sensor (ISEN) fault | critical |
+| R17 | Node fault, lamp failed to turn on (switched off) | warning |
+| R18 | Control stuck ON (OFF failed) | warning |
+| R19 | Voltage sensor and ZCD degraded | warning |
+| R20 | Control path and current sensor (ISEN) fault | critical |
+| R21 | Node degraded: ON reported failed, lamp lit | warning |
+| R22 | Node degraded: OFF reported failed, lamp off | warning |
+
+Superseding (`WORKBOOK_SUPERSEDES`): R12 ends R04, R08-R11, R17, R18, R21, R22;
+R20 ends R08, R09, R17, R18, R21, R22; R16 ends R08, R09; R17 ends R08; R19
+ends R05, R07, R10, R11; R05 ends R10, R11.
+
+R14 and R15 fire only when the caller passes approved asset or flicker
+evidence; no current caller does, so they do not fire.
+
+Only R08 and R09 are lantern faults (`LANTERN_FAULT_RULE_IDS`). Automatic
+maintenance tickets skip R05, R06, R07, R19 and R10.
+
+## R13 area blackout
+
+`correlateAreaBlackoutV2()` looks at the lanterns of one street group that are
+expected on and belong to the group. R13 is confirmed when at least
+`SL_V2_R13_MIN_AFFECTED` (default 3) of them, and at least
+`SL_V2_R13_MIN_RATIO` (default 0.70) of them, hold a confirmed R12 seen within
+`SL_V2_R13_CORRELATION_SECONDS` (default 30). `SL_V2_R13_RECOVERY_SECONDS`
+(default 0) delays clearing; `SL_V2_R13_REQUIRE_FEEDER_EVIDENCE=true` also
+requires feeder evidence. A new episode is recorded after each recovery.
+
+## Settings read from the environment
+
+- `SL_V2_STALE_SECONDS`, `SL_V2_SELMOS_STALE_SECONDS`: the quality gate's age limits.
+- `SL_V2_R13_*`: area blackout, above.
+- `SL_V2_CONFIRM_COUNT`, `SL_V2_CLEAR_COUNT`, `SL_V2_LANTERN_CLEAR_COUNT` (default 1): used by the power-loss and blackout classifiers, the night replay's "pending confirmation" state and the V2 module's own lifecycle. The workbook lifecycle always raises and clears on one reading.
+- `SL_V2_R08_POWER_MAX_EXCLUSIVE` (15) and `SL_V2_LANTERN_CLEAR_POWER_MIN_EXCLUSIVE` (20): V2 module thresholds, used by the V2 classifier and by `powerUpCarryOverService`. They do not set the workbook's lantern-fault band above.
+- `POWER_LOSS_ACTIVATION_READINGS`, `POWER_LOSS_RESOLUTION_READINGS`, `BLACKOUT_ACTIVATION_EVALUATIONS`, `BLACKOUT_RESOLUTION_EVALUATIONS` (default 1): `blackoutClassifier.js`.
+- Other `SL_V2_*` variables tune V2-module values such as sensor windows and nominal voltage.
 
 ## Persistence and APIs
 
-Night-operation replay keeps reporting coverage separate from rule lifecycle:
+Tables: `canonical_node_observations`, `streetlight_rule_states`,
+`streetlight_rule_events` and `streetlight_area_rule_states` (migration
+`20260813_add_streetlight_rule_engine_v2.cjs`), plus `lantern_states` and
+`lantern_state_transitions`.
 
-- `no_data`: no heartbeat/observation matched the lantern during the operation window.
-- `incomplete_telemetry`: at least one heartbeat was received, but none contained the fields needed for any deliberate classification. Fresh observations containing valid `Vrms`, `Irms`, and power but both null `ZCD` and `dc_status` deliberately classify as R16; an explicit controller `E2` acknowledgement remains exempt from requiring `ZCD` and classifies as R12.
-- `pending_confirmation`: retained for historical records or deployments that explicitly override `SL_V2_CONFIRM_COUNT` above 1. With the default configuration, the first valid fault heartbeat activates the rule.
-- `warning`: valid but unclassified evidence, or a transient candidate that cleared before confirmation.
+The night replay (`nightOperationV2ReplayService.js`) runs each night's
+readings through the same facade and stores a worst state per lantern:
 
-Historical SELMOS `status`, `secondary_status` and `final_status` labels remain
-audit evidence only. They are not converted into R08/R12 because doing so would
-invent the canonical electrical evidence required by the authoritative rule
-matrix.
+- `no_data`: no reading matched the lantern in the night window.
+- `critical`: an explicit controller `E2` power cut was seen.
+- `incomplete_telemetry`: readings arrived, but none could be classified.
+- a rule-based state (fault, warning and so on) when a rule was raised.
+- `pending_confirmation`: fault readings that never reached the confirm count; only possible with `SL_V2_CONFIRM_COUNT` above 1.
+- `normal`: otherwise, including readings no rule matched.
 
-Migration: `20260813_add_streetlight_rule_engine_v2.cjs`.
-
-Tables: `canonical_node_observations`, `streetlight_rule_states`, `streetlight_rule_events`, and `streetlight_area_rule_states`.
+Historical SELMOS `status`, `secondary_status` and `final_status` labels stay
+audit evidence only. They are not converted into R08/R12, because that would
+invent electrical evidence the rules require.
 
 Endpoints:
 
 - `GET /api/streetlight-health`
 - `GET /api/streetlight-health/summary`
 - `GET /api/streetlight-health/events`
+- `GET /api/streetlight-health/areas/:groupId/episodes`
 - `GET /api/streetlight-health/:identityKey`
 - `GET /api/streetlight-health/:identityKey/events`
-- `POST /api/streetlight-health/replay` (read-only; does not persist output)
+- `POST /api/streetlight-health/replay` (classifies again; stores nothing)
 
-`test/streetlight-rule-engine-v2.test.js` covers boundaries, adapters/parity, unknown commands, priority contradictions, lifecycle holds/transitions, `lantern_faulty`, R12/R13 separation, R13 exclusions, and recovery debounce.
+Tests: `test/streetlight-rule-engine-workbook.test.js` (workbook acceptance
+cases), `test/streetlight-rule-engine-v2.test.js` (normalizers, boundaries,
+R13), `test/streetlight-rule-engine-facade.test.js`,
+`test/ruleset-integrity.test.js` and others named `streetlight-*` and `night-*`.
 
-Existing active R08/R09 states can be audited and reconciled without direct
-database edits:
+## Repair scripts
+
+Active states can be audited and reconciled without direct database edits:
 
 ```sh
-npm run streetlight:v2:reconcile-lanterns
+npm run streetlight:v2:reconcile-lanterns              # R08/R09, dry run
 npm run streetlight:v2:reconcile-lanterns -- --apply
+npm run streetlight:v2:reconcile-day-burners           # R04, dry run
+npm run streetlight:v2:reconcile-day-burners -- --apply
 ```
 
-Dry-run is the default and reports proposed resolutions by rule, parliament,
-and group. Apply mode locks each state, revalidates its recovery observation,
-emits the normal `RESOLVED` event, resolves its V2 alert, and is safe to rerun.
+Both take `--identity A,B` and `--limit N`. Dry run is the default and reports
+proposed resolutions by rule, parliament and group. Apply mode locks each
+state, rechecks its recovery reading, writes the normal `RESOLVED` event,
+resolves its alert, and is safe to rerun.
+
+`npm run night:v2:backfill -- --date YYYY-MM-DD [--apply]` rebuilds stored
+night results (up to 90 nights per run; preview unless `--apply`).
 
 ## Conformance status
 
 | Requirement | Status |
 | --- | --- |
 | Exact 14-field compact parsing and compact-only scaling | Implemented |
-| Kafka JSON and SELMOS engineering-unit normalization | Implemented |
-| Raw/canonical/state/event lineage with replay | Implemented |
-| R01-R13 and R16 boundaries, priority, confirmation, clearing and quality holds | Implemented |
-| Exact topology membership and confirmed-R12-only R13 | Implemented |
-| Recurrent R13 episodes (new record after recovery) | Implemented |
-| Single published backend authority and frontend projection | Implemented |
-| R03/R09 model-specific DIM envelope | Held until an approved envelope is supplied |
-| R06 GPS Time Failed | Explicit zero timefix with DIM command; enabled by default |
-| R16 incomplete telemetry | Both-null canonical ZCD/DC status enabled globally |
-| R14 asset evidence and R15 flicker characterization | Disabled pending approved source semantics |
-
-Deployment requires running `20260813_add_streetlight_rule_engine_v2.cjs`
-before enabling live V2 observers. Existing rows are not silently backfilled or
-reclassified; use the read-only replay endpoint for deliberate validation and
-an approved migration/backfill procedure for production history.
+| Kafka, canonical and SELMOS normalization | Implemented |
+| Raw / canonical / state / event lineage with replay | Implemented |
+| Workbook Decision Flow with field thresholds | Implemented (switch to `WORKBOOK_EXACT_CONFIG` for the workbook as written) |
+| R13 from confirmed R12 with group membership | Implemented |
+| Recurrent R13 episodes | Implemented |
+| Single published fault authority | Implemented (authority guard) |
+| Health flags from firmware | Not sent yet; derived from readings and marked `inferred` |
+| R17 | Switched off |
+| R09 against a characterised DIM envelope | Not used: with the field config R09 is a told-DIM reading in the lantern-fault band |
+| R14 asset and R15 flicker | Need approved evidence that no caller supplies |

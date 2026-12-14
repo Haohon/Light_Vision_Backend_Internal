@@ -1,141 +1,162 @@
 # Domain Model
 
-**Baseline:** deployed staging working tree, verified 2026-07-23
+**Status:** describes the code as it is at handover.
 
-This is a conceptual model of the Sequelize-backed PostgreSQL schema. It describes application relationships; unless stated otherwise, they are not guaranteed database foreign keys.
+This is a conceptual model of the PostgreSQL schema behind the Sequelize models in `app/s5-api/src/models`. Relationships are application conventions unless stated otherwise; they are not database foreign keys.
 
 ## Identity model
 
-| Identifier | Meaning | Primary locations |
+| Identifier | Meaning | Main locations |
 |---|---|---|
-| `lantern_id` | Physical or managed lantern identity used by inventory and presentation layers | `devices`, `otbrs`, `inventory_assets`, `lantern_profiles`, analytics records |
-| `eui64` | Normalized 64-bit extended device identity, usually represented as 16 uppercase hexadecimal characters | `devices`, `otbrs`, inventory, telemetry, jobs |
-| `node_id` | Application/telemetry node identity; often equal to EUI-64 but must not be assumed identical | `devices`, `heartbeats`, `latest_heartbeats`, events, reports |
-| `otbr_id` | Gateway identity and routing key used in MQTT topics | `otbrs`, `devices`, telemetry, jobs, alerts |
-| `group_id` | Operational grouping key; `Device.group_id` is a string and `Group.nodes` is JSONB | groups, devices, inventory/analytics/job records |
-| `pole_id` | Physical pole identity | `inventory_poles`, `inventory_assets` |
-| Numeric `id` | Database surrogate key scoped to one table | most operational tables |
+| `identity_key` | Upper-cased node key the rule engine uses for a lantern (node ID or EUI-64, or a SELMOS lantern ID) | `canonical_node_observations`, `streetlight_rule_*`, `lantern_states`, `device_fault_episodes` |
+| `lantern_id` | Lantern label used by inventory and display; not always unique, and some SELMOS rows carry placeholders such as `1` or `2` | `devices`, `otbrs`, `inventory_assets`, `lantern_profiles`, analytics |
+| `eui64` | 64-bit device identity, normally 16 upper-case hex characters | `devices`, `otbrs`, inventory, telemetry, jobs |
+| `node_id` | Telemetry node identity; often equal to the EUI-64 or a short SELMOS node ID, but do not assume so | `devices`, `heartbeats`, `latest_heartbeats`, SELMOS tables |
+| `otbr_id` | Gateway identity; the routing key in MQTT topics | `otbrs`, `devices`, telemetry, jobs |
+| `group_id` | Street group | `devices`, rule states, tickets, analytics |
+| `parlimen` / `parliament` | Parliament (district). A device's own `devices.parlimen` wins over its gateway's `otbrs.parlimen` | `devices`, `otbrs`, SELMOS tables, night results |
+| `pole_id` | Physical pole | `inventory_poles`, `inventory_assets` |
 
-Normalize EUI-64 and node identifiers at system boundaries. Do not join `lantern_id`, `eui64`, and `node_id` merely because they currently contain the same value for some records.
+Normalize EUI-64 and node IDs at every boundary (trim, drop `0x`, upper-case). Do not join `lantern_id`, `eui64` and `node_id` just because some rows hold the same value.
 
 ## Conceptual relationships
 
 ```mermaid
 erDiagram
-    OTBR ||--o{ DEVICE : "routes field traffic for"
-    GROUP ||--o{ DEVICE : "groups logically"
-    DEVICE ||--o| LATEST_HEARTBEAT : "current state by node_id"
+    OTBR ||--o{ DEVICE : "routes traffic for"
+    DEVICE ||--o| LATEST_HEARTBEAT : "current reading by node_id"
     DEVICE ||--o{ HEARTBEAT : "history by node_id"
     DEVICE ||--o{ KWH_REPORT : "energy reports"
-    INVENTORY_POLE ||--o{ INVENTORY_ASSET : "has arm slots/assets"
+    OBSERVATION }o--|| RULE_STATE : "classified into, by identity_key"
+    RULE_STATE ||--o{ RULE_EVENT : "transitions"
+    RULE_STATE ||--o| LANTERN_STATE : "health"
+    RULE_STATE ||--o{ DEVICE_ALERT : "raises"
+    DEVICE_ALERT ||--o{ FAULT_EPISODE : "episodes"
+    RULE_STATE ||--o{ MAINTENANCE_TICKET : "auto tickets"
+    MAINTENANCE_TICKET ||--o{ TICKET_EVENT : "history"
+    MAINTENANCE_CREW ||--o{ MAINTENANCE_TICKET : "assigned"
+    FIELD_REPORT ||--o{ FIELD_REPORT_PHOTO : "photos"
+    FIELD_REPORT ||--o{ FIELD_REPORT_EVENT : "history"
+    INVENTORY_POLE ||--o{ INVENTORY_ASSET : "arm slots"
     LANTERN_MODEL ||--o{ INVENTORY_ASSET : "catalog model"
-    DEVICE ||--o| INVENTORY_ASSET : "bound by lantern_id/eui64"
-    DEVICE ||--o| LANTERN_PROFILE : "profile by lantern identity"
     TIME_PROFILE_JOB ||--o{ TIME_PROFILE_ATTEMPT : "delivery attempts"
     ACTIVE_PROFILE_JOB ||--o{ ACTIVE_PROFILE_ATTEMPT : "activation attempts"
-    OTA_JOB ||--o{ OTA_ATTEMPT : "rollout attempts"
-    DEVICE ||--o{ DEVICE_EVENT : "events"
-    DEVICE ||--o{ DEVICE_ALERT : "alerts"
-    DEVICE_ALERT ||--o{ TICKET : "may create maintenance issue"
-    SIMULATION_SCENARIO ||--o{ SIMULATION_LANTERN : "contains"
 ```
 
-The only association explicitly registered in `src/models/index.js` is `LatestHeartbeat.belongsTo(Device)` with the inverse `Device.hasOne(LatestHeartbeat)`, joined through `node_id`. Other relationships are implemented through query conventions and identifier fields.
+The only Sequelize association is in `src/models/index.js`: `LatestHeartbeat.belongsTo(Device)` and `Device.hasOne(LatestHeartbeat)`, joined on `node_id`. Everything else is joined in queries by identifier.
 
 ## Model groups
 
 ### Network and telemetry
 
-| Model/table | Role |
+| Model / table | Role |
 |---|---|
-| `Device` / `devices` | Node-FTD registration, gateway/group/lantern binding, coordinates, and commissioning status |
-| `OTBR` / `otbrs` | Node-OTBR or R5 gateway identity, address, status, location, and JSONB dataset |
-| `Heartbeat` / `heartbeats` | Append-oriented translated heartbeat history |
-| `LatestHeartbeat` / `latest_heartbeats` | One current record per `node_id`, including electrical readings and derived lantern/fault/blackout fields |
-| `KwhReport` / `kwh_reports` | Node/gateway energy snapshots and raw JSON payload |
-| `NetworkEvent` / `network_events` | Generic network events retained by the older event model |
+| `Device` / `devices` | FTD registration, gateway/group/lantern binding, coordinates, own parliament. Also rows created by node adoption |
+| `OTBR` / `otbrs` | Gateway identity, status, location, parliament and a JSONB dataset (last self heartbeat) |
+| `Heartbeat` / `heartbeats` | Reading history for nodes with a `devices` row |
+| `LatestHeartbeat` / `latest_heartbeats` | One current reading per `node_id` |
+| `KwhReport` / `kwh_reports` | Energy reports |
+| `CanonicalNodeObservation` / `canonical_node_observations` | Every normalized reading the rule engine saw, from any source, keyed by `identity_key` and `data_source` |
+| `CanonicalNodeAdoption` / `canonical_node_adoptions` | Nodes adopted from Kafka, or skipped and why |
+| `SelmosNodeStatus` / `selmos_node_statuses` | Latest SELMOS status and raw telemetry per node |
+| `SelmosHeartbeat` / `selmos_heartbeats` | SELMOS history |
+
+### Rule engine and lantern state
+
+| Model / table | Role |
+|---|---|
+| `StreetlightRuleState` / `streetlight_rule_states` | Each lantern's current rule lifecycle (active rule, candidate, counts, ruleset version) |
+| `StreetlightRuleEvent` / `streetlight_rule_events` | Rule transitions (raised, resolved and so on) |
+| `StreetlightAreaRuleState` / `streetlight_area_rule_states` | Area blackout (R13) state per street group |
+| `LanternState` / `lantern_states` | Health (GOOD/FAULTY) and operating state (ON/OFF/UNKNOWN), with fault freshness |
+| `LanternStateTransition` / `lantern_state_transitions` | Changes to those two states |
+| `LanternPowerLossState` / `lantern_power_loss_states` | Per-lantern power-loss state |
+| `BlackoutState` / `blackout_states` | Group blackout state |
+| `LanternCommandExpectation` / `lantern_command_expectations` | Expected state after a command or profile |
+| `LanternFaultState` / `lantern_fault_states` | Older per-lantern fault state; registered but no code reads or writes it |
+| `NightOperationLanternDaily` / `night_operation_lantern_daily` | One row per lantern per night (19:00-07:00, named by its morning date) |
+
+### Alerts, incidents and maintenance
+
+| Model / table | Role |
+|---|---|
+| `DeviceAlert` / `device_alerts` | Active, acknowledged and resolved alerts, including blackout groups |
+| `DeviceFaultEpisode` / `device_fault_episodes` | Fault episodes per lantern, for fault history |
+| `Alert` / `alerts` | Older alert table; registered at start, not used |
+| `MaintenanceTicket` / `maintenance_tickets` | Tickets: automatic (from rule states) or manual; one open ticket per key |
+| `MaintenanceTicketEvent` / `maintenance_ticket_events` | Ticket history |
+| `MaintenanceCrew`, `MaintenanceCrewMember` / `maintenance_crews`, `maintenance_crew_members` | Field crews |
+| `Ticket` / `tickets` | Older maintenance reports, still used by `/api/maintenance/reports` and alert "create issue" |
+| `LanternFieldReport` / `lantern_field_reports` | Field reports on a lantern, with a lifecycle period and map visibility |
+| `LanternFieldReportPhoto`, `LanternFieldReportEvent` | Their photos and history |
 
 ### Inventory
 
-| Model/table | Role |
+| Model / table | Role |
 |---|---|
-| `InventoryPole` / `inventory_poles` | Physical poles, location, arm count, lifecycle, and QR metadata |
-| `InventoryAsset` / `inventory_assets` | Lantern, node, driver, sensor, OTBR, pole, or spare-part records and pole/arm bindings |
-| `InventoryItem` / `inventory_items` | Older/general inventory representation still exposed by the inventory list endpoint |
-| `LanternModel` / `lantern_models` | Lantern product catalog and rated power |
-
-`InventoryAsset.pole_id`, `lantern_id`, `eui64`, and `lantern_model_id` are logical links in the model definition; no Sequelize association is registered for them.
+| `InventoryPole` / `inventory_poles` | Poles, location, arm count, QR data |
+| `InventoryAsset` / `inventory_assets` | Lantern, node, driver, sensor, gateway or spare-part records and pole/arm bindings |
+| `InventoryItem` / `inventory_items` | Older inventory list, returned by `GET /api/inventory` |
+| `LanternModel` / `lantern_models` | Lantern catalog and rated power |
 
 ### Profiles and scheduling
 
-| Model/table | Role |
+| Model / table | Role |
 |---|---|
-| `Profile` / `profiles` | Legacy/global profile storage |
-| `LanternProfile` / `lantern_profiles` | Profiles and active profile for one lantern |
-| `Schedule` / `schedules` | Legacy time-profile schedule rows |
-| `ActiveProfileSchedule` / `active_profile_schedules` | Legacy active-profile schedule rows |
-| `TimeProfileJob` / `time_profile_jobs` | Durable profile-distribution job |
-| `TimeProfileAttempt` / `time_profile_attempts` | Per-target delivery state for a time-profile job |
-| `ActiveProfileJob` / `active_profile_jobs` | Durable active-profile job |
-| `ActiveProfileAttempt` / `active_profile_attempts` | Per-target delivery state for an active-profile job |
+| `LanternProfile` / `lantern_profiles` | One lantern's profiles and active profile |
+| `TimeProfileJob`, `TimeProfileAttempt` | Profile delivery jobs and per-target attempts |
+| `ActiveProfileJob`, `ActiveProfileAttempt` | Activation jobs and per-target attempts |
+| `Schedule` / `schedules`, `ActiveProfileSchedule` / `active_profile_schedules` | Older schedule rows, still processed by the scheduler |
+| `Profile` / `profiles` | Older profile storage, used by the legacy `/api/time_profile/list`, `/upsert`, `/:id/distribute` |
+| `Group` / `groups` | Groups; read by `GET /api/time_profile/group/:groupId/eui64s` |
 
-The scheduler comments identify durable job tables as the source of truth for new schedules. The schedule tables remain compatibility paths.
+The jobs tables are the source of truth for new schedules.
 
-### Faults, alerts, and maintenance
+### Accounts, settings and the simulator
 
-| Model/table | Role |
+| Model / table | Role |
 |---|---|
-| `DeviceEvent` / `device_events` | Persisted device events such as tilt alarms |
-| `DeviceAlert` / `device_alerts` | Active, acknowledged, and resolved operational alerts |
-| `Alert` / `alerts` | Older alert representation still registered at startup |
-| `LanternCommandExpectation` / `lantern_command_expectations` | Expected state after manual/profile commands |
-| `LanternFaultState` / `lantern_fault_states` | Per-lantern fault classifier state |
-| `LanternPowerLossState` / `lantern_power_loss_states` | Per-lantern power-loss classifier state |
-| `BlackoutState` / `blackout_states` | Group blackout incident state |
-| `Ticket` / `tickets` | Maintenance issue records, including issues created from alerts |
-| `NightOperationLanternDaily` / `night_operation_lantern_daily` | Daily derived night-operation analytics |
+| `AccountUser` / `account_users` | Accounts: username, scrypt password hash, role, status |
+| `AccountRevokedToken` / `account_revoked_tokens` | Sessions signed out before they expired |
+| `SystemSetting` / `system_settings` | Key/value settings, such as the asset lifecycle periods |
+| `HeartbeatSimulation` / `heartbeat_simulations` | Simulated readings (mode `live` or `test`) |
+| `HeartbeatSimulationSnapshot` / `heartbeat_simulation_snapshots` | Rows as they were before a simulation, for undo |
 
-### Commissioning and OTA
+### Tables kept for removed features
 
-| Model/table | Role |
+| Model / table | Still written by |
 |---|---|
-| `CommissionLog` / `commission_logs` | Commission command and result history |
-| `OtaJob` / `ota_jobs` | OTA rollout summary and JSON progress |
-| `OtaAttempt` / `ota_attempts` | Per-OTBR or per-FTD OTA state |
+| `CommissionLog` / `commission_logs` | MQTT `mainserver/commission_status/#` |
+| `OtaJob`, `OtaAttempt` / `ota_jobs`, `ota_attempts` | MQTT OTA status messages for existing jobs |
 
-### External and simulation data
+The live database also still has `network_events` and `device_events`, which no model or code uses now. See [Interfaces](interfaces.md#removed-features).
 
-| Model/table | Role | Reachability |
-|---|---|---|
-| `SelmosNodeStatus` / `selmos_node_statuses` | Latest synchronized SELMOS node status | **Active** when configured |
-| `SelmosHeartbeat` / `selmos_heartbeats` | SELMOS history | **Active** when configured |
-| `SimulationScenario` / `simulation_scenarios` | Simulation definition | **Present but unreachable** through HTTP |
-| `SimulationLantern` / `simulation_lanterns` | Lantern state within a scenario | **Present but unreachable** through HTTP |
+### Cache tables without models
 
-`User` is defined but does not declare a table name and is not imported into the registered model index or connected to active authentication routes.
+Services create these with raw SQL: `api_cache_snapshots`, `overview_snapshot_store`, `historical_night_store`, `historical_hour_rows_store`, `historical_store_invalidations`, `historical_hourly_readings`, `night_trend_row_cache`, `night_trend_changes`, `night_section_counts`, `night_late_power_on`, `late_power_on_evenings`, `late_power_on_verdicts`. They hold derived data and can be rebuilt.
 
-## Telemetry state lifecycle
+## Telemetry lifecycle
 
 ```mermaid
 flowchart LR
-    RAW[MQTT/Kafka payload] --> PARSE[Translate and validate identity]
-    PARSE --> HISTORY[(heartbeats / kwh_reports)]
-    PARSE --> LATEST[(latest_heartbeats)]
-    LATEST --> CLASSIFY[Fault, power-loss, blackout classifiers]
-    CLASSIFY --> STATE[(fault/power-loss/blackout state)]
-    CLASSIFY --> EVENTS[(device_events)]
-    CLASSIFY --> ALERTS[(device_alerts)]
-    ALERTS --> TICKETS[(tickets)]
-    LATEST --> DAILY[(night_operation_lantern_daily)]
+    RAW[Kafka / MQTT / SELMOS reading] --> NORM[Normalize to the canonical shape]
+    NORM --> OBS[(canonical_node_observations)]
+    NORM --> ENGINE[Rule engine]
+    ENGINE --> STATE[(streetlight_rule_states / events)]
+    ENGINE --> LSTATE[(lantern_states)]
+    ENGINE --> ALERTS[(device_alerts)]
+    NORM -->|devices row only| LATEST[(heartbeats / latest_heartbeats)]
+    STATE --> TICKETS[(maintenance_tickets)]
+    STATE --> DAILY[(night_operation_lantern_daily)]
 ```
 
-## Schema authority and migrations
+## Schema authority
 
-Schema authority is currently mixed:
+Schema authority is mixed:
 
-1. Dated Sequelize CLI migrations exist primarily in `s5-api/migrations`.
-2. Some migration files are duplicated at repository root.
-3. The API calls `sequelize.sync({})` on every startup.
-4. Several newer models and migrations are uncommitted in the inspected working tree.
+1. Sequelize CLI migrations in `app/s5-api/migrations`.
+2. `sequelize.sync({})` at every start (creates missing tables, never alters).
+3. `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` steps in `server.js`.
+4. Raw `CREATE TABLE IF NOT EXISTS` in the cache services.
 
-Treat applied migrations and the actual database schema as deployment truth. Treat models as application expectations. Before changing a model, compare its attributes with the migration history and a non-production database. See GAP-03 in the [technical gap register](gap-register.md).
+Treat the live database as the truth and the models as what the code expects. Compare both before changing a model. See GAP-03 in the [gap register](gap-register.md).

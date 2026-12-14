@@ -1,20 +1,27 @@
-# S5 staging deployment
+# S5 API and server setup
 
-How the staging server runs Light Vision. The application code lives in its own repositories; this one holds only the staging setup.
+The backend of the LightVision street-lighting dashboard, and the server
+setup around it. The website is a separate repository (my-react-project).
 
-| File | What it is |
+**The project ended in December 2026. Start with [HANDOVER.md](HANDOVER.md)**:
+what the system is, how it ran, how to deploy without downtime, and the loose
+ends.
+
+| Path | What it is |
 |---|---|
-| `docker-compose.staging.yml` | Staging overrides, merged with the backend repo's `docker-compose.yml` |
-| `docker-compose.s5-web-runtime.yml` | Runtime settings for the web container |
+| `app/s5-api/` | The API (Node.js, Express, Socket.IO, Sequelize, Kafka, MQTT) |
+| `app/docs/` | The technical handbook: architecture, interfaces, workflows, operations |
+| `app/docker-compose.yml` | The base compose file for the API stack |
+| `docker-compose.staging.yml` | The server's settings on top of the base file |
+| `docker-compose.test.yml` | The live project's (`s5_test`) own ports and settings |
+| `overrides/` | Further compose overrides used by the live project, and `deploy-s5-test.sh` |
+| `bin/s5-api-deploy.sh` | Zero-downtime deploy of the API |
+| `door/door.mjs` | The API's front door: holds requests while one API copy hands over to the next |
 | `mosquitto/mosquitto.conf` | MQTT broker config |
-| `.env.example` | The variables `.env` must define. The real `.env` is not in Git. |
-| `s5_frontend_api_reference.md` | API reference for the frontend |
+| `app/gateway-health.sh` | Checks a gateway's MQTT session, data flow and database rows |
+| `.env.example`, `app/.env.example` | The variables the real `.env` files define. Those are not in git |
 
-`app` on the server is a shortcut to `/opt/s5/source/s5_main_server` (the backend repository) and is not stored here.
+On the server, `/opt/s5/source/s5_main_server` is a link to `app/`.
 
-Start or restart the API on staging:
-
-```bash
-cd /opt/s5/source/s5_main_server
-docker compose -p s5_staging -f docker-compose.yml -f /opt/s5/staging/docker-compose.staging.yml up -d --no-deps s5-api
-```
+Never restart or recreate the API container to ship a change: use the
+handover described in HANDOVER.md.
